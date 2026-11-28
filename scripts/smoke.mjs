@@ -3357,6 +3357,42 @@ try {
     await bad({ messages: [{ role: "bot", text: "hi" }] }, "a made-up role");
     await bad({ mode: "comment", messages: [{ role: "fan", text: "hi" }] }, "only dm for now");
   });
+  await check("v1.40 part35 Chats: Draft DMs ahead keeps 10 DM drafts waiting, newest first, and drafts the next one as each leaves (room #1778)", async () => {
+    await withCopy(4196, () => {}, async (c) => {
+      const d = (name, body) => c.post(`/api/dm/${name}`, body || {});
+      const t = (min) => new Date(Date.now() - min * 60_000).toISOString();
+      const chat = (n, extra = {}) => d("importitem", { kind: "dm", source: "live", sender: `ahead.${n}`, incoming_text: `hey ${n}`, thread_id: `ahead-${n}`,
+        folder: "primary", needs_reply: true, thread_messages: [{ from: "them", kind: "text", text: `hey ${n}`, at: t(n) }], ...extra });
+      const ids = [];
+      for (let n = 1; n <= 13; n++) ids.push((await chat(n)).id); // ahead.1 is the newest
+      const theirs = await d("importitem", { kind: "dm", source: "live", sender: "ahead.mine", incoming_text: "hey", thread_id: "ahead-mine", folder: "primary",
+        thread_messages: [{ from: "them", kind: "text", text: "hey", at: t(3) }, { from: "me", kind: "text", text: "heyy", at: t(0.5) }] });
+      await d("dismissitem", { id: ids[1] }); // ahead.2, newest but one, dismissed
+      const wantedIds = async () => (await d("draftswanted")).items.filter((i) => i.kind === "dm").map((i) => i.id);
+      const g = await d("getdraftaheaddms");
+      assert(g.on === false && g.keep === 10, `off by default: ${JSON.stringify(g)}`);
+      assert((await wantedIds()).length === 0, "with it off, no DM waits for a draft");
+      assert((await d("setdraftaheaddms", { on: "yes" })).error, "on must be true or false");
+      const on = await d("setdraftaheaddms", { on: true });
+      assert(on.on === true && on.wanted === 10, `turning it on asks for 10 right away: ${JSON.stringify(on)}`);
+      const first = await wantedIds();
+      const expect = [0, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((i) => ids[i]);
+      assert(first.length === 10 && expect.every((id) => first.includes(id)), `the 10 newest that need a reply: ${first} vs ${expect}`);
+      assert(!first.includes(ids[1]) && !first.includes(theirs.id) && !first.includes(ids[11]), "not the dismissed one, not one ending on her, not the 11th");
+      assert((await d("getdraftaheaddms")).waiting === 10, "10 waiting");
+      await d("savedraft", { id: ids[0], draft_text: "heyyy you" });
+      assert((await wantedIds()).length === 9 && !(await wantedIds()).includes(ids[11]), "a drafted one still waits for her, so no new ask");
+      await d("savereview", { id: ids[0], verdict: "approved", revision_text: "heyyy you", feedback: "" });
+      assert((await wantedIds()).includes(ids[11]), "she approved one, so the next in line is asked for");
+      await d("dismissitem", { id: ids[2] });
+      assert((await wantedIds()).includes(ids[12]) && !(await wantedIds()).includes(ids[2]), "she dismissed one, so its ask is dropped and the next in line is asked for");
+      assert((await d("getdraftaheaddms")).waiting === 10, "back to 10");
+      await d("setdraftaheaddms", { on: false });
+      const later = await chat(14, { thread_messages: [{ from: "them", kind: "text", text: "hi", at: t(0.2) }] });
+      assert(!(await wantedIds()).includes(later.id), "turned off, nothing new is asked for");
+      assert((await wantedIds()).includes(ids[12]), "and what was asked stays");
+    });
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

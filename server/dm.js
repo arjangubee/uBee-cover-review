@@ -457,6 +457,30 @@ function wantAhead(r) {
   r.draftWanted = { mode: "listening", variant: "fresh", at: Date.now(), ahead: true };
   return true;
 }
+// 1.40.0 part 35 (room #1778): drafting DMs ahead. Off unless she turns it on in Voice. With it on, the space keeps
+// AHEAD_DMS DM drafts waiting for her: the newest chats that need a reply, have nothing of hers on them and aren't
+// dismissed. A draft that leaves waiting (she approves or sends it, rejects it, or the chat settles on her own reply)
+// makes room, and the next chat in line is asked for. It only asks: the draft comes through the live draft path, so it
+// follows the engine switch (the voice endpoint when connected, her Muse otherwise), and nothing sends without her tap.
+const AHEAD_DMS = 10;
+const aheadDmsOn = () => store.settings.dmDraftAheadDms === true;
+const liveDmWaiting = (r) => r.kind === "dm" && r.source === "live" && isPending(r) && r.publishStatus === "unpublished" && !r.dismissedAt;
+const holdsAhead = (r) => liveDmWaiting(r) && (Boolean(r.draftWanted) || r.draftText != null);
+function canDraftAhead(r) {
+  if (!liveDmWaiting(r) || r.draftText != null || r.draftWanted || r.revisionText || r.feedback || Array.isArray(r.workLines)) return false;
+  const last = cleanThread(r.threadMessages).at(-1);
+  return !last || last.from === "them";
+}
+function topUpDms() {
+  if (!aheadDmsOn()) return 0;
+  const all = rows();
+  const room = AHEAD_DMS - all.filter(holdsAhead).length;
+  if (room <= 0) return 0;
+  const next = all.filter(canDraftAhead).sort((x, y) => lastActivityMs(y) - lastActivityMs(x) || y.id - x.id).slice(0, room);
+  const now = Date.now();
+  for (const r of next) r.draftWanted = { mode: "dm", variant: "fresh", at: now, ahead: true };
+  return next.length;
+}
 const isReady = (r) => r.verdict !== "pending" && r.source !== "holdout" && (r.publishStatus === "unpublished" || r.publishStatus === "publish_failed");
 
 // 1.40.0 (Arjang #1445: Chats got slow with thousands of chats). The page used to get every chat with its whole thread
@@ -916,6 +940,17 @@ const actions = {
     store.settings.dmDraftAhead = a.on;
     return { on: a.on };
   },
+  /** Whether DMs are drafted ahead, and how many are waiting for her now (part 35). */
+  getdraftaheaddms() {
+    return { on: aheadDmsOn(), keep: AHEAD_DMS, waiting: rows().filter(holdsAhead).length };
+  },
+  /** She turns drafting DMs ahead on or off. On asks for drafts right away, up to the ones kept waiting; off asks nothing new
+   * and leaves the drafts already there. */
+  setdraftaheaddms(a) {
+    if (typeof a.on !== "boolean") throw new DmError("on must be true or false.");
+    store.settings.dmDraftAheadDms = a.on;
+    return { on: a.on, keep: AHEAD_DMS, wanted: topUpDms() };
+  },
   /** She opened a post: with drafting ahead on, its other comments that need a reply are asked for too. */
   draftpost(a) {
     const mediaId = text(a.media_id, "media_id", { min: 1, max: 120 });
@@ -1096,7 +1131,10 @@ const actions = {
   dismissitem(a) {
     const r = find(itemId(a.id));
     if (a.on === false) delete r.dismissedAt;
-    else r.dismissedAt = Date.now();
+    else {
+      r.dismissedAt = Date.now();
+      if (r.draftWanted?.ahead && r.draftText == null) r.draftWanted = null; // drafting ahead asked for it; she set it aside (part 35)
+    }
     return { ok: true, item: toItem(r) };
   },
   // 1.30.0 (room #1193 item 2): the links she pastes into replies, like her private channel, one tap to copy. Kept in her
@@ -1146,8 +1184,8 @@ export function sendParts(textToSend) {
 }
 
 const READS = new Set(["draftpreview", "listitems", "getthread", "getdraftahead", "getreplylinks", "exporttraining", "getvoiceprofile", "getaccount", "getvoicesource", "draftswanted", "publishwanted", "editswanted",
-  "getsync", "syncwanted"]);
-const SETTINGS = new Set(["savevoiceprofile", "resetvoiceprofile", "savevoicesource", "savereplylinks", "setdraftahead"]);
+  "getsync", "syncwanted", "getdraftaheaddms"]);
+const SETTINGS = new Set(["savevoiceprofile", "resetvoiceprofile", "savevoicesource", "savereplylinks", "setdraftahead", "setdraftaheaddms"]);
 
 // 1.40.0 (Arjang #1452): an open Chats tab hears of a change the moment it's saved, with no timer. Its read of the light
 // list can carry wait: the server holds the answer until something in her Chats changes (a DM her Muse brought in, a
@@ -1206,8 +1244,11 @@ export function registerDm(app) {
         catchUpSoon(); // and it asks the Bee Hive for arrivals
       }
       let out = run(args);
+      // Drafting DMs ahead (part 35): after anything that can change which chats wait, the next ones in line are asked for.
+      const ahead = (!READS.has(name) || name === "listitems") ? topUpDms() : 0;
+      if (ahead && (READS.has(name) || SETTINGS.has(name))) store.saveDb();
       // A DM waiting for a draft goes to the voice endpoint when one is connected (1.40.0 part 23), never waited for.
-      if (voiceOn() && ["listitems", "openthread", "generatedraft", "importitem", "updatethread"].includes(name)) {
+      if (voiceOn() && (ahead || ["listitems", "openthread", "generatedraft", "importitem", "updatethread"].includes(name))) {
         if (!READS.has(name)) store.saveDb();
         fillVoice();
       }

@@ -7786,31 +7786,38 @@ function TrainingView({
 // ---------------------------------------------------------------------------
 
 // 1.40.0 (room #1521): drafting ahead. Off until she turns it on. With it on, new comments get a draft before she opens them.
-function DraftAheadToggle() {
+// Part 35 (room #1778): the same switch for DMs, which keeps 10 DM drafts waiting for her.
+const AHEAD_KINDS = {
+  comments: { key: "draft-ahead", get: "dm_getdraftahead", set: "dm_setdraftahead", title: "Draft comments ahead",
+    say: () => "New comments get a draft before you open them. Nothing sends until you tap Send." },
+  dms: { key: "draft-ahead-dms", get: "dm_getdraftaheaddms", set: "dm_setdraftaheaddms", title: "Draft DMs ahead",
+    say: (d) => `Keeps ${d?.keep ?? 10} DM drafts ready for your newest chats that need a reply. Nothing sends until you tap Send.` },
+};
+function DraftAheadToggle({ kind = "comments", className = "mt-5" }) {
+  const k = AHEAD_KINDS[kind];
   const queryClient = useQueryClient();
-  const q = useQuery({ queryKey: ["draft-ahead"], queryFn: () => api.dm_getdraftahead({}) });
+  const q = useQuery({ queryKey: [k.key], queryFn: () => api[k.get]({}) });
   const [error, setError] = useState("");
   const m = useMutation({
-    mutationFn: async (on) => await api.dm_setdraftahead({ on }),
-    onSuccess: (data) => { setError(""); queryClient.setQueryData(["draft-ahead"], data); },
+    mutationFn: async (on) => await api[k.set]({ on }),
+    onSuccess: (data) => { setError(""); queryClient.setQueryData([k.key], (old) => ({ ...old, ...data })); },
     onError: (e) => setError(e.message),
   });
   const on = q.data?.on === true;
+  const labelId = `${k.key}-label`;
   if (q.isError) return null;
   return (
-    <div className="mt-5 rounded-2xl bg-[var(--surface-alt)] p-4">
+    <div className={`${className} rounded-2xl bg-[var(--surface-alt)] p-4`}>
       <div className="flex items-center gap-3">
         <div className="min-w-0 flex-1">
-          <p id="draft-ahead-label" className="text-sm font-semibold">Draft comments ahead</p>
-          <p className="mt-1 text-sm leading-snug text-[var(--dim)]">
-            New comments get a draft before you open them. Nothing sends until you tap Send.
-          </p>
+          <p id={labelId} className="text-sm font-semibold">{k.title}</p>
+          <p className="mt-1 text-sm leading-snug text-[var(--dim)]">{k.say(q.data)}</p>
         </div>
         <button
           type="button"
           role="switch"
           aria-checked={on}
-          aria-labelledby="draft-ahead-label"
+          aria-labelledby={labelId}
           disabled={q.isPending || m.isPending}
           onClick={() => m.mutate(!on)}
           className="relative h-8 w-14 shrink-0 rounded-full transition-colors disabled:opacity-60"
@@ -7903,6 +7910,7 @@ function VoiceView() {
         line. The starting wording comes from Muse, and Restore puts it back.
       </p>
       <DraftAheadToggle />
+      <DraftAheadToggle kind="dms" className="mt-3" />
 
       {voiceQuery.isPending ? (
         <p className="py-10 text-center text-sm text-[var(--dim)]">

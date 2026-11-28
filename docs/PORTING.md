@@ -126,6 +126,17 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Chats: Draft DMs ahead (part 35, room #1778)
+
+| Action | What a port needs |
+| --- | --- |
+| `dm_getdraftaheaddms` (new, a read) | Answers `{ on, keep: 10, waiting }`. `waiting` counts live DMs still waiting for her (pending, needs a reply, unpublished, not dismissed) that hold a draft or an ask for one. |
+| `dm_setdraftaheaddms` (new, a setting) | Body `{ on: true or false }`, 400 otherwise. Saves `dmDraftAheadDms`. On tops up right away and answers `{ on, keep, wanted }`. Off asks nothing new and leaves what's there. |
+| top up (after every write, and after `listitems`) | While on, the space keeps 10 waiting. When fewer wait, the newest live DMs (by last activity) that need a reply, end on the fan, aren't dismissed and have nothing of hers (no draft, ask, revision, feedback or work lines) get `draftWanted { mode: "dm", variant: "fresh", ahead: true }`. So a draft that leaves waiting (approved or sent, rejected, settled on her own reply, dismissed) makes room for the next. The asks go through the live draft path, so they follow the engine switch (voice endpoint when connected, her Muse otherwise). |
+| `dm_dismissitem` | Dismissing a chat drops an ahead ask that has no draft yet. |
+
+The Voice tab gets a second switch under "Draft comments ahead": "Draft DMs ahead", off by default, same look. Nothing sends without her tap.
+
 ### Chats: a draft for a thread that isn't in her inbox (part 30, Rose #1708, Rune #1713)
 
 | Action | What a port needs |

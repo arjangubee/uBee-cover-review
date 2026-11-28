@@ -3238,21 +3238,30 @@ try {
       await c.post("/api/dm/savereview", { id: made.id, revision_text: "heyy\nwhat u up to tonight", verdict: "edited" });
       await wait(300);
       assert(hive.voiceFeedback.length === 1, "the same verdict and text go back once");
+      // A draft she throws away for a new one goes back as rejected (part 25). A fresh one from the endpoint first.
+      const made2 = await c.post("/api/dm/importitem", { kind: "dm", sender: "fan.w", incoming_text: "you around tonight?", thread_id: "v-2", thread_messages: thread });
+      await c.post("/api/dm/generatedraft", { id: made2.id, mode: "dm" });
+      for (let i = 0; i < 30; i++) { await wait(100); if ((await c.post("/api/dm/listitems", { filter: "all" })).items.find((i2) => i2.id === made2.id).draft_engine) break; }
+      await c.post("/api/dm/generatedraft", { id: made2.id, mode: "dm", variant: "again" });
+      for (let i = 0; i < 20 && hive.voiceFeedback.length < 2; i++) await wait(100);
+      const rj = hive.voiceFeedback[1];
+      assert(rj && rj.verdict === "rejected" && rj.final === "" && rj.draft === "heyy\nwhat u up to", `thrown away: ${JSON.stringify(rj)}`);
+      for (let i = 0; i < 30; i++) { await wait(100); if (!(await c.post("/api/dm/listitems", { filter: "all" })).items.find((i2) => i2.id === made2.id).draft_wanted) break; }
       // A draft with her direction stays with her Muse.
       await c.post("/api/dm/generatedraft", { id: made.id, mode: "dm", direction: "make it flirty" });
       await wait(400);
-      assert(hive.voiceCalls === calls + 1, "a directed draft isn't sent to the endpoint");
+      assert(hive.voiceCalls === calls + 3, "a directed draft isn't sent to the endpoint");
       assert((await c.post("/api/dm/draftswanted")).items.some((i) => i.id === made.id), "her Muse gets the directed one");
       await c.post("/api/dm/savedraft", { id: made.id, draft_text: "muse draft" });
       await c.post("/api/dm/savereview", { id: made.id, revision_text: "muse draft", verdict: "approved" });
       await wait(300);
-      assert(hive.voiceFeedback.length === 1, "a verdict on her Muse's draft isn't sent");
+      assert(hive.voiceFeedback.length === 2, "a verdict on her Muse's draft isn't sent");
       // The endpoint fails: her Muse gets it.
       hive.voiceFail = true;
       await c.post("/api/dm/generatedraft", { id: made.id, mode: "dm", variant: "again" });
       for (let i = 0; i < 30; i++) { await wait(100); if ((await c.post("/api/dm/getsync")).voice.fell_back === 1) break; }
       const st = (await c.post("/api/dm/getsync")).voice;
-      assert(st.fell_back === 1 && st.drafted === 1 && /502|fallback/.test(st.last_error), `the failure is counted: ${JSON.stringify(st)}`);
+      assert(st.fell_back === 1 && st.drafted === 3 && /502|fallback/.test(st.last_error), `the failure is counted: ${JSON.stringify(st)}`);
       assert((await c.post("/api/dm/draftswanted")).items.some((i) => i.id === made.id), "after a failure her Muse drafts it");
       x = await read();
       assert(x.draft_text === "muse draft" && x.draft_wanted === true && x.draft_engine === null, "the last draft stays until the new one lands");

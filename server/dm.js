@@ -658,6 +658,8 @@ const actions = {
     // 1.22.0 (Big Edit #23): Refresh can carry her direction for the new draft. An empty box asks for a fresh one.
     const direction = text(a.direction, "direction", { max: 300 }) || null;
     const mode = r.kind === "dm" ? "dm" : asked;
+    // A new draft in place of the endpoint's, before she reviewed it, means it wasn't her (part 25, Rune #1688).
+    if (r.draftEngine && r.draftText && r.verdict === "pending" && variant !== "fresh") voiceFeedback(r, { thrownAway: true });
     r.draftWanted = { mode, variant, at: Date.now(), direction };
     return { draft_text: r.draftText ?? "", draft_mode: mode, wanted: true };
   },

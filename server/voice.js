@@ -153,17 +153,18 @@ export function voiceFillSoon({ rows, save, done }) {
 /**
  * Her verdict on a draft the endpoint wrote goes back to it (1.40.0 part 24, Rune #1683), so its nightly loop learns from
  * her taps: the last 6 messages before her reply, the draft, what she kept or sent, and the engine that wrote it. Only
- * for a connected copy, only for an endpoint draft, once for each text she settles on, never waited for. needs_work
- * comes with her own text, so it goes as edited.
+ * for a connected copy, only for an endpoint draft, once for each text she settles on, never waited for. A draft she
+ * asks to replace, or marks needs work, goes as rejected (part 25).
  */
-export function voiceFeedback(r) {
+export function voiceFeedback(r, { thrownAway = false } = {}) {
   const c = conf();
-  if (!c?.url || !c?.key || !r?.draftEngine || !r.draftText || !r.revisionText) return;
-  const final = String(r.revisionText).trim();
+  if (!c?.url || !c?.key || !r?.draftEngine || !r.draftText || (!thrownAway && !r.revisionText)) return;
+  const final = thrownAway ? "" : String(r.revisionText).trim();
   const sentKey = createHash("sha256").update(`${r.draftEngine}\n${r.draftText}\n${final}`).digest("hex");
   if (r.voiceFeedbackKey === sentKey) return;
   r.voiceFeedbackKey = sentKey;
-  const verdict = r.verdict === "approved" || final === String(r.draftText).trim() ? "approved" : "edited";
+  // Rejected (Rune #1688): she threw the draft away for a new one, or marked it needs work and wrote her own.
+  const verdict = thrownAway || r.verdict === "needs_work" ? "rejected" : r.verdict === "approved" || final === String(r.draftText).trim() ? "approved" : "edited";
   const msgs = voiceMessages(r.threadMessages);
   while (msgs.length && msgs.at(-1).role === "her") msgs.pop(); // the thread before her reply
   const body = { action: "feedback", mode: r.kind === "dm" ? "dm" : "comment", messages: msgs.slice(-6), draft: r.draftText, final, verdict, engine: r.draftEngine };

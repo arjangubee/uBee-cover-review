@@ -933,6 +933,24 @@ const actions = {
       return { id: r.id, kind: r.kind, mode, variant, direction, asked_at: iso(at), ...draftPrompt(r, mode, variant, direction) };
     }) };
   },
+  // A draft prompt for a thread that isn't in her inbox (1.40.0 part 30, Rose #1708, Rune #1713): the same prompt and
+  // live voice a draft gets, for a blind test, and nothing is written. messages: [{ role: "fan" | "her", text }], oldest
+  // first, ending on the fan. This server has no model, so it answers the prompt; a space with one maps draftpreview to
+  // its model call and answers draft_text through capEndings, the way savedraft holds a draft. Never a row, never a save.
+  draftpreview(a) {
+    const mode = oneOf(a.mode, ["dm"], "mode", "dm");
+    const list = Array.isArray(a.messages) ? a.messages.slice(-40) : null;
+    if (!list || !list.length) throw new DmError("Send messages: the thread, oldest first, as { role, text }.");
+    const now = Date.now();
+    const thread = list.map((m, i) => {
+      if (!m || !["fan", "her"].includes(m.role)) throw new DmError('Each message needs role "fan" or "her".');
+      return { from: m.role === "her" ? "me" : "them", kind: "text", text: text(m.text, "text", { min: 1, max: 2000 }), at: new Date(now - (list.length - i) * 60_000).toISOString() };
+    });
+    if (thread.at(-1).from !== "them") throw new DmError("The thread has to end on the fan's message.");
+    const r = { id: 0, kind: "dm", sender: null, threadMessages: thread, incomingText: thread.at(-1).text, publishStatus: "unpublished" };
+    const sections = voiceSections();
+    return { mode, ...draftPrompt(r, mode, "fresh"), voice_version: voiceVersion(sections) };
+  },
   /** Her Muse's draft for an item. It replaces any earlier draft, and the item stops waiting. */
   // 1.14.0 (Rose #770): the draft's endings are held to the !! rule in her voice, and it's stamped with that voice's version.
   savedraft(a) {
@@ -1127,7 +1145,7 @@ export function sendParts(textToSend) {
   return lines.map((t, i) => ({ text: t, delay_ms: i === 0 ? 0 : pauseAfter(lines[i - 1]) }));
 }
 
-const READS = new Set(["listitems", "getthread", "getdraftahead", "getreplylinks", "exporttraining", "getvoiceprofile", "getaccount", "getvoicesource", "draftswanted", "publishwanted", "editswanted",
+const READS = new Set(["draftpreview", "listitems", "getthread", "getdraftahead", "getreplylinks", "exporttraining", "getvoiceprofile", "getaccount", "getvoicesource", "draftswanted", "publishwanted", "editswanted",
   "getsync", "syncwanted"]);
 const SETTINGS = new Set(["savevoiceprofile", "resetvoiceprofile", "savevoicesource", "savereplylinks", "setdraftahead"]);
 

@@ -126,6 +126,12 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Chats: a draft for a thread that isn't in her inbox (part 30, Rose #1708, Rune #1713)
+
+| Action | What a port needs |
+| --- | --- |
+| `dm_draftpreview` (new, a read) | Body `{ mode: "dm", messages: [{ role: "fan" or "her", text }] }`, oldest first, ending on the fan, at most 40 (older ones dropped), each text 1 to 2000 characters. It builds the same prompt a draft gets (`draftPrompt` on a stand-in row in memory, with the live voice) and answers `{ mode, system, prompt, voice_version }`. It writes nothing: no row, no save. 400 when messages are missing, a role isn't fan or her, the thread ends on her, or mode isn't dm. This server has no model; a space with one maps draftpreview to its model call and also answers `draft_text`, held to `capEndings` with her live voice, the way `dm_savedraft` holds a draft. |
+
 ### Chats: start the arrivals catch-up over (part 22, room #1614)
 
 | Action | What a port needs |

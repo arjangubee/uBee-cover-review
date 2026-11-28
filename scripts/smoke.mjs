@@ -3288,6 +3288,21 @@ try {
     }, { COVER_REVIEW_VOICE_ORIGINS: hiveBase });
     hive.voiceKeyHash = null;
   });
+  await check("v1.40 part30 Chats: draftpreview answers the draft prompt for a thread that isn't in her inbox, and writes nothing (room #1708, #1713)", async () => {
+    const before = (await dm("listitems", { filter: "all" })).items.length;
+    const r = await dm("draftpreview", { mode: "dm", messages: [{ role: "fan", text: "hiii" }, { role: "her", text: "heyyy" }, { role: "fan", text: "what are u up to" }] });
+    assert(typeof r.system === "string" && /Them: hiii\nthe creator: heyyy\nThem: what are u up to/.test(r.prompt) && /Their message: what are u up to/.test(r.prompt) && /^v[0-9a-f]{8}$/.test(r.voice_version),
+      `the prompt carries the thread: ${r.prompt?.slice(0, 300)}`);
+    assert((await dm("listitems", { filter: "all" })).items.length === before, "no row was made");
+    const bad = async (body, why) => {
+      const res = await fetch(`${base}/api/dm/draftpreview`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      assert(res.status === 400, `${why}: ${res.status}`);
+    };
+    await bad({ messages: [] }, "no messages");
+    await bad({ messages: [{ role: "fan", text: "hi" }, { role: "her", text: "hey" }] }, "ending on her");
+    await bad({ messages: [{ role: "bot", text: "hi" }] }, "a made-up role");
+    await bad({ mode: "comment", messages: [{ role: "fan", text: "hi" }] }, "only dm for now");
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

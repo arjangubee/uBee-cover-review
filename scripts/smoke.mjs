@@ -79,7 +79,7 @@ const hiveServer = http.createServer(async (req, res) => {
     hive.lastVoice = JSON.parse(raw.toString() || "{}");
     if (hive.lastVoice.action === "feedback") { hive.voiceCalls -= 1; (hive.voiceFeedback ||= []).push(hive.lastVoice); return send(200, { ok: true }); }
     if (hive.voiceFail) return send(502, { error: "use your fallback" });
-    return send(200, { bubbles: ["heyy", "what u up to"], text: "heyy what u up to", version: "damiana-voice 1", ms: 5 });
+    return send(200, { bubbles: ["heyy", "what u up to"], text: "heyy what u up to", version: "damiana-voice 1", ms: 5, ...(hive.voiceScore != null ? { score: hive.voiceScore } : {}) });
   }
   if (hive.revoked || req.headers.authorization !== `Bearer ${hive.code}`) return send(401, { error: "That Pollen code doesn't work anymore. Ask uBee for a new one." });
   const body = JSON.parse(raw.toString() || "{}");
@@ -3060,9 +3060,9 @@ try {
       assert(asked, "with it on, a new comment waits for a draft as it comes in");
       assert(asked.prompt.includes("Who they are to her:") && asked.prompt.includes("thank you angel") && asked.prompt.includes("Replies already on this post")
         && asked.prompt.includes("never the same line as another reply"), `its prompt knows the post and her approved tone: ${asked.prompt.slice(-600)}`);
+      assert((await wantedIds()).includes(before.id), "turning it on asks for the older draft-less comment too (part 36: it keeps 10 waiting)");
       const open = await d("draftpost", { media_id: "post-a" });
-      assert(open.on === true && open.wanted === 1, `opening the post asks only for the one with nothing of hers: ${JSON.stringify(open)}`);
-      assert((await wantedIds()).includes(before.id), "the older draft-less comment on that post now waits too");
+      assert(open.on === true && open.wanted === 0, `opening the post finds nothing left to ask for: ${JSON.stringify(open)}`);
       const kept = (await d("listitems", { filter: "all" })).items.find((i) => i.id === done.id);
       assert(kept.draft_text === "thank you angel" && kept.verdict === "approved" && kept.draft_wanted === false, "her approved one is untouched");
       await d("setdraftahead", { on: false });
@@ -3392,6 +3392,64 @@ try {
       assert(!(await wantedIds()).includes(later.id), "turned off, nothing new is asked for");
       assert((await wantedIds()).includes(ids[12]), "and what was asked stays");
     });
+  });
+  await check("v1.40 part36 Chats: comments ahead are capped at 10 too, and stale waiting drafts are drafted again at night and on Refresh (room #1781, #1782)", async () => {
+    await withCopy(4196, () => {}, async (c) => {
+      const d = (name, body) => c.post(`/api/dm/${name}`, body || {});
+      const t = (min) => new Date(Date.now() - min * 60_000).toISOString();
+      const comment = (n) => d("importitem", { kind: "comment", source: "live", comment_id: `cap-${n}`, sender: `fan.cap${n}`, incoming_text: `wow ${n}`,
+        media_id: "post-cap", media_permalink: "https://www.instagram.com/p/cap/", media_preview_url: "https://example.com/cap.jpg", needs_reply: true,
+        thread_messages: [{ from: "them", kind: "text", text: `wow ${n}`, at: t(n) }] });
+      const wanted = async (kind) => (await d("draftswanted")).items.filter((i) => i.kind === kind).map((i) => i.id);
+      const cs = [];
+      for (let n = 1; n <= 12; n++) cs.push((await comment(n)).id);
+      const on = await d("setdraftahead", { on: true });
+      assert(on.wanted === 10 && on.keep === 10, `turning comments on asks for the 10 newest: ${JSON.stringify(on)}`);
+      assert(!(await wanted("comment")).includes(cs[10]) && (await wanted("comment")).includes(cs[9]), "the 11th waits its turn");
+      const late = await comment(0.5);
+      assert(!(await wanted("comment")).includes(late.id), "a new one past the cap waits its turn too");
+      await d("savedraft", { id: cs[0], draft_text: "thank u", mode: "listening" });
+      await d("savereview", { id: cs[0], verdict: "needs_work", revision_text: "thanks babe", feedback: "not me" });
+      assert((await wanted("comment")).includes(late.id), "she marked one needs work, so the newest in line is asked for");
+      await d("setdraftahead", { on: false });
+
+      // Freshness, on DMs: one from the voice endpoint scored highly accurate, two from her Muse.
+      const con = await c.post("/api/connectors/voice", { url: `${hiveBase}/functions/v1/damiana-voice` });
+      hive.voiceKeyHash = con.key_sha256;
+      hive.voiceScore = 0.92;
+      const chat = (n, extra = {}) => d("importitem", { kind: "dm", source: "live", sender: `fresh.${n}`, incoming_text: `hey ${n}`, thread_id: `fresh-${n}`,
+        folder: "primary", needs_reply: true, thread_messages: [{ from: "them", kind: "text", text: `hey ${n}`, at: t(5 + n) }], ...extra });
+      const a = await chat(1);
+      await d("setdraftaheaddms", { on: true });
+      const read = async (id) => (await d("listitems", { filter: "all" })).items.find((i) => i.id === id);
+      let x;
+      for (let i = 0; i < 40; i++) { await wait(100); x = await read(a.id); if (x.draft_text) break; }
+      assert(x.draft_engine === "damiana-voice 1", `the endpoint drafted it: ${JSON.stringify(await c.get("/api/connectors/voice"))} ${JSON.stringify(x.draft_wanted)}`);
+      hive.voiceScore = null;
+      await fetch("http://localhost:4196/api/connectors/voice", { method: "DELETE" });
+      const b = await chat(2);
+      const cc = await chat(3);
+      await d("listitems", { filter: "all" });
+      assert((await wanted("dm")).includes(b.id) && (await wanted("dm")).includes(cc.id), "the other two wait for her Muse");
+      await d("savedraft", { id: b.id, draft_text: "hey you" });
+      await d("savedraft", { id: cc.id, draft_text: "hiii" });
+      await d("savework", { id: cc.id, lines: [{ text: "hiii", approved: true }] });
+      assert((await d("freshendrafts")).asked === 0, "nothing is stale yet");
+      await d("savevoiceprofile", { sections: [{ title: "Openers", body: "Tease first" }] });
+      assert((await d("freshendrafts")).asked === 1, "her voice moved on: only her Muse's untouched one is asked again");
+      const w = await wanted("dm");
+      assert(w.includes(b.id) && !w.includes(a.id) && !w.includes(cc.id), `not the highly scored one, not the one she worked on: ${w}`);
+      assert((await read(b.id)).draft_text === "hey you", "the old draft shows until the new one lands");
+      await d("savedraft", { id: b.id, draft_text: "hey you!!" });
+      await d("updatethread", { id: a.id, thread_messages: [{ from: "them", kind: "text", text: "hey 1", at: t(6) }, { from: "them", kind: "text", text: "u there?", at: new Date(Date.now() + 1000).toISOString() }] });
+      assert((await d("freshendrafts")).asked === 1 && (await wanted("dm")).includes(a.id), "a new message on the highly scored one makes it stale after all");
+      await d("savedraft", { id: a.id, draft_text: "here!!" });
+      const sync = await d("requestsync");
+      assert(!sync.error, `Refresh works: ${JSON.stringify(sync)}`);
+      const r = await wanted("dm");
+      assert(r.includes(a.id) && r.includes(b.id) && !r.includes(cc.id), `Refresh asks for every waiting draft fresh, never one she worked on: ${r}`);
+      await d("setdraftaheaddms", { on: false });
+    }, { COVER_REVIEW_VOICE_ORIGINS: hiveBase });
   });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;

@@ -7786,10 +7786,11 @@ function TrainingView({
 // ---------------------------------------------------------------------------
 
 // 1.40.0 (room #1521): drafting ahead. Off until she turns it on. With it on, new comments get a draft before she opens them.
-// Part 35 (room #1778): the same switch for DMs, which keeps 10 DM drafts waiting for her.
+// Part 35 (room #1778): the same switch for DMs. Each keeps 10 drafts waiting for her (part 36 caps comments too), and
+// waiting drafts are drafted again at night when they go stale, and on Refresh.
 const AHEAD_KINDS = {
   comments: { key: "draft-ahead", get: "dm_getdraftahead", set: "dm_setdraftahead", title: "Draft comments ahead",
-    say: () => "New comments get a draft before you open them. Nothing sends until you tap Send." },
+    say: (d) => `Keeps ${d?.keep ?? 10} comment drafts ready for your newest comments that need a reply. Nothing sends until you tap Send.` },
   dms: { key: "draft-ahead-dms", get: "dm_getdraftaheaddms", set: "dm_setdraftaheaddms", title: "Draft DMs ahead",
     say: (d) => `Keeps ${d?.keep ?? 10} DM drafts ready for your newest chats that need a reply. Nothing sends until you tap Send.` },
 };

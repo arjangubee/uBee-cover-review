@@ -23,7 +23,7 @@
 // her read mark here, the texts a send left behind, and edits to a line that already went out. Her Muse applies an
 // edit the way it sends: it reads editswanted and reports back with confirmedit.
 import { createHash, randomUUID } from "node:crypto";
-import { currentSpace, runIn, store } from "./store.js";
+import { currentSpace, knownSpaces, runIn, store } from "./store.js";
 import { arrivalsStatus, catchUpSoon, resetArrivals } from "./arrivals.js";
 import { connectVoice, disconnectVoice, heldForVoice, voiceFeedback, voiceFillSoon, voiceOn, voiceStatus } from "./voice.js";
 import { STORY_PLACEHOLDER, capEndings, isNonMessageText, storyCapture, voiceVersion } from "./dmRules.js";
@@ -457,29 +457,70 @@ function wantAhead(r) {
   r.draftWanted = { mode: "listening", variant: "fresh", at: Date.now(), ahead: true };
   return true;
 }
-// 1.40.0 part 35 (room #1778): drafting DMs ahead. Off unless she turns it on in Voice. With it on, the space keeps
-// AHEAD_DMS DM drafts waiting for her: the newest chats that need a reply, have nothing of hers on them and aren't
-// dismissed. A draft that leaves waiting (she approves or sends it, rejects it, or the chat settles on her own reply)
-// makes room, and the next chat in line is asked for. It only asks: the draft comes through the live draft path, so it
-// follows the engine switch (the voice endpoint when connected, her Muse otherwise), and nothing sends without her tap.
-const AHEAD_DMS = 10;
+// 1.40.0 part 35 (room #1778): drafting ahead keeps AHEAD drafts waiting for her on each surface whose switch is on: DMs
+// (part 35) and comments (part 36, which caps part 10). They're the newest chats or comments that need a reply, have
+// nothing of hers on them and aren't dismissed. A draft that leaves waiting (she approves or sends it, rejects it, or it
+// settles on her own reply) makes room, and the next one in line is asked for. It only asks: the draft comes through the
+// live draft path, so a DM follows the engine switch (the voice endpoint when connected, her Muse otherwise), and nothing
+// sends without her tap.
+const AHEAD = 10;
 const aheadDmsOn = () => store.settings.dmDraftAheadDms === true;
-const liveDmWaiting = (r) => r.kind === "dm" && r.source === "live" && isPending(r) && r.publishStatus === "unpublished" && !r.dismissedAt;
-const holdsAhead = (r) => liveDmWaiting(r) && (Boolean(r.draftWanted) || r.draftText != null);
-function canDraftAhead(r) {
-  if (!liveDmWaiting(r) || r.draftText != null || r.draftWanted || r.revisionText || r.feedback || Array.isArray(r.workLines)) return false;
+const SURFACES = { dm: { on: aheadDmsOn, mode: "dm" }, comment: { on: aheadOn, mode: "listening" } };
+const liveWaiting = (r, kind) => r.kind === kind && r.source === "live" && isPending(r) && r.publishStatus === "unpublished" && !r.dismissedAt;
+const holdsAhead = (r, kind) => liveWaiting(r, kind) && (Boolean(r.draftWanted) || r.draftText != null);
+const hersOn = (r) => Boolean(r.revisionText || r.feedback || Array.isArray(r.workLines));
+const newestFirst = (x, y) => lastActivityMs(y) - lastActivityMs(x) || y.id - x.id;
+function canDraftAhead(r, kind) {
+  if (!liveWaiting(r, kind) || r.draftText != null || r.draftWanted || hersOn(r)) return false;
   const last = cleanThread(r.threadMessages).at(-1);
-  return !last || last.from === "them";
+  return kind !== "dm" || !last || last.from === "them";
 }
-function topUpDms() {
-  if (!aheadDmsOn()) return 0;
+function topUp(kind) {
+  if (!SURFACES[kind].on()) return 0;
   const all = rows();
-  const room = AHEAD_DMS - all.filter(holdsAhead).length;
+  const room = AHEAD - all.filter((r) => holdsAhead(r, kind)).length;
   if (room <= 0) return 0;
-  const next = all.filter(canDraftAhead).sort((x, y) => lastActivityMs(y) - lastActivityMs(x) || y.id - x.id).slice(0, room);
+  const next = all.filter((r) => canDraftAhead(r, kind)).sort(newestFirst).slice(0, room);
   const now = Date.now();
-  for (const r of next) r.draftWanted = { mode: "dm", variant: "fresh", at: now, ahead: true };
+  for (const r of next) r.draftWanted = { mode: SURFACES[kind].mode, variant: "fresh", at: now, ahead: true };
   return next.length;
+}
+const topUpAll = () => topUp("dm") + topUp("comment");
+
+// Part 36 (room #1781, #1782): freshness. Each night (and when she taps Refresh) a waiting draft on a surface whose switch
+// is on is drafted again, while the old one shows until the new one lands. At night only a stale one: her voice moved on
+// since it was drafted, or the thread has new messages since. A draft the voice endpoint scored highly accurate (its
+// score at or over the threshold) skips a voice-only change, since the thread it was scored on hasn't moved. Refresh
+// redrafts every waiting draft. A draft she has touched (a revision, feedback, her line work) is never redrafted.
+const FRESH_SCORE = 0.85;
+const freshScore = () => (typeof store.settings.dmFreshScore === "number" ? store.settings.dmFreshScore : FRESH_SCORE);
+function staleDraft(r, voice) {
+  const moved = typeof r.draftAt === "number" && (newestMs(cleanThread(r.threadMessages)) ?? 0) > r.draftAt;
+  if (moved) return true;
+  if (r.draftVoiceVersion === voice) return false;
+  return !(typeof r.draftScore === "number" && r.draftScore >= freshScore());
+}
+function freshen(forced) {
+  const voice = currentVoice();
+  const now = Date.now();
+  let asked = 0;
+  for (const [kind, surface] of Object.entries(SURFACES)) {
+    if (!surface.on()) continue;
+    const held = rows().filter((r) => liveWaiting(r, kind) && r.draftText != null && !r.draftWanted && !hersOn(r)).sort(newestFirst).slice(0, AHEAD);
+    for (const r of held) {
+      if (!forced && !staleDraft(r, voice)) continue;
+      r.draftWanted = { mode: surface.mode, variant: "fresh", at: now, ahead: true, fresh: forced ? "refresh" : "nightly" };
+      asked += 1;
+    }
+  }
+  return asked;
+}
+// The nightly pass runs once a day after 4 AM in Los Angeles, on the first check after that.
+const FRESH_HOUR = 4;
+function laNow() {
+  const parts = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", year: "numeric", month: "2-digit", day: "2-digit",
+    hour: "2-digit", hourCycle: "h23" }).formatToParts(new Date()).map((x) => [x.type, x.value]));
+  return { day: `${parts.year}-${parts.month}-${parts.day}`, hour: Number(parts.hour) };
 }
 const isReady = (r) => r.verdict !== "pending" && r.source !== "holdout" && (r.publishStatus === "unpublished" || r.publishStatus === "publish_failed");
 
@@ -930,26 +971,31 @@ const actions = {
     store.settings.dmVoice = { rules, startingProfile };
     return { ok: true };
   },
-  /** Whether new comments are drafted ahead (room #1521). */
+  /** Whether comments are drafted ahead (room #1521), and how many wait for her now (part 36). */
   getdraftahead() {
-    return { on: aheadOn() };
+    return { on: aheadOn(), keep: AHEAD, waiting: rows().filter((r) => holdsAhead(r, "comment")).length };
   },
-  /** She turns drafting ahead on or off. Turning it on doesn't sweep old comments; each is asked for as it comes in or opens. */
+  /** She turns drafting comments ahead on or off. On asks right away for the newest, up to the ones kept waiting (part 36). */
   setdraftahead(a) {
     if (typeof a.on !== "boolean") throw new DmError("on must be true or false.");
     store.settings.dmDraftAhead = a.on;
-    return { on: a.on };
+    return { on: a.on, keep: AHEAD, wanted: topUp("comment") };
   },
   /** Whether DMs are drafted ahead, and how many are waiting for her now (part 35). */
   getdraftaheaddms() {
-    return { on: aheadDmsOn(), keep: AHEAD_DMS, waiting: rows().filter(holdsAhead).length };
+    return { on: aheadDmsOn(), keep: AHEAD, waiting: rows().filter((r) => holdsAhead(r, "dm")).length };
   },
   /** She turns drafting DMs ahead on or off. On asks for drafts right away, up to the ones kept waiting; off asks nothing new
    * and leaves the drafts already there. */
   setdraftaheaddms(a) {
     if (typeof a.on !== "boolean") throw new DmError("on must be true or false.");
     store.settings.dmDraftAheadDms = a.on;
-    return { on: a.on, keep: AHEAD_DMS, wanted: topUpDms() };
+    return { on: a.on, keep: AHEAD, wanted: topUp("dm") };
+  },
+  /** The nightly freshness pass, on demand (part 36): stale waiting drafts are asked for again. forced: true is Refresh's
+   * pass, every waiting draft. Answers how many were asked for. */
+  freshendrafts(a) {
+    return { asked: freshen(a?.forced === true) };
   },
   /** She opened a post: with drafting ahead on, its other comments that need a reply are asked for too. */
   draftpost(a) {
@@ -995,7 +1041,8 @@ const actions = {
     const capped = capEndings(raw, sections).trim();
     const draft = capped || raw;
     const mode = r.kind === "dm" ? "dm" : oneOf(a.mode, MODES, "mode", r.draftWanted?.mode || "listening");
-    Object.assign(r, { draftText: draft, draftMode: mode, draftWanted: null, draftVoiceVersion: voiceVersion(sections), workLines: null, draftEngine: null });
+    Object.assign(r, { draftText: draft, draftMode: mode, draftWanted: null, draftVoiceVersion: voiceVersion(sections), workLines: null, draftEngine: null,
+      draftAt: Date.now(), draftScore: null });
     return { draft_text: draft, draft_mode: mode };
   },
   /** A later import of a thread (Rose #770). Its messages replace the old ones. A story reply whose words weren't captured
@@ -1033,8 +1080,7 @@ const actions = {
     })());
     if (!found) {
       const id = actions.createitem({ ...a, kind, source }).id;
-      settleComment(find(id));
-      wantAhead(find(id));
+      settleComment(find(id)); // drafting ahead asks for it through the top-up after this write (part 36: capped)
       return { id, created: true, ...lacks(find(id)) };
     }
     const sender = optText(a.sender, "sender", 80);
@@ -1052,13 +1098,13 @@ const actions = {
       found.incomingText = story.incomingText;
       found.storyReplyNotCaptured = story.notCaptured;
     }
-    wantAhead(found);
     return { id: found.id, created: false, ...lacks(found) };
   },
 
   // 1.23.0: Refresh asks for a pull from Instagram, one at a time. A tap while one runs asks nothing new; a pull that
   // hasn't reported back in time is stuck, and the next tap starts a new one.
   requestsync() {
+    freshen(true); // part 36: Refresh always drafts the waiting drafts fresh, on the surfaces drafting ahead
     const s = syncState();
     if (!syncWired(s)) return syncStatus();
     if (!(typeof s.askedAt === "number" && Date.now() - s.askedAt <= SYNC_STUCK_MS)) s.askedAt = Date.now();
@@ -1218,11 +1264,23 @@ function saveVoiceDraft(r, got) {
   const sections = voiceSections();
   const draft = capEndings(got.text, sections).trim() || got.text;
   Object.assign(r, { draftText: draft, draftMode: "dm", draftWanted: null, draftVoiceVersion: voiceVersion(sections), workLines: null,
-    draftEngine: got.engine || "voice endpoint" });
+    draftEngine: got.engine || "voice endpoint", draftAt: Date.now(), draftScore: typeof got.score === "number" ? got.score : null });
 }
 const fillVoice = () => voiceFillSoon({ rows, save: saveVoiceDraft, done: wakeReads });
 
 export function registerDm(app) {
+  // Part 36: the nightly freshness pass, checked every 10 minutes, once a day per account after 4 AM Los Angeles time.
+  const nightly = setInterval(() => {
+    const { day, hour } = laNow();
+    if (hour < FRESH_HOUR) return;
+    for (const space of knownSpaces()) runIn(space, () => {
+      if (store.settings.dmFreshDay === day || !Object.values(SURFACES).some((x) => x.on())) return;
+      store.settings.dmFreshDay = day;
+      store.saveSettings();
+      if (freshen(false)) { store.saveDb(); wakeReads(space); if (voiceOn()) fillVoice(); }
+    });
+  }, 10 * 60_000);
+  nightly.unref?.();
   // The voice endpoint (1.40.0 part 23). Connecting makes this copy's own key and answers only its SHA-256.
   app.get("/api/connectors/voice", (_req, res) => res.json(voiceStatus()));
   app.post("/api/connectors/voice", (req, res) => {
@@ -1245,10 +1303,10 @@ export function registerDm(app) {
       }
       let out = run(args);
       // Drafting DMs ahead (part 35): after anything that can change which chats wait, the next ones in line are asked for.
-      const ahead = (!READS.has(name) || name === "listitems") ? topUpDms() : 0;
+      const ahead = (!READS.has(name) || name === "listitems") ? topUpAll() : 0;
       if (ahead && (READS.has(name) || SETTINGS.has(name))) store.saveDb();
       // A DM waiting for a draft goes to the voice endpoint when one is connected (1.40.0 part 23), never waited for.
-      if (voiceOn() && (ahead || ["listitems", "openthread", "generatedraft", "importitem", "updatethread"].includes(name))) {
+      if (voiceOn() && (ahead || ["listitems", "openthread", "generatedraft", "importitem", "updatethread", "requestsync", "freshendrafts"].includes(name))) {
         if (!READS.has(name)) store.saveDb();
         fillVoice();
       }

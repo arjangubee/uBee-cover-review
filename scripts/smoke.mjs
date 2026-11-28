@@ -3563,6 +3563,16 @@ try {
     const recent = orderDeck({ passing, waiting, skipped: [] }, { deckOrder: { order: "recent" } }, { checked });
     assert(recent.map((i) => i.id).join() === [...passing, ...waiting].map((i) => i.id).join(), "recent is the queue's own order, as before");
   });
+  await check("v1.40 part47 Reshuffle makes a new random order and a new spread for held skips, keeping their wait (Arjang #1928)", async () => {
+    const it = await newItem("reshuffle.png");
+    const s = await postJson(`/api/items/${it.id}/skip`, {});
+    const r = await postJson("/api/settings/deck-order", { order: "random" });
+    assert(r.order === "random" && r.respread >= 1, `the held skips get a new spread: ${JSON.stringify(r)}`);
+    const again = (await (await fetch(`${base}/api/items`)).json()).items.find((i) => i.id === it.id);
+    assert(again.skipUntil === s.item.skipUntil, "its 25-swipe wait stays");
+    await postJson("/api/settings/deck-order", { order: "recent" });
+    await postJson(`/api/items/${it.id}/decide`, { decision: "approved" });
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

@@ -1406,8 +1406,10 @@ export default function App() {
   }
   // Random or recent (1.40.0 part 18, room #1582 and #1583), from the Queue tab. Random makes a new shuffle each time
   // she picks it. The deck starts again from its first cover.
-  async function changeDeckOrder(order) {
-    if (order === deckOrder) return;
+  // Reshuffle (1.40.0 part 47, Arjang #1928): a new random order for the whole deck, from Random or Recent alike.
+  const reshuffle = () => changeDeckOrder("random", true);
+  async function changeDeckOrder(order, again = false) {
+    if (order === deckOrder && !again) return;
     await attempt(async () => {
       await post("/api/settings/deck-order", { order });
       setDeckOrder(order);
@@ -1462,7 +1464,7 @@ export default function App() {
         <LibraryView list={list} setList={switchList} items={items} counts={counts} pollenOn={Boolean(pollen?.connected)} canClose
           look={look} quoteOverlay={quotesStatus?.quoteOverlay ?? null} quotesUnlocked={Boolean(quotesStatus?.unlocked)}
           onOpen={openFromLibrary} onUpload={uploadPhotos} onClose={() => setView("cover")} onSongs={symphony?.connected ? () => showSongs("library") : null}
-          deckOrder={deckOrder} onDeckOrder={changeDeckOrder}
+          deckOrder={deckOrder} onDeckOrder={changeDeckOrder} onReshuffle={reshuffle}
           onSchedule={(ids, stop) => setSheet({ items: items.filter((i) => ids.includes(i.id)), stop })} loadError={loadErrorBar} listFailed={Boolean(loadError?.items)} />
       ) : (
         <>

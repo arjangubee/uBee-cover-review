@@ -186,7 +186,15 @@ app.post("/api/settings/deck-order", (req, res) => {
   if (!DECK_ORDERS.includes(order)) return res.status(400).json({ error: "Send order: random or recent." });
   store.settings.deckOrder = order === "random" ? { order, seed: newSeed() } : { ...(store.settings.deckOrder || {}), order };
   store.saveSettings();
-  res.json({ order });
+  // Reshuffle (1.40.0 part 47, Arjang #1928): a new random order reshuffles every container, the skipped covers' spreads
+  // too. Their 25-swipe wait stays. Approved and Rejected aren't in the deck, so they keep their order.
+  let respread = 0;
+  if (order === "random") {
+    const queued = store.db.items.filter((i) => i.status === "queue");
+    for (const i of queued) if (Number.isFinite(i.skipUntil)) { i.skipJitter = Math.floor(Math.random() * Math.max(1, queued.length - 1 - SKIP_GAP)); respread += 1; }
+    if (respread) store.saveDb();
+  }
+  res.json({ order, respread });
 });
 // Skip (1.32.0, room #1248, Quill #1249, the original's skipCover): a queued cover goes to the very end of the queue. Only
 // its place moves: skippedAt marks it and its review time goes after every queued cover's. A decision clears the mark.

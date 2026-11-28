@@ -12,7 +12,7 @@ const TABS = [["queue", "Queue"], ["approved", "Approved"], ["rejected", "Passed
 const ORDERS = [["random", "Random", "A new random order"], ["recent", "Recent", "The queue's own order"]];
 
 export default function LibraryView({ list, setList, items, counts, pollenOn, onOpen, onSchedule, onUpload, onClose, canClose, onSongs,
-  look = null, quoteOverlay = null, quotesUnlocked = false, loadError = null, listFailed = false, deckOrder = "random", onDeckOrder = null }) {
+  look = null, quoteOverlay = null, quotesUnlocked = false, loadError = null, listFailed = false, deckOrder = "random", onDeckOrder = null, onReshuffle = null }) {
   // Each preview shows its text the way its cover does (1.20.0, Big Edit item 19): the overlay rule, and the queue's look.
   const tile = (item) => {
     const it = withLook(item, look);
@@ -48,6 +48,12 @@ export default function LibraryView({ list, setList, items, counts, pollenOn, on
             </button>
           ))}
         </div>
+      )}
+      {/* Reshuffle (1.40.0 part 47, Arjang #1928): every container in a new random order. Approved and Rejected stay put. */}
+      {list === "queue" && onReshuffle && (
+        <button type="button" className="reshuffleBtn" onClick={onReshuffle}>
+          <Icon name="shuffle" size={18} /> Reshuffle everything
+        </button>
       )}
       {loadError /* 1.27.1: a call that didn't load says so and stays until it does, never an empty list */}
       {!items.length && !listFailed && (

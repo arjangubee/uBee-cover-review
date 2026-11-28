@@ -874,3 +874,7 @@ input[type="range"].glassRange::-moz-range-thumb { width: 26px; height: 26px; bo
 .reelTool.on { border-color: #fff; color: #fff; }
 /* Reshuffle (1.40.0 part 47): under Random and Recent, a quiet full-width pill. */
 .reshuffleBtn { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; min-height: 44px; margin: -4px 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: none; color: var(--text-2); font-size: 15px; font-weight: 600; }
+/* Rejected's two parts (1.40.0 part 48): Used and Burnt, each with a line on what happens to it, and days left on Burnt. */
+.rejectedPart + .rejectedPart { margin-top: 18px; }
+.rejectedHint { margin: -4px 0 10px; }
+.burnsAt { position: absolute; right: 4px; bottom: 4px; padding: 2px 6px; border-radius: 6px; background: rgba(16, 16, 16, 0.85); color: var(--text-2); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }

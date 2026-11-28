@@ -20,7 +20,7 @@ export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLi
     <div className={leading ? "swipeRow leading" : "swipeRow"} role="toolbar" aria-label="Decide">
       {/* 1.40.0: with nothing to bring back it stays tappable and says so, so it never just sits there dim (Quill #1412c). */}
       <button type="button" className="swipeBtn rewind" onClick={onRewind} aria-disabled={!canRewind}
-        aria-label={canRewind ? "Rewind: take back your last swipe or skip, or bring back the last cover you passed on" : "Rewind: nothing to bring back, Passed is empty"}>
+        aria-label={canRewind ? "Rewind: take back your last swipe or skip, or bring back the last cover you rejected" : "Rewind: nothing to bring back, Rejected is empty"}>
         <Icon name="undo" size={24} />
       </button>
       <button type="button" className={side(-1, "nope")} onClick={onNope} disabled={busy}

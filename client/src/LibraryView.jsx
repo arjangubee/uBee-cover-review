@@ -8,7 +8,7 @@ import TileCover from "./TileCover.jsx";
 // All covers, behind the back arrow: Queue, Approved and Passed as grids. Approved keeps Select and
 // Schedule with Pollen. Tapping a cover opens it.
 
-const TABS = [["queue", "Queue"], ["approved", "Approved"], ["rejected", "Passed"]];
+const TABS = [["queue", "Queue"], ["approved", "Approved"], ["rejected", "Rejected"]]; // "Rejected" officially (1.40.0 part 48, call 24)
 const ORDERS = [["random", "Random", "A new random order"], ["recent", "Recent", "The queue's own order"]];
 
 export default function LibraryView({ list, setList, items, counts, pollenOn, onOpen, onSchedule, onUpload, onClose, canClose, onSongs,
@@ -58,12 +58,31 @@ export default function LibraryView({ list, setList, items, counts, pollenOn, on
       {loadError /* 1.27.1: a call that didn't load says so and stays until it does, never an empty list */}
       {!items.length && !listFailed && (
         <div className="emptyState">
-          <p>{list === "queue" ? "Nothing to review right now." : list === "approved" ? "No approved covers yet." : "Nothing passed yet."}</p>
+          <p>{list === "queue" ? "Nothing to review right now." : list === "approved" ? "No approved covers yet." : "Nothing rejected yet."}</p>
           {list === "queue" && <p className="hint">Add photos here, or ask your Muse to bring in your Drive photos. No connectors needed.</p>}
         </div>
       )}
       {items.length > 0 && (list === "approved" ? (
         <ApprovedGrid items={items} pollenOn={pollenOn} onOpen={onOpen} onSchedule={onSchedule} tile={tile} />
+      ) : list === "rejected" ? (
+        /* Rejected (1.40.0 part 48, Arjang #1933): Used is kept and never queued again; Burnt deletes 30 days after the burn. */
+        [["used", "Used", "Their photo was used. Kept, and never queued again.", items.filter((i) => i.used)],
+          ["burnt", "Burnt", "Deleted for good 30 days after you burn them. Rewind brings one back before then.", items.filter((i) => !i.used)]]
+          .filter(([, , , list2]) => list2.length).map(([key, name, hint, list2]) => (
+            <section key={key} className="rejectedPart" aria-labelledby={`rej-${key}`}>
+              <h3 id={`rej-${key}`} className="qpSection">{name} <span>{list2.length}</span></h3>
+              <p className="hint rejectedHint">{hint}</p>
+              <div className="approvedGrid">
+                {list2.map((item) => (
+                  <button type="button" key={item.id} data-id={item.id} className="tile" onClick={() => onOpen(item)}
+                    aria-label={`Open ${displayTitle(item.title)}${item.burnsAt ? `, deleted ${new Date(item.burnsAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}`}>
+                    {tile(item)}
+                    {item.burnsAt && <span className="burnsAt" aria-hidden="true">{Math.max(0, Math.ceil((item.burnsAt - Date.now()) / 86400000))}d</span>}
+                  </button>
+                ))}
+              </div>
+            </section>
+          ))
       ) : (
         <div className="approvedGrid">
           {items.map((item) => (

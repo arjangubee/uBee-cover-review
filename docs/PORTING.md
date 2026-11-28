@@ -126,6 +126,16 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the third container and Rejected (part 48, Arjang #1928, #1933, calls 24 and 25)
+
+| Piece | What a port needs |
+| --- | --- |
+| names | "Passed" is "Rejected" everywhere on the page (the Rejected tab, search, Rewind's words). Burn (part 45) is the only way in. |
+| approved photos come back | On every queue read (`refillReturns`), an approved cover whose `decidedSwipe` is at least 25 swipes ago (`settings.deckSwipes`), not yet `returned`, gets a new copy in the queue: `revisionOf(src)` with `parentId`, `revision + 1`, `returnOf: src.id`, no slides, a new quote from her list (`suggestQuote`, not the old one) and a new song (Symphony's next ranked pick, else `shuffleSong`). The original stays in Approved with `returned: true` and `returnCopyId`. At most 10 copies wait at once. A copy joins the shuffle like any cover. Skips are the other half of this container (part 45). `decide` now saves `decidedSwipe` and, on approve, `approvedAt`. `COVER_REVIEW_NO_RETURNS=1` turns it off (the queue-counting smoke checks use it). |
+| Rejected never comes back | Only Approved returns. |
+| Rejected's parts | `GET /api/items?status=rejected` answers each with `used` and `burnsAt`. Used: `approvedAt`, `returnOf`, `pollen` or `pollenReel` set; kept and never queued again. Burnt: everything else, `burnsAt` = the later of `decidedAt` and `settings.burnClockFrom`, plus 30 days. The page shows Used and Burnt sections, with days left on each Burnt tile. |
+| the 30-day delete (`burnSweep`) | Runs on every list read. A Burnt cover past `burnsAt` is removed from the database, with its own `/uploads/` photo when no other cover or slide uses it. `burnClockFrom` is set the first time the sweep runs, so covers rejected before this landed get 30 days from that day. Rewind still brings one back before then. **A port must set `burnClockFrom` on first run, or old rejected covers go at once.** |
+
 ### Covers: Reshuffle (part 47, Arjang #1928)
 
 The Queue tab of All covers gets a "Reshuffle everything" pill under Random and Recent. It posts `{ order: "random" }` to `/api/settings/deck-order` even when the deck is already random, which makes a new seed. The route now also gives every held skip (part 45) a new random spread and answers `{ order, respread }`; the 25-swipe wait stays. Approved and Rejected aren't in the deck, so they keep their order.

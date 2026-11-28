@@ -212,7 +212,7 @@ globalThis.fetch = async (url, opts = {}) => {
   return realFetch(url, { ...opts, headers });
 };
 owners.set(new URL(base).origin, "smoke_owner");
-const server = spawn("node", ["server/index.js"], { env: { ...process.env, PORT: String(PORT), COVER_REVIEW_NO_UPDATE_LOOP: "1", COVER_REVIEW_DATA_DIR: DATA,
+const server = spawn("node", ["server/index.js"], { env: { ...process.env, PORT: String(PORT), COVER_REVIEW_NO_UPDATE_LOOP: "1", COVER_REVIEW_DATA_DIR: DATA, COVER_REVIEW_NO_RETURNS: "1",
   COVER_REVIEW_BEE_HIVE_URL: `${hiveBase}/api/public/cover-review`, COVER_REVIEW_POLLEN_SYNC_MS: "3600000", COVER_REVIEW_DM_SYNC_STUCK_MS: "2500",
   COVER_REVIEW_SYMPHONY_URL: `${symBase}/functions/v1/symphony`,
   COVER_REVIEW_PHOTO_ORIGINS: hiveBase, // 1.40.0: the stand-in "remote" photo lives on this computer
@@ -248,7 +248,7 @@ async function withCopy(port, fill, fn, env = {}) {
   owners.set(new URL(at).origin, String(connector || "smoke_owner").replace(/^@+/, "").toLowerCase());
   tokens.delete(new URL(at).origin);
   const child = spawn("node", ["server/index.js"], { env: { ...process.env, PORT: String(port), COVER_REVIEW_NO_UPDATE_LOOP: "1", COVER_REVIEW_DATA_DIR: dir,
-    COVER_REVIEW_POLLEN_SYNC_MS: "3600000", ...env }, stdio: "ignore" });
+    COVER_REVIEW_POLLEN_SYNC_MS: "3600000", COVER_REVIEW_NO_RETURNS: "1", ...env }, stdio: "ignore" });
   try {
     for (let i = 0; i < 50; i++) { try { if ((await fetch(`${at}/api/health`)).ok) break; } catch {} await wait(200); }
     await fn({ dir,
@@ -2812,7 +2812,7 @@ try {
     for (const i of (await (await fetch(`${base}/api/items?status=rejected`)).json()).items) await postJson(`/api/items/${i.id}/decide`, { decision: "approved" });
     const none = await fetch(`${base}/api/items/rewind`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     const noneBody = await none.json();
-    assert(none.status === 409 && noneBody.empty === true && /Passed is empty/.test(noneBody.error), `an empty Passed says so: ${none.status} ${JSON.stringify(noneBody)}`);
+    assert(none.status === 409 && noneBody.empty === true && /Rejected is empty/.test(noneBody.error), `an empty Passed says so: ${none.status} ${JSON.stringify(noneBody)}`);
     const made = [];
     for (const n of ["rw-a.png", "rw-b.png", "rw-c.png"]) made.push(await newItem(n));
     const [a, b, c] = made;
@@ -3572,6 +3572,51 @@ try {
     assert(again.skipUntil === s.item.skipUntil, "its 25-swipe wait stays");
     await postJson("/api/settings/deck-order", { order: "recent" });
     await postJson(`/api/items/${it.id}/decide`, { decision: "approved" });
+  });
+  await check("v1.40 part48 approved photos come back after 25 swipes as new copies with a new quote and song; Rejected never does (Arjang #1928, #1933, call 25)", async () => {
+    await withCopy(4196, () => {}, async (c) => {
+      const up = async (name) => {
+        const form = new FormData();
+        form.append("photos", new Blob([PNG_1PX], { type: "image/png" }), name);
+        return (await (await fetch("http://localhost:4196/api/items/upload", { method: "POST", body: form })).json()).created[0];
+      };
+      const kept = await up("kept.png"), burnt = await up("burnt.png");
+      await c.post(`/api/items/${kept.id}/edit`, { quote: "an old quote" });
+      await c.post(`/api/items/${kept.id}/decide`, { decision: "approved" });
+      await c.post(`/api/items/${burnt.id}/decide`, { decision: "rejected" });
+      const queue = async () => (await c.get("/api/items")).items;
+      assert(!(await queue()).some((i) => i.returnOf === kept.id), "not before 25 swipes");
+      const fill = [];
+      for (let n = 0; n < 26; n++) fill.push(await up(`fill-${n}.png`));
+      for (const f of fill.slice(0, 25)) await c.post(`/api/items/${f.id}/decide`, { decision: "approved" });
+      const list = await queue();
+      const back = list.find((i) => i.returnOf === kept.id);
+      assert(back && back.status === "queue" && back.id !== kept.id && back.quote !== "an old quote" && back.parentId === kept.id, `a new copy with a new quote: ${JSON.stringify(back).slice(0, 200)}`);
+      assert(!list.some((i) => i.returnOf === burnt.id), "a rejected cover never comes back");
+      const orig = (await c.get("/api/items?status=approved")).items.find((i) => i.id === kept.id);
+      assert(orig.returned === true && orig.returnCopyId === back.id && typeof orig.approvedAt === "number", "the original stays in Approved, marked returned");
+      assert((await queue()).filter((i) => i.returnOf === kept.id).length === 1, "one copy at a time");
+      assert(list.filter((i) => i.returnOf != null).length <= 10, "at most 10 copies wait at once");
+      const rej = (await c.get("/api/items?status=rejected")).items.find((i) => i.id === burnt.id);
+      assert(rej.used === false && rej.burnsAt > Date.now() + 29 * 86400000, `a burnt cover says when it goes: ${JSON.stringify({ used: rej.used, burnsAt: rej.burnsAt })}`);
+    }, { COVER_REVIEW_NO_RETURNS: "" });
+  });
+  await check("v1.40 part48 Rejected: Burnt covers are deleted 30 days after the burn, Used ones are kept, and the clock starts no earlier than the day it landed (Arjang #1933)", async () => {
+    const day = 86400000, now = Date.now();
+    const old = (id, extra) => ({ id, status: "rejected", decidedAt: now - 40 * day, title: `r${id}`, imageUrl: "https://example.com/x.jpg", ...extra });
+    await withCopy(4196, (dir) => {
+      writeFileSync(join(dir, "db.json"), JSON.stringify({ voiceSamples: [], nextId: 10, items: [old(1), old(2, { approvedAt: now - 50 * day }), old(3, { returnOf: 1 })] }));
+      writeFileSync(join(dir, "settings.json"), JSON.stringify({ burnClockFrom: now - 35 * day }));
+    }, async (c) => {
+      const left = (await c.get("/api/items?status=rejected")).items.map((i) => i.id).sort();
+      assert(JSON.stringify(left) === "[2,3]", `the burnt one is gone, the used ones stay: ${JSON.stringify(left)}`);
+    });
+    await withCopy(4196, (dir) => {
+      writeFileSync(join(dir, "db.json"), JSON.stringify({ voiceSamples: [], nextId: 10, items: [old(1)] }));
+    }, async (c) => {
+      const left = (await c.get("/api/items?status=rejected")).items;
+      assert(left.length === 1 && left[0].burnsAt > Date.now() + 29 * day, "a cover rejected before this landed gets the full 30 days from today");
+    });
   });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;

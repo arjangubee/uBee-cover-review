@@ -629,13 +629,13 @@ export default function App() {
       }
       say(`${displayTitle(item.title) || "The cover"} is back, at the front of the queue.`);
     } catch (e) {
-      say(/Passed is empty/.test(e.message) ? e.message : `Couldn't rewind: ${e.message}`);
+      say(/Rejected is empty/.test(e.message) ? e.message : `Couldn't rewind: ${e.message}`);
     } finally {
       rewinding.current = false;
       settle();
     }
   }
-  const rewindEmpty = () => say("Nothing to bring back. Passed is empty.");
+  const rewindEmpty = () => say("Nothing to bring back. Rejected is empty.");
   async function rewind() {
     if (rewinding.current || draft || enterFrom || stageApi.current?.busy?.()) return;
     const entry = rewindable();
@@ -1480,7 +1480,7 @@ export default function App() {
               <p className="emptyTitle">{list === "queue" ? "Your queue is clear." : list === "approved" ? "No approved covers yet." : "Nothing passed yet."}</p>
               <p className="hint">Add photos, or ask your Muse to bring in your Drive photos. No connectors needed.</p>
               {list === "queue" && passedCount > 0 && ( /* 1.40.0: with the queue clear, Rewind is still one tap away */
-                <button type="button" className="secondaryBtn" onClick={rewind}><Icon name="undo" size={20} /> Bring back the last cover you passed on</button>
+                <button type="button" className="secondaryBtn" onClick={rewind}><Icon name="undo" size={20} /> Bring back the last cover you rejected</button>
               )}
               <label className="primaryBtn asLabel">
                 <Icon name="photoAdd" size={20} /> Add photos

@@ -1,7 +1,7 @@
 import express from "express";
 import multer from "multer";
 import { randomUUID } from "node:crypto";
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONNECTORS, createDriveFolders, drivePlan, sortLocalDump, spotifyAuthUrl } from "./connectors.js";
@@ -10,7 +10,7 @@ import { placeFront } from "./deckPlace.js";
 import { buildVoiceProfile, generateCaption, loadQuotes, loadTrending, saveTrending, suggestQuote, suggestSong } from "./services.js";
 import { registerDm } from "./dm.js";
 import { registerMusic } from "./music.js";
-import { getImportStatus, registerFull } from "./full.js";
+import { getImportStatus, registerFull, revisionOf } from "./full.js";
 import { composePasses, nextRankedPick, rankedPicks } from "../client/src/reviewMath.js";
 import { searchCovers } from "../client/src/searchCovers.js";
 import { cleanCtaLine, ctaFor } from "./captionCtas.js";
@@ -160,6 +160,9 @@ app.post("/api/dump/sort", (_req, res) => {
 // ---------- Review queue ----------
 app.get("/api/items", (req, res) => {
   const status = req.query.status || "queue";
+  burnSweep();
+  if (status === "rejected") return res.json({ items: store.db.items.filter((i) => i.status === status).map((i) => ({ ...i, used: usedPhoto(i), burnsAt: usedPhoto(i) ? null
+    : Math.max(Number(i.decidedAt) || 0, store.settings.burnClockFrom) + BURN_DAYS * 86400000 })) });
   if (status !== "queue") return res.json({ items: store.db.items.filter((i) => i.status === status) });
   // The queue reads in review order (1.20.1): a Drive batch sits at the front, in the order it was sent. A cover leads
   // only once its compose check passes (1.25.0, Arjang #1104): the rest wait behind, in their own order. The deck checks
@@ -167,6 +170,7 @@ app.get("/api/items", (req, res) => {
   // A skipped cover (1.32.0) sits after all of them, literally last, skips in the order they were made.
   // The deck's order (1.40.0 part 18): random by default, or recent, which is this order. Random shuffles the first two
   // groups by her seed and leaves skipped covers last.
+  if (refillReturns()) store.saveDb();
   const queue = store.queueInOrder(), skipped = queue.filter((i) => i.skippedAt), rest = queue.filter((i) => !i.skippedAt);
   const passing = rest.filter((i) => composePasses(i.beacons)), waiting = rest.filter((i) => !composePasses(i.beacons));
   res.json({ items: orderDeck({ passing, waiting, skipped }, deckSettings(), { checked: (i) => rankedPicks(i).length > 0 }), order: deckOrderOf(store.settings) });
@@ -198,6 +202,66 @@ app.post("/api/settings/deck-order", (req, res) => {
 });
 // Skip (1.32.0, room #1248, Quill #1249, the original's skipCover): a queued cover goes to the very end of the queue. Only
 // its place moves: skippedAt marks it and its review time goes after every queued cover's. A decision clears the mark.
+// The third container (1.40.0 part 48, Arjang #1928, #1933, call 25): Approved and Skipped. A skip waits as itself (part
+// 45). An approved photo comes back as a new copy of its cover, with a newly matched quote and song, once she has swiped
+// at least 25 covers since she approved it; the copy then joins the shuffle like any other cover, at a random place. The
+// original stays in Approved, marked returned, so each photo has one copy out at a time; once that copy is decided, it can
+// come back in its turn. Rejected never comes back. At most RETURNS copies wait in the queue at once.
+const RETURNS = 10;
+function refillReturns() {
+  if (process.env.COVER_REVIEW_NO_RETURNS === "1") return 0; // the smoke checks that count the queue turn it off
+  const swipes = swipesOf(store.settings);
+  const waiting = store.db.items.filter((i) => i.status === "queue" && i.returnOf != null).length;
+  if (waiting >= RETURNS) return 0;
+  const ready = store.db.items.filter((i) => i.status === "approved" && !i.returned && i.imageUrl
+    && (Number.isFinite(i.decidedSwipe) ? i.decidedSwipe : 0) + SKIP_GAP <= swipes);
+  for (let k = ready.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [ready[k], ready[j]] = [ready[j], ready[k]]; }
+  let made = 0;
+  for (const src of ready.slice(0, RETURNS - waiting)) {
+    const { pollenRequest, returned, returnCopyId, decidedSwipe, ...base } = revisionOf(src);
+    const copy = store.addItem({ ...base, status: "queue", parentId: src.id, revision: (src.revision || 1) + 1, returnOf: src.id, note: "", slides: [] });
+    // A newly matched quote: one from her list that isn't the one it had.
+    for (let t = 0; t < 6; t++) {
+      const q = suggestQuote({ ...copy, id: copy.id + Math.floor(Math.random() * 97) + 1 }, loadQuotes());
+      if (q && q !== src.quote) { copy.quote = q; break; }
+    }
+    // A newly matched song: Symphony's next pick when it has picks, else a match to the cover's words.
+    const next = nextRankedPick(copy);
+    if (next) {
+      Object.assign(copy, { song: next.song, songSource: "downloaded", songPreviewUrl: "", songSpotifyUrl: next.spotifyUrl || "",
+        songFile: next.clip ? cleanSongFile(next.clip) : null, songHook: next.clip && next.hook ? cleanHook(next.hook) : null });
+    } else {
+      const sp = shuffleSong(copy);
+      if (!sp.error) Object.assign(copy, sp.fields);
+    }
+    src.returned = true;
+    src.returnCopyId = copy.id;
+    made += 1;
+  }
+  return made;
+}
+// Rejected (1.40.0 part 48, Arjang #1933, call 24): the Burn pile, the only one, and nothing in it comes back. Its covers
+// are Used when their photo was used (approved once, a copy of an approved cover, or sent to Pollen): those are kept. The
+// rest are Burnt and are deleted for good 30 days after the burn. For a cover rejected before this landed, the 30 days
+// count from the day it landed (settings.burnClockFrom), so nothing old goes on day one. A Rewind before then brings it back.
+const BURN_DAYS = 30;
+export const usedPhoto = (i) => Boolean(i.approvedAt || i.returnOf != null || i.pollen || i.pollenReel);
+function burnSweep() {
+  if (!Number.isFinite(store.settings.burnClockFrom)) { store.settings.burnClockFrom = Date.now(); store.saveSettings(); }
+  const from = store.settings.burnClockFrom, now = Date.now(), cut = BURN_DAYS * 86400000;
+  const gone = store.db.items.filter((i) => i.status === "rejected" && !usedPhoto(i) && Math.max(Number(i.decidedAt) || 0, from) + cut <= now);
+  if (!gone.length) return 0;
+  const ids = new Set(gone.map((i) => i.id));
+  store.db.items = store.db.items.filter((i) => !ids.has(i.id));
+  // A burnt cover's own uploaded photo goes too, when no other cover uses it.
+  for (const i of gone) {
+    const url = String(i.imageUrl || "");
+    if (!url.startsWith("/uploads/") || store.db.items.some((o) => o.imageUrl === url || (o.slides || []).some((sl) => sl.mediaUrl === url))) continue;
+    try { rmSync(join(uploadsDir(), decodeURIComponent(url.slice(9))), { force: true }); } catch { /* already gone */ }
+  }
+  store.saveDb();
+  return gone.length;
+}
 // Her swipes in the queue, counted per account (1.40.0 part 45): each approve, pass, burn or skip adds one. A skipped
 // cover waits for 25 of them. Answers the count after this one.
 function countSwipe() {
@@ -251,7 +315,7 @@ app.post("/api/items/:id/unskip", (req, res) => {
 app.post("/api/items/rewind", (_req, res) => {
   const passed = store.db.items.filter((i) => i.status === "rejected");
   const item = passed.sort((a, b) => (b.decidedAt || 0) - (a.decidedAt || 0) || b.id - a.id)[0];
-  if (!item) return res.status(409).json({ error: "Passed is empty. There's no cover to bring back.", empty: true });
+  if (!item) return res.status(409).json({ error: "Rejected is empty. There's no cover to bring back.", empty: true });
   item.status = "queue";
   item.decidedAt = null;
   item.reviewOrderAt = store.frontTimes(1)[0];
@@ -284,7 +348,8 @@ app.post("/api/items/:id/decide", (req, res) => {
   if (!["approved", "rejected", "queue"].includes(decision)) return res.status(400).json({ error: "decision must be approved, rejected or queue" });
   // Checked before anything changes (1.40.0): a rating that isn't a number used to save as nothing, without a word.
   if (rating != null && !Number.isFinite(Number(rating))) return res.status(400).json({ error: "rating must be a number from 1 to 10" });
-  if (item.status === "queue" && decision !== "queue") countSwipe(); // a swipe out of the queue (part 45)
+  if (item.status === "queue" && decision !== "queue") item.decidedSwipe = countSwipe(); // a swipe out of the queue (part 45)
+  if (decision === "approved" || item.status === "approved") item.approvedAt = item.approvedAt || (item.status === "approved" && item.decidedAt) || Date.now(); // its photo is used (part 48)
   item.status = decision;
   item.decidedAt = decision === "queue" ? null : Date.now();
   delete item.skippedAt; // a decided cover, or one sent back to the queue, isn't skipped any more (1.32.0)

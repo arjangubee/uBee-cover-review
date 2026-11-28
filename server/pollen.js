@@ -381,7 +381,7 @@ export async function schedulePost(itemId, body = {}) {
   }
   // Every check passed: this is her final approval.
   const approved = item.status !== "approved";
-  if (approved) { item.status = "approved"; item.decidedAt = Date.now(); delete item.skippedAt; delete item.skipUntil; delete item.skipJitter; store.saveDb(); }
+  if (approved) { item.status = "approved"; item.decidedAt = Date.now(); item.approvedAt = item.approvedAt || Date.now(); delete item.skippedAt; delete item.skipUntil; delete item.skipJitter; store.saveDb(); }
   const results = {};
   for (const format of Object.keys(plan)) results[format] = await submitFormat(item, format, plan[format]);
   return { ok: true, approved, item, results };

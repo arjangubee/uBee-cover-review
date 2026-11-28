@@ -150,9 +150,12 @@ img { max-width: 100%; }
 .stamp.like { left: 9%; --tilt: -15deg; fill: var(--heart); }
 .stamp.nope { right: 9%; --tilt: 15deg; fill: #fff; }
 /* Tinder's bars across the top of a carousel post, one for each photo, the one showing lit. A bar jumps to its photo. */
-.slideBars { position: absolute; top: 6px; left: 8px; right: 8px; z-index: 3; display: flex; gap: 4px; }
-.slideBar { flex: 1; min-width: 0; height: 24px; padding: 0; border: 0; background: none; }
-.slideBar span { display: block; height: 4px; margin-top: 2px; border-radius: 2px; background: rgba(255, 255, 255, 0.4); box-shadow: 0 0 3px rgba(0, 0, 0, 0.4); }
+/* The carousel's bars (1.40.0 part 26): their own strip above the photo, so they never cover it. A tap picks a photo
+   and a hold scrubs across them. The strip is 28 px of press area around 4 px bars. */
+.slideBars { display: flex; gap: 4px; height: 4px; margin: 0 -16px; padding: 12px 8px; box-sizing: content-box; touch-action: none; cursor: pointer;
+  -webkit-user-select: none; user-select: none; }
+.slideBar { flex: 1; min-width: 0; display: flex; align-items: center; }
+.slideBar span { display: block; width: 100%; height: 4px; border-radius: 2px; background: var(--off); }
 .slideBar.on span { background: #fff; }
 .toolBtn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 14px;
   background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 16px; font-weight: 500; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }

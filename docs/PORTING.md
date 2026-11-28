@@ -93,6 +93,15 @@ numbered and edited in place, and the same text changes in the chat. Copy into c
 stand, and sending the composer's text back takes the place of the drafts it came from. New Tailwind classes are in
 `client/src/dm/dm-tw.css` (rebuilt with `node scripts/dm-css.mjs`).
 
+### Covers: the carousel's bars and taps (part 26, room #1686)
+
+Page only, no server change. The bars (`.slideBars`) moved out of the photo into their own 28 px strip right above the
+stage, so they never cover any of it. The strip is a slider: a tap picks the photo under the finger, and a hold scrubs,
+showing each photo as the finger passes it, in order (arrow keys step too). A tap on the photo moves by thirds now: the
+left third back, the right third on, the middle third nothing (it used to be halves). A tap on the black around a photo
+does the same, measured across the whole window. A drag past 8 px is a swipe, never a tap. The song plays on across
+slides as before: the song row belongs to the cover, so changing slides never stops or restarts it.
+
 ### Chats: start the arrivals catch-up over (part 22, room #1614)
 
 | Action | What a port needs |

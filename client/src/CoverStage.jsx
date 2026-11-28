@@ -8,8 +8,9 @@ import { SWIPE, WHEEL, buzzesMidDrag, flyFor, haptic, progressFor, releaseFor, s
 
 // The stage: a 4:5 frame like a post, and the cover on it is a card (1.34.0, Arjang: swipe like Tinder). Drag it right
 // to approve, left to pass: it tilts with the finger, a big heart or X shows on it, and the next cover waits underneath.
-// Her carousel photos sit on the same card: a tap on the right half of the photo shows the next one, the left half the
-// one before, with bars on top, like Tinder. While she edits, only the photo she's editing shows (the cover, or since
+// Her carousel photos sit on the same card: a tap on the right third of the photo's window shows the next one, the left
+// third the one before, black bars included (1.40.0 part 26, the creator's ask, room #1686). The bars sit in their own
+// strip above the photo, never on it, and holding the strip scrubs: her finger's place picks the photo. While she edits, only the photo she's editing shows (the cover, or since
 // 1.20.0 the carousel photo she was on): tap a text box to pick it, drag it to move it, and on the cover the Face mosaic
 // boxes can be dragged and resized right on the photo. On a computer, a click on the photo away from the text closes
 // the editor.
@@ -52,6 +53,42 @@ export default function CoverStage({
   // A tap shows the next photo or the one before (1.34.0, like Tinder: a sideways drag is a swipe now). The steppers
   // under the cover and Shift+arrow keys move it too.
   const stepSlide = (d) => setSlide((s) => Math.max(0, Math.min(total - 1, s + d)));
+  // Left third back, right third on, the middle third nothing (part 26).
+  const sideOf = (x, w) => (x < w / 3 ? -1 : x > (2 * w) / 3 ? 1 : 0);
+  // A tap on the black around the photo moves too (part 26): the press didn't land on the photo, so its own handler
+  // never saw it. Measured across the whole window.
+  const barDown = useRef(null);
+  const barTap = (e) => {
+    const d0 = barDown.current;
+    barDown.current = null;
+    if (!d0 || Math.hypot(e.clientX - d0.x, e.clientY - d0.y) > TAP) return; // a swipe, not a tap
+    // Only the black around a photo: the photo's own press already moved it.
+    if (editing || single || total < 2 || !(e.target === e.currentTarget || e.target.classList?.contains("slideItem"))) return;
+    const box = stageRef.current?.getBoundingClientRect();
+    if (!box) return;
+    const d = sideOf(e.clientX - box.left, box.width);
+    if (d) stepSlide(d);
+  };
+  // The strip above the photo (part 26): a tap picks a photo, and a hold scrubs, each photo showing as her finger
+  // passes it, in order.
+  const scrub = useRef(null);
+  const stripAt = (e) => {
+    const box = e.currentTarget.getBoundingClientRect();
+    return Math.max(0, Math.min(total - 1, Math.floor(((e.clientX - box.left) / Math.max(1, box.width)) * total)));
+  };
+  const stripDown = (e) => {
+    if (e.button !== 0) return;
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    const at = stripAt(e);
+    scrub.current = { at };
+    setSlide(at);
+  };
+  const stripMove = (e) => {
+    if (!scrub.current) return;
+    const at = stripAt(e);
+    if (at !== scrub.current.at) { scrub.current.at = at; setSlide(at); navigator.vibrate?.(4); }
+  };
+  const stripUp = () => { scrub.current = null; };
 
   // Pointer work on a photo, the cover or a carousel photo (slideAt): tap to edit, drag a box, pick a color, and outside
   // the editor hold a box to lift it and place it (1.20.0, Big Edit item 9).
@@ -239,7 +276,7 @@ export default function CoverStage({
       // shows the next carousel photo on the right half and the one before on the left half (1.34.0, like Tinder).
       if (p.hit == null) {
         if (editing) { if (p.mouse) onTapOff?.(); return; }
-        if (!single && total > 1) stepSlide(p.x < cssW / 2 ? -1 : 1);
+        if (!single && total > 1) { const d = sideOf(p.x, cssW); if (d) stepSlide(d); } // the middle third does nothing
         return;
       }
       if (editing) onSelectBox(p.hit);
@@ -698,6 +735,18 @@ export default function CoverStage({
   const bars = !single && total > 1;
   const stageClass = ["stage", mode !== "idle" && "swiping", (mode !== "idle" || flying > 0) && "moving"].filter(Boolean).join(" ");
   return (
+    <>
+    {bars && ( /* Tinder's bars, one for each photo, the one showing lit, in a strip above the photo (part 26). */
+      <div className="slideBars" role="slider" aria-label="Photos" aria-valuemin={1} aria-valuemax={total} aria-valuenow={slide + 1}
+        aria-valuetext={`Photo ${slide + 1} of ${total}`} tabIndex={0}
+        onPointerDown={stripDown} onPointerMove={stripMove} onPointerUp={stripUp} onPointerCancel={stripUp}
+        onKeyDown={(e) => {
+          if (e.key === "ArrowLeft") { e.preventDefault(); stepSlide(-1); }
+          else if (e.key === "ArrowRight") { e.preventDefault(); stepSlide(1); }
+        }}>
+        {Array.from({ length: total }, (_, i) => <span key={i} className={i === slide ? "slideBar on" : "slideBar"} aria-hidden="true"><span /></span>)}
+      </div>
+    )}
     <div className={stageClass} ref={stageRef} style={{ height: stageH }}
       onClick={(e) => { if (editing && (e.target === e.currentTarget || e.target.classList.contains("stageSingle") || e.target.classList.contains("swipeCard"))) onTapOff?.(); }}>
       {swipe && below.item && (
@@ -711,7 +760,8 @@ export default function CoverStage({
         {single ? (
           <div className="stageSingle">{cover(stageW, stageH, editing ? editSlide : null)}</div>
         ) : (
-          <div className="track" style={{ transform: `translate3d(${-slide * slideW}px, 0, 0)` }} aria-label="Slides" role="group">
+          <div className="track" style={{ transform: `translate3d(${-slide * slideW}px, 0, 0)` }} aria-label="Slides" role="group"
+            onPointerDownCapture={(e) => { barDown.current = { x: e.clientX, y: e.clientY }; }} onClick={barTap}>
             <div className={slide === 0 ? "slideItem current" : "slideItem"} style={{ width: slideW }} inert={slide === 0 ? undefined : true}>{cover(slideW, stageH)}</div>
             {slides.map((s, i) => (
               <div key={`${s.mediaUrl}-${i}`} className={slide === i + 1 ? "slideItem current" : "slideItem"} style={{ width: slideW }} inert={slide === i + 1 ? undefined : true}>
@@ -719,14 +769,6 @@ export default function CoverStage({
                   ? <video src={s.mediaUrl} muted playsInline controls preload="metadata" aria-label={`Slide ${i + 2}`} />
                   : cover(slideW, stageH, s.at)}
               </div>
-            ))}
-          </div>
-        )}
-        {bars && ( /* Tinder's bars across the top: one for each photo, the one showing lit. A bar jumps to its photo. */
-          <div className="slideBars" role="group" aria-label="Photos">
-            {Array.from({ length: total }, (_, i) => (
-              <button key={i} type="button" className={i === slide ? "slideBar on" : "slideBar"} onClick={() => setSlide(i)}
-                aria-label={`Photo ${i + 1} of ${total}`} aria-current={i === slide ? "true" : undefined}><span /></button>
             ))}
           </div>
         )}
@@ -743,6 +785,7 @@ export default function CoverStage({
       {bars && <span className="srOnly" aria-live="polite">Photo {slide + 1} of {total}</span>}
       {pickMode && <p className="pickHint" role="status">Tap the photo to pick a color</p>}
     </div>
+    </>
   );
 }
 

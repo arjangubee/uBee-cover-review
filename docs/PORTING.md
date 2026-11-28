@@ -111,6 +111,12 @@ photo, or The whole carousel in order. The whole set is drawn when the menu open
 an iPhone, after the sheet, a note offers Open Photos (Apple's `photos-redirect://` link; a page can't open Photos by
 itself). Holding Download still saves the whole carousel.
 
+### Covers: the hook's place on the song row (part 28, Symphony #1698)
+
+Page only. With a clip on the cover (`songFile`) and a sensible `songHook { start, end }`, the song row shows the hook's
+place in the song after the song line, as "0:42 to 0:57" (`hookRange` in `client/src/reviewMath.js`), muted, 13 px. The
+green button plays the clip as before: Symphony's clip is the hook, so it plays from the hook's start.
+
 ### Chats: start the arrivals catch-up over (part 22, room #1614)
 
 | Action | What a port needs |

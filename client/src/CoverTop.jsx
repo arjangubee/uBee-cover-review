@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Icon from "./icons.jsx";
 import { hardRefresh } from "./release.js";
 import { imageUrlFor, loadImage } from "./CoverCanvas.jsx";
-import { aspectLabel, displayTitle, parseSong, spotifyEmbedUrl, symphonyWhy } from "./reviewMath.js";
+import { aspectLabel, displayTitle, hookRange, parseSong, spotifyEmbedUrl, symphonyWhy } from "./reviewMath.js";
 import { clipNow, clipSource, isSilent, unlockAudio } from "./songs/clipSource.js";
 import { symphonyIdOf } from "./songs/songsData.js";
 
@@ -10,6 +10,7 @@ import { symphonyIdOf } from "./songs/songsData.js";
 // and the song row.
 
 const LIST_WORDS = { queue: "in queue", approved: "approved", rejected: "passed" };
+
 
 export function CoverHeader({ list, count, position, total, canUndo, canRedo, onBack, onInfo, onSearch, onUndo, onRedo, locked = false, away = false }) {
   // "Cover 12 of 172" when it fits, "12 of 172" when the row is tight.
@@ -166,6 +167,7 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
             <button type="button" className="songLine" onClick={() => setEditing(true)} aria-label={`Song: ${item.song || "none yet"}. Tap to change it`}>
               {item.song ? <>{artist && <>{artist} · </>}<span className="u">{title}</span></> : <span>No song yet. Tap shuffle or type one.</span>}
             </button>
+            {hookRange(item) && <span className="hookRange" aria-label={`Hook from ${hookRange(item)}`}>{hookRange(item)}</span>}
             {verified && (
               <button type="button" className={whyOpen ? "symBadge open" : "symBadge"} onClick={() => setWhyOpen((o) => !o)}
                 aria-expanded={whyOpen} aria-controls={`symwhy-${item.id}`} aria-label="Symphony picked this song. Show why">

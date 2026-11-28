@@ -75,6 +75,8 @@ img { max-width: 100%; }
 .songLine { display: block; max-width: 100%; min-height: 44px; margin: -7px 0; padding: 2px 0; border: 0; background: none; color: #a8a8a8; font-size: 15px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .songLineRow { display: flex; align-items: center; min-width: 0; }
 .songLineRow .songLine { flex: 0 1 auto; min-width: 0; }
+/* The hook's place in the song (1.40.0 part 28): small and muted after the song line, figures that don't jump. */
+.hookRange { flex: none; margin-left: 8px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .symBadge { flex: none; display: inline-grid; place-items: center; width: 44px; height: 44px; margin: -7px -10px -7px -6px; padding: 0; border: 0; background: none; color: var(--accent); }
 .symBadge.open { color: #fff; }
 .symWhy { position: absolute; top: 100%; left: 0; right: 0; z-index: 32; max-height: 50vh; overflow: auto; margin-top: -4px; padding: 10px 14px 12px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface-2); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }

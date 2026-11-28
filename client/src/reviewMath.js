@@ -144,3 +144,12 @@ export function symphonyWhy(item) {
   if (!w || String(w.source ?? "").toLowerCase() !== "symphony" || !String(w.text ?? "").trim()) return null;
   return w.song && songKey(w.song) === songKey(item.song) ? w : null;
 }
+
+// The hook's place in the song (1.40.0 part 28, Symphony #1698): "0:42 to 0:57" from the cover's songHook, shown only
+// with a clip that plays it.
+const mmss = (t) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, "0")}`;
+export function hookRange(item) {
+  const h = item?.songHook, start = Number(h?.start), end = Number(h?.end);
+  if (!item?.songFile || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) return "";
+  return `${mmss(start)} to ${mmss(end)}`;
+}

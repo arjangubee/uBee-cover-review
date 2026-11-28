@@ -13,7 +13,7 @@ import { bakedCta, cleanCtas, ctaFor, plainCaption, postedCaption } from "../ser
 import * as sharedCall from "../client/src/captionCall.js";
 import { bangRuleOf, capEndings, storyCapture, voiceVersion } from "../server/dmRules.js";
 import { askCss, fmt, pokeReach, why } from "../client/src/beeline/beelineText.js";
-import { composePasses, symphonyWhy } from "../client/src/reviewMath.js";
+import { composePasses, hookRange, symphonyWhy } from "../client/src/reviewMath.js";
 import { deckKey, frontPlace, inRandomOrder, placeAfter } from "../server/deckOrder.js";
 import { overlayTextOf, rankPhotos } from "../server/photoMatch.js";
 import { offlineQuote, quoteDraftProblems, quotePrompt, stockText } from "../server/quoteFill.js";
@@ -3157,6 +3157,15 @@ try {
         assert(again.thread_messages.filter((m) => m.from === "me").length === 1, "the same reply is added once");
       }, { COVER_REVIEW_BEE_HIVE_URL: `${hiveBase}/api/public/cover-review`, COVER_REVIEW_ARRIVALS_MS: "300", COVER_REVIEW_PHOTO_ORIGINS: hiveBase });
     } finally { hive.inboxOn = false; hive.inbox = saved; }
+  });
+  await check("v1.40 part28 the song row shows the hook's place in the song (Symphony #1698)", async () => {
+    assert(hookRange({ songFile: "symphony:abc", songHook: { start: 42, end: 57.4 } }) === "0:42 to 0:57", "minutes and seconds");
+    assert(hookRange({ songFile: "symphony:abc", songHook: { start: 125, end: 140 } }) === "2:05 to 2:20", "past a minute");
+    assert(hookRange({ songFile: null, songHook: { start: 42, end: 57 } }) === "", "no clip, no range");
+    assert(hookRange({ songFile: "x", songHook: { start: 57, end: 42 } }) === "", "a backwards range shows nothing");
+    const item = await newItem("hook.png");
+    const r = await postJson(`/api/items/${item.id}/edit`, { song: "The Sea - Blue Waves", songFile: "symphony:abc123", songHook: { start: 42, end: 57 } });
+    assert(r.item.songHook?.start === 42 && r.item.songHook?.end === 57, `the hook is kept with the clip: ${JSON.stringify(r.item.songHook)}`);
   });
   await check("v1.40 Covers: Symphony's badge shows only for its own reasoning on the song it judged, and drops when the song changes (room #1567)", async () => {
     const item = await newItem("sym-why.png");

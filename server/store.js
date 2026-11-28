@@ -138,7 +138,7 @@ export const store = {
       horizontalPosition: 50, verticalPosition: 50, lineCount: 0,
       textWidth: 84, textHeight: 100, extraTexts: [], // v1.4: wrap box %, line spacing %, her own text boxes
       widthScale: 30, heightScale: 30, // v1.5: Text width and Text height stretch the text (30 = none)
-      barColor: "#000000", textNegative: false,
+      barColor: /^#[0-9A-F]{6}$/.test(this.settings?.lastBarColor || "") ? this.settings.lastBarColor : "#000000", textNegative: false, // 1.40.0 part 39: her last pick
       qualityRating: null, songRating: null, quoteRating: null, ratingUpdatedAt: null,
       slides: [], storyPanX: 50, storyPanY: 50,
       revision: 1, parentId: null, driveId: null,

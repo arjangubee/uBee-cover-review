@@ -3479,6 +3479,30 @@ try {
     item = (await postJson(`/api/items/${it.id}/photo`, { slide: 0, mediaUrl: cover, mediaType: "image", title: "cover" })).item;
     assert(item.imageUrl === two && item.slides[0].mediaUrl === cover, "the photos traded places");
   });
+  await check("v1.40 part39 the carousel's frame: 9:16 crops to fill 3:4, landscape photos get bars in a portrait frame, each photo can switch, and the bar color is hers (Arjang calls 16 to 18)", async () => {
+    const { frameAspectOf, slideFitOf, placeInFrame, carouselPlace } = await import("../client/src/renderCover.js");
+    assert(frameAspectOf(1080, 1920) === 0.75 && frameAspectOf(1080, 1350) === 0.8 && frameAspectOf(1600, 900) === 16 / 9, "a 9:16 cover sets 3:4; others keep their own shape");
+    assert(slideFitOf({}, 0.75, 16 / 9) === "bars" && slideFitOf({}, 0.75, 9 / 16) === "fill" && slideFitOf({}, 0.75, 1) === "fill", "portrait frame: landscape gets bars, the rest fill");
+    assert(slideFitOf({}, 4 / 3, 9 / 16) === "fill" && slideFitOf({ fit: "bars" }, 4 / 3, 9 / 16) === "bars" && slideFitOf({ fit: "fill" }, 0.75, 2) === "fill", "landscape frame fills; her pick wins");
+    const crop = placeInFrame(1080, 1920, 0.75, "fill");
+    assert(crop.src && crop.src.w === 1080 && crop.src.h === 1440 && crop.src.y === 240, `9:16 crops to the middle 3:4: ${JSON.stringify(crop)}`);
+    const bars = placeInFrame(1600, 900, 0.75, "bars", "#112233");
+    assert(bars.bars && bars.bars.w === 1 && Math.abs(bars.bars.h - 0.421875) < 1e-9 && bars.bars.color === "#112233", `16:9 sits whole in 3:4: ${JSON.stringify(bars)}`);
+    assert(carouselPlace({ slides: [] }, null, { w: 1, h: 2 }, { w: 1, h: 2 }) === null, "no carousel, no frame");
+    const it = await newItem("frame.png");
+    const form = new FormData();
+    form.append("slide", new Blob([PNG_1PX], { type: "image/png" }), "wide.png");
+    await fetch(`${base}/api/items/${it.id}/slides`, { method: "POST", body: form });
+    const fit = (body) => fetch(`${base}/api/items/${it.id}/slides/0/fit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    assert((await fit({ fit: "stretch" })).status === 400, "only fill, bars or null");
+    assert((await (await fit({ fit: "fill" })).json()).item.slides[0].fit === "fill", "she picks fill");
+    assert(!("fit" in (await (await fit({ fit: null })).json()).item.slides[0]), "null goes back to the rule");
+    const styled = (await postJson(`/api/items/${it.id}/style`, { barColor: "#ff3366" })).item;
+    assert(styled.barColor === "#FF3366", `any color for the bars: ${styled.barColor}`);
+    const next = await newItem("frame-next.png");
+    assert(next.barColor === "#FF3366", `a new cover starts with her last bar color: ${next.barColor}`);
+    await postJson(`/api/items/${it.id}/style`, { barColor: "#000000" });
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { drawCover, ensureFonts, fontsVersion } from "./renderCover.js";
+import { carouselPlace, drawCover, ensureFonts, fontsVersion, hasCarousel } from "./renderCover.js";
 import { storyCrop } from "./reviewMath.js";
 
 // The cover on screen. It is drawn by drawCover, the same function that makes the posted JPEG, so the
@@ -67,8 +67,22 @@ export default function CoverCanvas({ item, quoteOn, maxW, maxH, story = false, 
     return () => { alive = false; };
   }, [fontKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // In a carousel every photo takes the frame the cover sets (1.40.0 part 39), so a carousel photo needs the cover's size.
+  const coverUrl = imageUrlFor(item);
+  const framed = !story && hasCarousel(item);
+  const [coverSize, setCoverSize] = useState(null);
+  useEffect(() => {
+    if (!framed || !slide) return undefined;
+    let alive = true;
+    const hit = ready.get(coverUrl);
+    if (hit) setCoverSize({ url: coverUrl, w: hit.naturalWidth, h: hit.naturalHeight });
+    else loadImage(coverUrl).then((i) => { if (alive) setCoverSize({ url: coverUrl, w: i.naturalWidth, h: i.naturalHeight }); }).catch(() => {});
+    return () => { alive = false; };
+  }, [framed, Boolean(slide), coverUrl]); // eslint-disable-line react-hooks/exhaustive-deps
   const natural = img ? { w: img.naturalWidth, h: img.naturalHeight } : null;
-  const aspect = story ? 9 / 16 : natural ? natural.w / natural.h : 4 / 5;
+  const cover = !framed ? null : slide ? (coverSize?.url === coverUrl ? coverSize : null) : natural;
+  const place = framed ? carouselPlace(item, slide, cover, natural) : null;
+  const aspect = story ? 9 / 16 : place ? place.frameA : natural ? natural.w / natural.h : 4 / 5;
   let cssW = Math.max(1, maxW), cssH = cssW / aspect;
   if (cssH > maxH) { cssH = Math.max(1, maxH); cssW = cssH * aspect; }
 
@@ -81,15 +95,16 @@ export default function CoverCanvas({ item, quoteOn, maxW, maxH, story = false, 
     const W = Math.max(1, Math.round(cssW * dpr)), H = Math.max(1, Math.round(cssH * dpr));
     if (canvas.width !== W) canvas.width = W;
     if (canvas.height !== H) canvas.height = H;
-    const src = story && !slide ? storyCrop(natural.w, natural.h, item.storyPanX, item.storyPanY) : null;
+    const src = story && !slide ? storyCrop(natural.w, natural.h, item.storyPanX, item.storyPanY) : place?.src || null;
+    const bars = !story && place?.bars ? place.bars : null;
     const edit = (!slide && item.imageEdit) || {}; // contrast and mosaics belong to the cover photo
     // The photo with its contrast and mosaic is drawn once per change; text redraws on top of it.
-    const key = [img.src, W, H, edit.contrast || "normal", JSON.stringify(edit.mosaics || []), src ? [src.x, src.y, src.w, src.h].join(",") : ""].join("|");
+    const key = [img.src, W, H, edit.contrast || "normal", JSON.stringify(edit.mosaics || []), src ? [src.x, src.y, src.w, src.h].join(",") : "", bars ? JSON.stringify(bars) : ""].join("|");
     if (base.current.key !== key) {
       const layer = base.current.canvas || document.createElement("canvas");
       layer.width = W;
       layer.height = H;
-      drawCover(layer.getContext("2d"), { ...item, extraTexts: [] }, img, W, H, { quoteOn: false, src, slideAt });
+      drawCover(layer.getContext("2d"), { ...item, extraTexts: [] }, img, W, H, { quoteOn: false, src, slideAt, bars });
       base.current = { key, canvas: layer };
     }
     drawCover(canvas.getContext("2d"), { ...item, imageEdit: null }, base.current.canvas, W, H, { quoteOn, safe, free, slideAt }); // safe: the deck's hold (1.13.8)

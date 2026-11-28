@@ -429,6 +429,7 @@ export default function App() {
     if (ch.slide) item = (await post(`/api/items/${itemId}/slides/${ch.slide.at}/${ch.slide.state === "removed" ? "remove" : "restore"}`)).item;
     for (const sl of ch.slides || []) item = (await post(`/api/items/${itemId}/slides/${sl.at}/${sl.state === "removed" ? "remove" : "restore"}`)).item; // 1.37.0
     if (ch.arrange) item = (await post(`/api/items/${itemId}/slides/arrange`, { ats: ch.arrange })).item; // Reorder (1.40.0 part 38)
+    if (ch.slideFit) item = (await post(`/api/items/${itemId}/slides/${ch.slideFit.at}/fit`, { fit: ch.slideFit.fit })).item; // 1.40.0 part 39
     // A skip, taken back or made again (1.40.0, Quill #1410): the server moves the cover, so its place holds after a reload.
     if (ch.unskip || ch.skip) {
       if (ch.unskip) await post(`/api/items/${itemId}/unskip`, { previous: ch.unskip });
@@ -1046,6 +1047,23 @@ export default function App() {
     await record("Remove slide", current.id, { slide: { at: s.at, state: "active" } }, { slide: { at: s.at, state: "removed" } });
     setSlide((n) => Math.max(0, n - 1));
   });
+  // The carousel's frame (1.40.0 part 39): her bar color for the whole carousel, and one photo's fit. Each is its own step
+  // for Undo, and shows in the editor right away.
+  const pickBarColor = (hex) => attempt(async () => {
+    const src = draftNow.current || current;
+    const was = src.barColor || "#000000";
+    if (was === hex) return;
+    setDraft((d) => (d && d.id === src.id ? { ...d, barColor: hex } : d));
+    await record("Bar color", src.id, { style: { barColor: was } }, { style: { barColor: hex } });
+  });
+  const pickSlideFit = (at, fit) => attempt(async () => {
+    const src = draftNow.current || current;
+    const was = (src.slides || [])[at]?.fit ?? null;
+    if (was === fit) return;
+    const set = (d) => (d && d.id === src.id ? { ...d, slides: (d.slides || []).map((sl, i) => (i === at ? { ...sl, fit } : sl)) } : d);
+    setDraft(set);
+    await record("Photo fit", src.id, { slideFit: { at, fit: was } }, { slideFit: { at, fit } });
+  });
   // The minus on the cover (1.40.0 part 38, Arjang #1828). Remove: the next photo becomes the cover's photo and leaves the
   // slides; the text stays. Face mosaics were placed on the old photo, so they go with it. Undo brings it all back.
   const removeCover = () => attempt(async () => {
@@ -1477,7 +1495,8 @@ export default function App() {
                     palette={palette.palette} brandColors={palette.brandColors} locked={draft.status === "queue"} fonts={palette.fonts} customColors={palette.customColors} quotesUnlocked={Boolean(quotesStatus?.unlocked)}
                     pickMode={pickMode} setPickMode={setPickMode} onRemoveBox={removeBox} photo={editSlide}
                     onNewBox={newBox} onAddMosaic={addMosaic} canAddBox={boxesHere(draft) < MAX_BOXES}
-                    savedColors={palette.savedColors} onSaveColor={saveColor} onRemoveSavedColor={removeSavedColor} />
+                    savedColors={palette.savedColors} onSaveColor={saveColor} onRemoveSavedColor={removeSavedColor}
+                    onBarColor={pickBarColor} onSlideFit={pickSlideFit} />
                 </EditorSheet>
               )}
             </>

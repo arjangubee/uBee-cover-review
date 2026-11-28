@@ -126,6 +126,19 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the carousel's frame (part 39, Damiana #1686 item 3, Arjang's calls 16, 17 and 18)
+
+| Piece | What a port needs |
+| --- | --- |
+| frame (page, `renderCover.js`) | A cover with carousel photos sets one frame: the cover's own shape, except a portrait taller than 3:4, which is cropped to fill 3:4 (`frameAspectOf`). A cover with no carousel photos is unchanged, and so is Story view. |
+| each photo (`slideFitOf`, `placeInFrame`, `carouselPlace`) | A photo the same way round as the frame (square counts with portrait) is cropped to fill it, centered. A landscape photo in a portrait or square frame shows whole with bars. In a landscape frame every photo fills. `slide.fit` ("fill" or "bars") overrides the rule for that photo. |
+| drawing | `drawCover` takes `bars { color, x, y, w, h }` (fractions of the frame): it fills the color and draws the photo there. `renderCover` loads the cover's photo too when drawing a carousel photo, and the output keeps the photo's detail (a crop is its rect's size; with bars the frame is built around the photo). The deck, downloads, the whole-carousel download and Pollen's render-slide all go through these, so they match. |
+| `POST /api/items/:id/slides/:index/fit` (new) | Body `{ fit: "fill" | "bars" | null }`; null goes back to the rule. 400 otherwise. |
+| bar color | `/style` now takes any `#RRGGBB` as `barColor` (was white or black only), saves it as the last pick (`settings.lastBarColor`), and a new cover starts with that (default black). |
+| editor | In a carousel, the color section has Text and Background. It opens on Text. Background colors the bars; on a carousel photo it also shows Bars and Fill for that photo. Each change is its own Undo step. |
+
+Known limits: face mosaics and text placed on a 9:16 cover keep their places in the frame, so with the 3:4 crop they sit a little differently.
+
 ### Covers: the minus on the cover, and hold-and-drag reorder (part 38, Arjang #1828)
 
 | Piece | What a port needs |

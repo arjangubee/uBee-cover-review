@@ -455,7 +455,12 @@ export function registerFull(app, upload) {
     // A box's weight she changed marks the cover too. A new box arrives at the default, which isn't a pick.
     const wasWeights = JSON.parse(boxWeights);
     if ((item.extraTexts || []).some((x, i) => i < wasWeights.length && x.fontWeight !== wasWeights[i])) item.fontWeightSet = true;
-    if (["#FFFFFF", "#000000"].includes(b.barColor)) item.barColor = b.barColor;
+    // The carousel's bar color (1.40.0 part 39): any #RRGGBB, black by default. Her last pick is what a new cover starts with.
+    if (typeof b.barColor === "string" && HEX.test(b.barColor)) {
+      item.barColor = b.barColor.toUpperCase();
+      store.settings.lastBarColor = item.barColor;
+      store.saveSettings();
+    }
     if (b.textNegative != null) item.textNegative = Boolean(b.textNegative);
     store.saveDb();
     res.json({ item });
@@ -635,6 +640,19 @@ export function registerFull(app, upload) {
     const order = Array.isArray(req.body.order) ? req.body.order.map(Number) : [];
     const active = (item.slides || []).filter((s) => !s.deletedAt);
     order.forEach((from, to) => { if (active[from]) active[from].position = to; });
+    store.saveDb();
+    res.json({ item });
+  });
+
+  // One carousel photo's fit (1.40.0 part 39, Arjang #1838): "fill" crops it to the carousel's frame, "bars" shows it whole
+  // with her bar color around it, null goes back to the rule (bars for a landscape photo in a portrait or square frame).
+  app.post("/api/items/:id/slides/:index/fit", (req, res) => {
+    const item = mustItem(req, res); if (!item) return;
+    const slide = (item.slides || [])[Number(req.params.index)];
+    if (!slide) return res.status(404).json({ error: "slide not found" });
+    const fit = req.body?.fit ?? null;
+    if (![null, "fill", "bars"].includes(fit)) return res.status(400).json({ error: 'fit is "fill", "bars" or null.' });
+    if (fit) slide.fit = fit; else delete slide.fit;
     store.saveDb();
     res.json({ item });
   });

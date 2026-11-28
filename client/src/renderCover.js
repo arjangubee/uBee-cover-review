@@ -362,16 +362,56 @@ export async function ensureFonts(item, quoteOn = true) {
   await Promise.all(boxes.map((b) => document.fonts.load(fontString(b, 40), b.quote).catch(() => null)));
 }
 
+// ---------- The carousel's frame (1.40.0 part 39, Damiana #1686 item 3, Arjang's calls 16 to 18) ----------
+// A cover with carousel photos sets one frame for all of them: the cover's own shape, except a portrait taller than 3:4
+// (a 9:16 photo), which is cropped to fill 3:4. Each carousel photo then takes that frame. A photo the same way round as
+// the frame is cropped to fill it. A landscape photo in a portrait or square frame shows whole, with bars in her bar
+// color (black by default). A landscape frame fills every photo. Each photo can be switched between fill and bars.
+export const TALLEST = 3 / 4;
+export const hasCarousel = (item) => (item?.slides || []).some((s) => !s.deletedAt);
+export const frameAspectOf = (coverW, coverH) => Math.max(TALLEST, coverW / coverH);
+export function slideFitOf(slide, frameA, photoA) {
+  if (slide?.fit === "fill" || slide?.fit === "bars") return slide.fit;
+  if (frameA > 1) return "fill";
+  return photoA > 1 ? "bars" : "fill";
+}
+/** Where a photo sits in a frame: { src } (a crop rect, in the photo's pixels) to fill, or { bars } (fractions) to show whole. */
+export function placeInFrame(photoW, photoH, frameA, fit, color = "#000000") {
+  const a = photoW / photoH;
+  if (fit === "bars") {
+    if (Math.abs(a - frameA) < 0.005) return { src: null, bars: null };
+    return a > frameA
+      ? { src: null, bars: { color, x: 0, w: 1, h: frameA / a, y: (1 - frameA / a) / 2 } }
+      : { src: null, bars: { color, y: 0, h: 1, w: a / frameA, x: (1 - a / frameA) / 2 } };
+  }
+  if (Math.abs(a - frameA) < 0.005) return { src: null, bars: null };
+  if (a > frameA) { const w = photoH * frameA; return { src: { x: (photoW - w) / 2, y: 0, w, h: photoH }, bars: null }; }
+  const h = photoW / frameA;
+  return { src: { x: 0, y: (photoH - h) / 2, w: photoW, h }, bars: null };
+}
+/** The frame and placement for the cover (slide null) or one carousel photo, given both photos' sizes. Null: no frame. */
+export function carouselPlace(item, slide, cover, photo) {
+  if (!hasCarousel(item) || !cover || !photo) return null;
+  const frameA = frameAspectOf(cover.w, cover.h);
+  const fit = slide ? slideFitOf(slide, frameA, photo.w / photo.h) : "fill";
+  return { frameA, fit, ...placeInFrame(photo.w, photo.h, frameA, fit, item.barColor || "#000000") };
+}
+
 /**
  * Draws the cover into ctx at width x height: the photo (src rect optional, for the 9:16 story frame),
  * Image contrast, face mosaic, then the text. Returns { effectsSkipped } when the photo's pixels
  * couldn't be read (a photo from another site), so the screen can say so.
  */
-export function drawCover(ctx, item, img, width, height, { quoteOn = Boolean(item.showQuote), src = null, safe = false, free = null, slideAt = null } = {}) {
+export function drawCover(ctx, item, img, width, height, { quoteOn = Boolean(item.showQuote), src = null, safe = false, free = null, slideAt = null, bars = null } = {}) {
   let effectsSkipped = false;
   ctx.save();
   ctx.clearRect(0, 0, width, height);
-  if (img) {
+  if (img && bars) {
+    // A photo shown whole inside the carousel's frame (1.40.0 part 39): her bar color fills around it.
+    ctx.fillStyle = bars.color || "#000000";
+    ctx.fillRect(0, 0, width, height);
+    ctx.drawImage(img, bars.x * width, bars.y * height, bars.w * width, bars.h * height);
+  } else if (img) {
     if (src) ctx.drawImage(img, src.x, src.y, src.w, src.h, 0, 0, width, height);
     else ctx.drawImage(img, 0, 0, width, height);
   }
@@ -449,18 +489,25 @@ export async function renderCover(item, { maxLong = 2160, quoteOn = Boolean(item
   // slideAt (1.31.1): one of her carousel photos, with its own text only, the way the deck draws it.
   const slide = slideAt === null ? null : (item.slides || [])[slideAt] || null;
   if (slideAt !== null && (!slide || slide.mediaType === "video")) throw new Error("That slide isn't a photo.");
-  const img = new Image();
-  img.decoding = "async";
-  img.src = slide ? slide.mediaUrl : `/api/items/${item.id}/image?v=${encodeURIComponent(String(item.imageUrl || "").slice(-80))}`;
-  await img.decode();
-  const s = Math.min(1, maxLong / Math.max(img.naturalWidth, img.naturalHeight));
-  const w = Math.max(1, Math.round(img.naturalWidth * s));
-  const h = Math.max(1, Math.round(img.naturalHeight * s));
+  const load = async (url) => { const i = new Image(); i.decoding = "async"; i.src = url; await i.decode(); return i; };
+  const coverUrl = `/api/items/${item.id}/image?v=${encodeURIComponent(String(item.imageUrl || "").slice(-80))}`;
+  const img = await load(slide ? slide.mediaUrl : coverUrl);
+  // In a carousel every photo takes the frame (1.40.0 part 39), so a carousel photo needs the cover's size too.
+  const coverImg = !hasCarousel(item) ? null : slide ? await load(coverUrl).catch(() => null) : img;
+  const size = (i) => (i ? { w: i.naturalWidth, h: i.naturalHeight } : null);
+  const place = carouselPlace(item, slide, size(coverImg), size(img));
+  // The output keeps the photo's own detail: a crop is as big as its rect, a photo with bars sets the frame around it.
+  let ow = img.naturalWidth, oh = img.naturalHeight;
+  if (place?.src) { ow = place.src.w; oh = place.src.h; }
+  else if (place?.bars) { ow = place.bars.w < 1 ? img.naturalHeight * place.frameA : img.naturalWidth; oh = ow / place.frameA; }
+  const s = Math.min(1, maxLong / Math.max(ow, oh));
+  const w = Math.max(1, Math.round(ow * s));
+  const h = Math.max(1, Math.round(oh * s));
   const canvas = document.createElement("canvas");
   canvas.width = w;
   canvas.height = h;
   await ensureFonts(item, quoteOn);
-  drawCover(canvas.getContext("2d"), slide ? { ...item, imageEdit: null } : item, img, w, h, { quoteOn, safe: true, free, slideAt });
+  drawCover(canvas.getContext("2d"), slide ? { ...item, imageEdit: null } : item, img, w, h, { quoteOn, safe: true, free, slideAt, src: place?.src || null, bars: place?.bars || null });
   return new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("Couldn't make the cover image."))), "image/jpeg", 0.92));
 }
 

@@ -1,8 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { imageUrlFor } from "./CoverCanvas.jsx";
+import { imageUrlFor, loadImage } from "./CoverCanvas.jsx";
 import { hexToHsv, hsvToHex, photoTone, randomWheelColor } from "./houseColor.js";
 import Icon from "./icons.jsx";
-import { CONTRAST_MODES, FONT_LABELS, HALF_PRESETS, STYLE_DEFAULTS, autoLineCount, canvasMeasureAt, colorPatch, estimatedLineCount, hasFace, presetOn } from "./renderCover.js";
+import { CONTRAST_MODES, FONT_LABELS, HALF_PRESETS, STYLE_DEFAULTS, autoLineCount, canvasMeasureAt, carouselPlace, colorPatch, estimatedLineCount, hasCarousel, hasFace, presetOn } from "./renderCover.js";
 
 // The text editor that opens on the cover. Every change shows on the cover right away and saves as she goes (1.8):
 // there is no Save or Cancel. Undo, after the editor closes, steps back one saved change at a time.
@@ -16,6 +16,7 @@ const ALIGNS = [["left", "L", "Left"], ["center", "C", "Center"], ["right", "R",
 export default function CoverEditor({
   draft, activeBox, setActiveBox, setBox, setItem, setImageEdit, palette, brandColors = [], locked = false, fonts, customColors, quotesUnlocked,
   pickMode, setPickMode, onRemoveBox, onNewBox, onAddMosaic, canAddBox, savedColors = [], onSaveColor, onRemoveSavedColor, photo = null,
+  onBarColor, onSlideFit,
 }) {
   // Custom colors (1.35.0, Arjang Nov 26) are the ones she saves on purpose with Save Color, as many as she likes. Remove
   // colors turns each one into a remove button until Done (1.9.1). Her recent colors stay in the color row, unlabeled.
@@ -43,7 +44,27 @@ export default function CoverEditor({
   }, [box.textFont]); // eslint-disable-line react-hooks/exhaustive-deps
   const noLight = lightIn[box.textFont] === false;
   // Every way to pick a color goes through here: after a 50% preset, the text is 100% again (1.20.0, Big Edit item 8).
-  const pickColor = (hex) => setBox(colorPatch(box, hex));
+  // The color section colors the text, or in a carousel the bars around a photo shown whole (1.40.0 part 39, item 3). It
+  // opens on Text; Background is the carousel's one bar color, black until she picks another.
+  const [target, setTarget] = useState("text");
+  const carousel = hasCarousel(draft);
+  const bg = carousel && (target === "background" || !hasBox);
+  const barColor = draft.barColor || "#000000";
+  const current = bg ? barColor : box.textColor;
+  const pickColor = (hex) => (bg ? onBarColor?.(hex) : setBox(colorPatch(box, hex)));
+  const slideHere = Number.isInteger(photo) ? (draft.slides || [])[photo] : null;
+  // How this photo sits in the frame now, her pick or the rule's: it needs both photos' sizes.
+  const [fitNow, setFitNow] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    setFitNow(slideHere?.fit || null);
+    if (!slideHere || slideHere.fit || slideHere.mediaType === "video") return undefined;
+    Promise.all([loadImage(imageUrlFor(draft)), loadImage(slideHere.mediaUrl)]).then(([c, p]) => {
+      const place = carouselPlace(draft, slideHere, { w: c.naturalWidth, h: c.naturalHeight }, { w: p.naturalWidth, h: p.naturalHeight });
+      if (alive && place) setFitNow(place.fit);
+    }).catch(() => {});
+    return () => { alive = false; };
+  }, [slideHere?.mediaUrl, slideHere?.fit, draft.imageUrl, carousel]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function eyedropper() {
     if (typeof window !== "undefined" && window.EyeDropper) {
@@ -63,6 +84,79 @@ export default function CoverEditor({
   };
   const [wheelOpen, setWheelOpen] = useState(false);
 
+  // On a carousel photo with no text yet, the color section shows on its own, for the bars (1.40.0 part 39).
+  const colorSection = (
+    <>
+      <span className="fieldLabel">{hasBox ? "Color" : "Background"}</span>
+      {carousel && hasBox && (
+        <div className="segmented colorTarget" role="group" aria-label="What the color is for">
+          <button type="button" className={bg ? "" : "on"} aria-pressed={!bg} onClick={() => setTarget("text")}>Text</button>
+          <button type="button" className={bg ? "on" : ""} aria-pressed={bg} onClick={() => { setTarget("background"); setPickMode(false); }}>Background</button>
+        </div>
+      )}
+      {bg && slideHere && slideHere.mediaType !== "video" && (
+        <div className="segmented fitPick" role="group" aria-label="This photo in the carousel's frame">
+          <button type="button" className={fitNow === "bars" ? "on" : ""} aria-pressed={fitNow === "bars"} onClick={() => onSlideFit?.(photo, "bars")}>Bars</button>
+          <button type="button" className={fitNow === "fill" ? "on" : ""} aria-pressed={fitNow === "fill"} onClick={() => onSlideFit?.(photo, "fill")}>Fill</button>
+        </div>
+      )}
+      {bg && <p className="hint colorHint">{slideHere ? "Bars show this photo whole, in the color below. Fill crops it to the frame." : "The color of the bars around any photo shown whole."}</p>}
+      <div className="swatches" role="group" aria-label={bg ? "Bar color" : "Text color"}>
+        {/* The far-left picker opens on the color wheel (1.26.0, Arjang #1092). */}
+        <button type="button" className={wheelOpen ? "swatch tool rainbow on" : "swatch tool rainbow"} aria-label="Pick any color on the wheel"
+          aria-expanded={wheelOpen} onClick={() => setWheelOpen((v) => !v)}>
+          <span className="plusDot" aria-hidden="true"><Icon name="plus" size={12} /></span>
+        </button>
+        {!(bg && !(typeof window !== "undefined" && window.EyeDropper)) && (
+          <button type="button" className={pickMode ? "swatch tool on" : "swatch tool"} onClick={eyedropper} aria-pressed={pickMode} aria-label="Pick a color from the photo"><Icon name="eyedropper" size={20} /></button>
+        )}
+        <button type="button" className="swatch tool rainbow" onClick={randomColor} aria-label="Random color from the wheel"><Icon name="shuffle" size={18} /></button>
+        {colors.map((c) => (
+          <button type="button" key={c.hex} className={current === c.hex ? "swatch on" : "swatch"} style={{ background: c.hex }}
+            aria-label={c.name} aria-pressed={current === c.hex} onClick={() => pickColor(c.hex)} />
+        ))}
+        {/* Her 5 newest colors from the wheel, then the two 50% colors last, in the same rows (1.26.0, Arjang #1092). */}
+        {customColors.slice(0, 5).map((hex) => (
+          <button type="button" key={`c${hex}`} className={current === hex ? "swatch on" : "swatch"} style={{ background: hex }}
+            aria-label={`Recent ${hex}`} aria-pressed={current === hex} onClick={() => pickColor(hex)} />
+        ))}
+        {!bg && HALF_PRESETS.map((p) => {
+          const on = presetOn(box, p);
+          return (
+            <button type="button" key={p.name} className={on ? "swatch half on" : "swatch half"} aria-label={p.name} aria-pressed={on}
+              style={{ "--tone": `${p.patch.textColor}80`, "--ink": p.patch.textColor === "#000000" ? "#FFFFFF" : "#000000" }}
+              onClick={() => setBox(p.patch)}>
+              <span aria-hidden="true">50%</span>
+            </button>
+          );
+        })}
+      </div>
+      {wheelOpen && <ColorWheel value={current} onPick={pickColor} onDone={() => setWheelOpen(false)} saved={savedColors} onSave={onSaveColor} />}
+      <details className="customColors">
+        <summary><span>Custom colors</span><span className="countBadge">{savedColors.length}</span></summary>
+        {savedColors.length ? (
+          <>
+            <div className="swatches">
+              {savedColors.map((hex) => (removing ? (
+                <button type="button" key={hex} className="swatch removing" style={{ background: hex }}
+                  aria-label={`Remove custom ${hex}`} onClick={() => onRemoveSavedColor?.(hex)}>
+                  <span className="removeDot" aria-hidden="true"><Icon name="close" size={12} /></span>
+                </button>
+              ) : (
+                <button type="button" key={hex} className={current === hex ? "swatch on" : "swatch"} style={{ background: hex }}
+                  aria-label={`Custom ${hex}`} aria-pressed={current === hex} onClick={() => pickColor(hex)} />
+              )))}
+            </div>
+            <div className="rowEnd">
+              {removing
+                ? <button type="button" className="linkBtn" onClick={() => setRemoving(false)}>Done</button>
+                : <button type="button" className="linkBtn muted" onClick={() => setRemoving(true)}>Remove colors</button>}
+            </div>
+          </>
+        ) : <p className="hint">Pick a color on the wheel and tap Save Color. It stays here until you remove it.</p>}
+      </details>
+    </>
+  );
   return (
     <section className="editor" aria-label="Edit the text on this cover">
       {/* Top of the sheet, like the original: these sit over the lower part of the photo. */}
@@ -79,6 +173,7 @@ export default function CoverEditor({
         </div>
       )}
       {!hasBox && <p className="hint emptyPhoto">No text on this photo yet. Add a text box to write on it.</p>}
+      {!hasBox && carousel && colorSection}
 
       {hasBox && (<>
       {/* Size took Text width's place at the top (1.35.0, Arjang Nov 26). Holding any slider still puts it back to its default. */}
@@ -129,59 +224,7 @@ export default function CoverEditor({
         </div>
       </div>
 
-      <span className="fieldLabel">Color</span>
-      <div className="swatches" role="group" aria-label="Text color">
-        {/* The far-left picker opens on the color wheel (1.26.0, Arjang #1092). */}
-        <button type="button" className={wheelOpen ? "swatch tool rainbow on" : "swatch tool rainbow"} aria-label="Pick any color on the wheel"
-          aria-expanded={wheelOpen} onClick={() => setWheelOpen((v) => !v)}>
-          <span className="plusDot" aria-hidden="true"><Icon name="plus" size={12} /></span>
-        </button>
-        <button type="button" className={pickMode ? "swatch tool on" : "swatch tool"} onClick={eyedropper} aria-pressed={pickMode} aria-label="Pick a color from the photo"><Icon name="eyedropper" size={20} /></button>
-        <button type="button" className="swatch tool rainbow" onClick={randomColor} aria-label="Random color from the wheel"><Icon name="shuffle" size={18} /></button>
-        {colors.map((c) => (
-          <button type="button" key={c.hex} className={box.textColor === c.hex ? "swatch on" : "swatch"} style={{ background: c.hex }}
-            aria-label={c.name} aria-pressed={box.textColor === c.hex} onClick={() => pickColor(c.hex)} />
-        ))}
-        {/* Her 5 newest colors from the wheel, then the two 50% colors last, in the same rows (1.26.0, Arjang #1092). */}
-        {customColors.slice(0, 5).map((hex) => (
-          <button type="button" key={`c${hex}`} className={box.textColor === hex ? "swatch on" : "swatch"} style={{ background: hex }}
-            aria-label={`Recent ${hex}`} aria-pressed={box.textColor === hex} onClick={() => pickColor(hex)} />
-        ))}
-        {HALF_PRESETS.map((p) => {
-          const on = presetOn(box, p);
-          return (
-            <button type="button" key={p.name} className={on ? "swatch half on" : "swatch half"} aria-label={p.name} aria-pressed={on}
-              style={{ "--tone": `${p.patch.textColor}80`, "--ink": p.patch.textColor === "#000000" ? "#FFFFFF" : "#000000" }}
-              onClick={() => setBox(p.patch)}>
-              <span aria-hidden="true">50%</span>
-            </button>
-          );
-        })}
-      </div>
-      {wheelOpen && <ColorWheel value={box.textColor} onPick={pickColor} onDone={() => setWheelOpen(false)} saved={savedColors} onSave={onSaveColor} />}
-      <details className="customColors">
-        <summary><span>Custom colors</span><span className="countBadge">{savedColors.length}</span></summary>
-        {savedColors.length ? (
-          <>
-            <div className="swatches">
-              {savedColors.map((hex) => (removing ? (
-                <button type="button" key={hex} className="swatch removing" style={{ background: hex }}
-                  aria-label={`Remove custom ${hex}`} onClick={() => onRemoveSavedColor?.(hex)}>
-                  <span className="removeDot" aria-hidden="true"><Icon name="close" size={12} /></span>
-                </button>
-              ) : (
-                <button type="button" key={hex} className={box.textColor === hex ? "swatch on" : "swatch"} style={{ background: hex }}
-                  aria-label={`Custom ${hex}`} aria-pressed={box.textColor === hex} onClick={() => pickColor(hex)} />
-              )))}
-            </div>
-            <div className="rowEnd">
-              {removing
-                ? <button type="button" className="linkBtn" onClick={() => setRemoving(false)}>Done</button>
-                : <button type="button" className="linkBtn muted" onClick={() => setRemoving(true)}>Remove colors</button>}
-            </div>
-          </>
-        ) : <p className="hint">Pick a color on the wheel and tap Save Color. It stays here until you remove it.</p>}
-      </details>
+      {colorSection}
 
       <span className="fieldLabel">Font weight</span>
       <div className="segmented" role="group" aria-label="Font weight">

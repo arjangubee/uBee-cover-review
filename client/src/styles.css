@@ -835,3 +835,7 @@ button.mini, button.ghost.mini { min-height: 34px; padding: 0 12px; font-size: 1
 .searchWords { display: grid; gap: 2px; min-width: 0; }
 .searchId { color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .searchLine { display: -webkit-box; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; font-size: 15px; line-height: 1.35; }
+
+/* The color section's Text and Background switch, and one photo's Bars or Fill (1.40.0 part 39). */
+.colorTarget, .fitPick { margin-bottom: 8px; }
+.colorHint { margin: 0 0 8px; }

@@ -7,23 +7,27 @@ import { ZOOM_REST, zoomPan, zoomSettle, zoomTo } from "./reviewMath.js";
 // Apple Photos (a trackpad pinch or ctrl + wheel on a computer), a drag moves a zoomed photo, a double tap zooms in
 // or back out. A tap off the photo, or Escape, flies it back to its place. Since 1.20.0 (Big Edit item 17) a pinch zooms
 // only while it's held: letting go puts the photo back to its normal framing, like Instagram. A double tap still stays.
+// 1.40.0 part 29 (the creator's ask, room #1686 item 6): a tap zooms smoothly into the spot she tapped, and a double tap
+// goes back to normal. A trackpad pinch on a computer stays where she left it, until she drags it back out or double
+// taps. Under the photo sits Download photo: the photo alone, without its text, for Apple's clean-up tool.
 
 const FLY_MS = 320;
 const TAP = 8; // a press that moves less than this is a tap
 const DOUBLE_TAP_MS = 300;
 const reducedMotion = () => Boolean(window.matchMedia?.("(prefers-reduced-motion: reduce)").matches);
 
+const OPTIONS_H = 64; // the row under the photo (part 29)
 function targetRect(aspect) {
   const hostBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--host-bar")) || 0;
   const pad = 12; // above and below; edge to edge across, like Apple Photos
-  const availW = Math.max(1, window.innerWidth), availH = Math.max(1, window.innerHeight - 2 * pad - hostBar);
+  const availW = Math.max(1, window.innerWidth), availH = Math.max(1, window.innerHeight - 2 * pad - hostBar - OPTIONS_H);
   let w = availW, h = w / aspect;
   if (h > availH) { h = availH; w = h * aspect; }
   return { x: (window.innerWidth - w) / 2, y: pad + (availH - h) / 2, w, h };
 }
 const flip = (from, to) => (from && from.width ? `translate(${from.left - to.x}px, ${from.top - to.y}px) scale(${from.width / to.w}, ${from.height / to.h})` : null);
 
-export default function ZoomView({ item, quoteOn, slideUrl, slideAt = null, source, onClose, free = null }) {
+export default function ZoomView({ item, quoteOn, slideUrl, slideAt = null, source, onClose, free = null, onDownloadPhoto = null }) {
   const [target] = useState(() => {
     const r = source()?.getBoundingClientRect();
     return targetRect(r && r.height ? r.width / r.height : 4 / 5);
@@ -82,7 +86,8 @@ export default function ZoomView({ item, quoteOn, slideUrl, slideAt = null, sour
         setGesturing(true);
         setZoom(zoomTo(z, (z.raw ?? z.scale) * Math.exp(-e.deltaY * 0.01), atPoint(e.clientX, e.clientY)));
         clearTimeout(settle);
-        settle = setTimeout(() => { setGesturing(false); setZoom({ ...ZOOM_REST }); }, 220); // the pinch ended: back to normal (1.20.0)
+        // The pinch ended (part 29): on a computer it stays where she left it. A drag or a double tap brings it back.
+        settle = setTimeout(() => { setGesturing(false); setZoom((z) => zoomSettle(z)); }, 220);
       } else if (z.scale > 1) {
         setZoom(zoomPan(z, -e.deltaX, -e.deltaY, target.w, target.h));
       }
@@ -147,11 +152,12 @@ export default function ZoomView({ item, quoteOn, slideUrl, slideAt = null, sour
     setGesturing(false);
     if (g.kind !== "press" || g.moved || e.type === "pointercancel") return;
     if (g.offPhoto) { closeFn.current(); return; } // a tap on the dark background flies the photo back
+    // A tap zooms into the spot she tapped; a double tap goes back to normal (part 29).
     const now = Date.now(), prev = lastTap.current;
-    if (now - prev.t < DOUBLE_TAP_MS && Math.abs(prev.x - e.clientX) < 30 && Math.abs(prev.y - e.clientY) < 30) {
-      lastTap.current = { t: 0, x: 0, y: 0 };
-      setZoom((z) => (z.scale > 1 ? { ...ZOOM_REST } : zoomSettle(zoomTo(z, 2.5, atPoint(e.clientX, e.clientY)))));
-    } else lastTap.current = { t: now, x: e.clientX, y: e.clientY };
+    const double = now - prev.t < DOUBLE_TAP_MS && Math.abs(prev.x - e.clientX) < 30 && Math.abs(prev.y - e.clientY) < 30;
+    lastTap.current = double ? { t: 0, x: 0, y: 0 } : { t: now, x: e.clientX, y: e.clientY };
+    if (double) setZoom({ ...ZOOM_REST });
+    else if (zoomRef.current.scale <= 1) setZoom((z) => zoomSettle(zoomTo(z, 2.5, atPoint(e.clientX, e.clientY))));
   }
 
   const scaleLabel = String(Math.round(zoom.scale * 100) / 100);
@@ -167,8 +173,11 @@ export default function ZoomView({ item, quoteOn, slideUrl, slideAt = null, sour
               : <CoverCanvas item={item} quoteOn={quoteOn} maxW={target.w} maxH={target.h} detail={4} safe free={free} />}
         </div>
       </div>
-      {zoom.scale > 1 && phase === "open" && (
-        <button type="button" className="zoomReset" onClick={() => setZoom({ ...ZOOM_REST })}>Reset zoom</button>
+      {phase === "open" && (onDownloadPhoto || zoom.scale > 1) && (
+        <div className="zoomOptions">
+          {onDownloadPhoto && <button type="button" className="zoomOption" onClick={onDownloadPhoto}>Download photo</button>}
+          {zoom.scale > 1 && <button type="button" className="zoomOption" onClick={() => setZoom({ ...ZOOM_REST })}>Reset zoom</button>}
+        </div>
       )}
     </div>
   );

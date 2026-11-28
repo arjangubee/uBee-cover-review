@@ -830,6 +830,17 @@ export default function App() {
       saved(await saveFiles([file]), `Slide ${n}`);
     });
   };
+  // Download photo in the magnifier (part 29, room #1686 item 6): the photo alone, without its text, as stored, for
+  // Apple's clean-up tool. The magnifier stays open and zoomed.
+  const downloadPhoto = (z) => attempt(async () => {
+    const s = z?.slideAt != null ? (current.slides || [])[z.slideAt] : null;
+    const url = s ? s.mediaUrl : z?.slideUrl || `/api/items/${current.id}/image?v=${encodeURIComponent(String(current.imageUrl || "").slice(-80))}`;
+    let res;
+    try { res = await fetch(url); } catch { res = null; }
+    if (!res?.ok) throw new Error("The photo didn't download. Try again.");
+    const blob = await res.blob();
+    saved(await saveFiles([{ blob, name: `${displayTitle(current.title)}-photo.${EXT[blob.type] || "jpg"}` }]), "The photo");
+  });
   const allKey = () => `${drawnKey}|${activeSlides.map((s) => s.mediaUrl).join(",")}`;
   const allFiles = async () => {
     const files = [{ blob: await renderCover(withLook(current, look), { quoteOn, free }), name: `${displayTitle(current.title)}-cover.jpg` }];
@@ -1432,6 +1443,7 @@ export default function App() {
         </main>
         {zoom && current && (
           <ZoomView item={shown} quoteOn={quoteOn} slideUrl={zoom.slideUrl} slideAt={zoom.slideAt ?? null} source={zoom.source} free={free}
+            onDownloadPhoto={() => downloadPhoto(zoom)}
             onClose={() => { setZoom(null); requestAnimationFrame(() => document.querySelector(".zoomBtn")?.focus({ preventScroll: true })); }} />
         )}
         </>

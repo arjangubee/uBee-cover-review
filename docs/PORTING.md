@@ -117,6 +117,15 @@ Page only. With a clip on the cover (`songFile`) and a sensible `songHook { star
 place in the song after the song line, as "0:42 to 0:57" (`hookRange` in `client/src/reviewMath.js`), muted, 13 px. The
 green button plays the clip as before: Symphony's clip is the hook, so it plays from the hook's start.
 
+### Covers: the magnifier's tap zoom and Download photo (part 29, room #1686 item 6)
+
+Page only (`client/src/ZoomView.jsx`). A tap on the photo zooms smoothly to 2.5x at the spot she tapped, and a double
+tap goes back to normal. A trackpad pinch on a computer (ctrl + wheel) now stays where she left it, instead of flying
+back when the pinch ends; a drag, a double tap or Reset zoom brings it back. A finger pinch on a phone still lets go back
+to normal. Under the photo, a row of quiet pills: Download photo (the photo alone, without its text, as stored: a carousel
+photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
+The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
+
 ### Chats: start the arrivals catch-up over (part 22, room #1614)
 
 | Action | What a port needs |

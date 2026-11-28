@@ -64,10 +64,15 @@ export function placeAfter(queue, after, seed, movingId = null) {
  * rest, then skipped). Recent leaves each group in queue order. Random shuffles the first two and leaves skipped covers
  * last, in the order they were skipped.
  */
-export function orderDeck({ passing, waiting, skipped }, settings) {
+export function orderDeck({ passing, waiting, skipped }, settings, { checked = null } = {}) {
   const random = deckOrderOf(settings) !== "recent";
   const seed = seedOf(settings) ?? 1;
-  const base = random ? [...inRandomOrder(passing, seed), ...inRandomOrder(waiting, seed)] : [...passing, ...waiting];
+  // Part 46 (Arjang #1922): in a random deck, the covers Symphony has checked come first, shuffled like the rest, and a
+  // cover Symphony hasn't checked shows only once those run out. checked(item) says which is which.
+  const split = (list) => (random && checked ? [list.filter(checked), list.filter((i) => !checked(i))] : [list, []]);
+  const [sp, np] = split(passing), [sw, nw] = split(waiting);
+  const base = random ? [...inRandomOrder(sp, seed), ...inRandomOrder(sw, seed), ...inRandomOrder(np, seed), ...inRandomOrder(nw, seed)]
+    : [...passing, ...waiting];
   // A skip since part 45 (Arjang #1916): the cover is shuffled back in, never within 25 swipes of the skip. It holds a
   // place counted from the front: the swipes still owed (skipUntil minus her swipes so far) plus its own random spread,
   // drawn when she skipped. A skip from before part 45 has no skipUntil and stays last, as it was.

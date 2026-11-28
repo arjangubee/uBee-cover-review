@@ -126,6 +126,10 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: Symphony's covers first in a random deck (part 46, Arjang #1922)
+
+`orderDeck` takes a third argument, `{ checked }`, a test for a cover Symphony has checked (here `rankedPicks(item).length > 0`, so a cover with a Symphony record). In a random deck it orders: checked and passing, checked and waiting, then unchecked and passing, unchecked and waiting, each group shuffled by her seed as before. Skips held by part 45 are put back in after that, by position. A recent deck is unchanged.
+
 ### Covers: left swipe skips, Burn, and Single, Carousel or Reel (part 45, Arjang #1915 to #1917)
 
 | Piece | What a port needs |

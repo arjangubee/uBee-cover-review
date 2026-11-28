@@ -3550,6 +3550,19 @@ try {
     assert(!("skipUntil" in decided.item), "a decision clears any hold");
     await postJson(`/api/items/${other.id}/decide`, { decision: "queue" });
   });
+  await check("v1.40 part46 a random deck shows the covers Symphony checked first, shuffled, then the rest (Arjang #1922)", async () => {
+    const { orderDeck } = await import("../server/deckOrder.js");
+    const pick = { song: "A - B", reasons: [{ n: 1, detail: "x" }] };
+    const passing = Array.from({ length: 12 }, (_, i) => ({ id: i + 1, ...(i % 3 === 0 ? { symphony: pick } : {}) }));
+    const waiting = [{ id: 50, symphony: pick }, { id: 51 }];
+    const checked = (i) => Boolean(i.symphony);
+    const out = orderDeck({ passing, waiting, skipped: [] }, { deckOrder: { order: "random", seed: 7 } }, { checked });
+    const firstPlain = out.findIndex((i) => !checked(i));
+    assert(out.slice(firstPlain).every((i) => !checked(i)), `every checked cover comes before the first unchecked one: ${out.map((i) => i.id)}`);
+    assert(out.slice(0, firstPlain).length === 5 && out[4].id === 50, "the checked ones that pass come first, then the checked one still waiting");
+    const recent = orderDeck({ passing, waiting, skipped: [] }, { deckOrder: { order: "recent" } }, { checked });
+    assert(recent.map((i) => i.id).join() === [...passing, ...waiting].map((i) => i.id).join(), "recent is the queue's own order, as before");
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

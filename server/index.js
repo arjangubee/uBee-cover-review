@@ -11,7 +11,7 @@ import { buildVoiceProfile, generateCaption, loadQuotes, loadTrending, saveTrend
 import { registerDm } from "./dm.js";
 import { registerMusic } from "./music.js";
 import { getImportStatus, registerFull } from "./full.js";
-import { composePasses, nextRankedPick } from "../client/src/reviewMath.js";
+import { composePasses, nextRankedPick, rankedPicks } from "../client/src/reviewMath.js";
 import { searchCovers } from "../client/src/searchCovers.js";
 import { cleanCtaLine, ctaFor } from "./captionCtas.js";
 import { pollenStatus, registerPollen, startPollenSync } from "./pollen.js";
@@ -169,7 +169,7 @@ app.get("/api/items", (req, res) => {
   // groups by her seed and leaves skipped covers last.
   const queue = store.queueInOrder(), skipped = queue.filter((i) => i.skippedAt), rest = queue.filter((i) => !i.skippedAt);
   const passing = rest.filter((i) => composePasses(i.beacons)), waiting = rest.filter((i) => !composePasses(i.beacons));
-  res.json({ items: orderDeck({ passing, waiting, skipped }, deckSettings()), order: deckOrderOf(store.settings) });
+  res.json({ items: orderDeck({ passing, waiting, skipped }, deckSettings(), { checked: (i) => rankedPicks(i).length > 0 }), order: deckOrderOf(store.settings) });
 });
 // The deck's order (1.40.0 part 18, room #1582 and #1583): random (the default) or recent, per account. Picking random
 // makes a new shuffle every time; picking recent keeps the seed, so going back to random makes a new one anyway.

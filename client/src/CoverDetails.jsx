@@ -393,9 +393,26 @@ export function Ratings({ item, onRate }) {
   );
 }
 
-export function StoryControls({ item, onPan, onPanDone }) {
+export function StoryControls({ item, onPan, onPanDone, safe = null, onSafe }) {
+  // The reel's safe zone (1.40.0 part 43, Arjang #1860): a switch, and while it's on, a translucent slider for how strong
+  // the guide shows. Both are kept on this device.
+  const on = Boolean(safe?.on);
+  const pct = Math.round((safe?.opacity ?? 0.6) * 100);
   return (
     <div className="storyControls">
+      {onSafe && (
+        <div className="reelSafeRow">
+          <label className="scheduleSwitch reelSafeSwitch">
+            <input type="checkbox" role="switch" checked={on} onChange={(e) => onSafe({ ...safe, on: e.target.checked })} />
+            <span className="switchTrack" aria-hidden="true"><span className="switchKnob" /></span>
+            <span>Safe zone</span>
+          </label>
+          {on && (
+            <input className="glassRange" type="range" min="15" max="100" value={pct} aria-label="Safe zone opacity" aria-valuetext={`${pct}%`}
+              style={{ "--pct": `${((pct - 15) / 85) * 100}%` }} onChange={(e) => onSafe({ ...safe, opacity: Number(e.target.value) / 100 })} />
+          )}
+        </div>
+      )}
       {[["storyPanX", "Story frame, left to right"], ["storyPanY", "Story frame, top to bottom"]].map(([key, label]) => (
         <div className="slider" key={key}>
           <label htmlFor={key}>{label}</label>

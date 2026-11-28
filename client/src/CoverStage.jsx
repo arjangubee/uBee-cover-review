@@ -1,4 +1,5 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import ReelSafeZone from "./ReelSafeZone.jsx";
 import CoverCanvas from "./CoverCanvas.jsx";
 import Icon from "./icons.jsx";
 import { STYLE_DEFAULTS, rewrapWidth, safeZoneFor, textHitBoxes } from "./renderCover.js";
@@ -29,7 +30,7 @@ const UnderCard = memo(function UnderCard({ item, quoteOn, maxW, maxH, story, sa
 export default function CoverStage({
   item, quoteOn, slides, slide, setSlide, story, editing, editSlide = null, activeBox, onStartEdit, onSelectBox, onMoveBox,
   pickMode, onPick, onMosaicsChange, onDrawn, onZoom, zoomRef, onTapOff, free = null, onFree, onMoveText, onDropText,
-  under = null, underQuoteOn = false, swipe = null, swipeRef = null,
+  under = null, underQuoteOn = false, swipe = null, swipeRef = null, reelSafe = null,
 }) {
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
@@ -722,6 +723,7 @@ export default function CoverStage({
             const b = boxesAt(cssW, cssH, slideAt).find((x) => x.index === lift.index);
             return b ? <div className="liftRing" aria-hidden="true" style={{ left: b.left - 8, top: b.top - 8, width: b.right - b.left + 16, height: b.bottom - b.top + 16 }} /> : null;
           })()}
+          {story && slideAt === null && reelSafe != null && <ReelSafeZone opacity={reelSafe} />}
           {editing && slideAt === null && (item.imageEdit?.mosaics || []).map((m, i) => (
             <MosaicBox key={i} m={m} cssW={cssW} cssH={cssH}
               onChange={(next) => onMosaicsChange((item.imageEdit.mosaics || []).map((x, j) => (j === i ? next : x)))}

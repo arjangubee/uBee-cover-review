@@ -850,3 +850,16 @@ button.mini, button.ghost.mini { min-height: 34px; padding: 0 12px; font-size: 1
 .shapeFilter button.on .shapeCount { color: #555; }
 .theater .shapeFilter { margin-top: 10px; justify-content: center; }
 .qpSheet .shapeFilter { padding-left: 16px; padding-right: 16px; }
+/* The reel's safe zone (1.40.0 part 43): a guide over Story view, never in what posts. It fades in and follows her
+   slider. The slider itself is glass: translucent, so the photo shows through. */
+.reelSafe { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; z-index: 3; transition: opacity 0.2s ease; animation: reelSafeIn 0.28s ease-out; }
+@keyframes reelSafeIn { from { opacity: 0; } }
+.reelSafeRow { display: flex; align-items: center; gap: 14px; min-height: 44px; margin-bottom: 8px; }
+.reelSafeSwitch { flex: none; margin: 0; }
+input[type="range"].glassRange { flex: 1; min-width: 0; height: 44px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; }
+input[type="range"].glassRange::-webkit-slider-runnable-track { height: 8px; border-radius: 4px; background: linear-gradient(90deg, rgba(255, 255, 255, 0.55) var(--pct), rgba(255, 255, 255, 0.14) var(--pct)); -webkit-backdrop-filter: blur(8px); backdrop-filter: blur(8px); }
+input[type="range"].glassRange::-moz-range-track { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.14); }
+input[type="range"].glassRange::-moz-range-progress { height: 8px; border-radius: 4px; background: rgba(255, 255, 255, 0.55); }
+input[type="range"].glassRange::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -9px; border-radius: 50%; background: rgba(255, 255, 255, 0.7); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9), 0 2px 8px rgba(0, 0, 0, 0.4); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
+input[type="range"].glassRange::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.7); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9), 0 2px 8px rgba(0, 0, 0, 0.4); }
+@media (prefers-reduced-motion: reduce) { .reelSafe { animation: none; transition: none; } }

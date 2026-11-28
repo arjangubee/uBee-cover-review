@@ -94,6 +94,12 @@ export default function App() {
   const [dlMenu, setDlMenu] = useState(false); // the carousel's Download menu (1.40.0 part 27)
   const [coverMinus, setCoverMinus] = useState(false); // the minus on the cover asks: remove or reorder (1.40.0 part 38)
   const [reorder, setReorder] = useState(false); // the hold-and-drag reorder (1.40.0 part 38)
+  // The reel's safe zone in Story view (1.40.0 part 43): on or off, and how strong, kept on this device.
+  const [reelSafe, setReelSafeNow] = useState(() => {
+    try { const v = JSON.parse(localStorage.getItem("cr-reel-safe") || "null"); if (v && typeof v === "object") return { on: Boolean(v.on), opacity: Number(v.opacity) || 0.6 }; } catch { /* fine */ }
+    return { on: false, opacity: 0.6 };
+  });
+  const setReelSafe = (v) => { setReelSafeNow(v); try { localStorage.setItem("cr-reel-safe", JSON.stringify(v)); } catch { /* fine */ } };
   // Pick by shape (1.40.0 part 42): the shapes she filters Pick and Pick from shuffle by, kept on this device.
   const [pickShapes, setPickShapesNow] = useState(() => { try { const v = JSON.parse(localStorage.getItem("cr-pick-shapes") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } });
   const setPickShapes = (v) => { setPickShapesNow(v); try { localStorage.setItem("cr-pick-shapes", JSON.stringify(v)); } catch { /* fine */ } };
@@ -1457,6 +1463,7 @@ export default function App() {
                   onSongs={symphony?.connected ? () => showSongs("cover") : null} onPlayer={setPlayerUp} />
               </div>
               <CoverStage item={shown} quoteOn={quoteOn} slides={activeSlides} slide={slide} setSlide={setSlide} story={story && !draft}
+                reelSafe={story && reelSafe.on ? reelSafe.opacity : null}
                 editing={Boolean(draft)} editSlide={editSlide} activeBox={activeBox} onStartEdit={(box, at) => startEdit(box, at)} onSelectBox={setActiveBox} onMoveBox={moveBox}
                 pickMode={pickMode} onPick={onPick} onMosaicsChange={(mosaics) => setImageEdit({ mosaics })} onDrawn={setDrawnId}
                 onZoom={setZoom} zoomRef={zoomRef} onTapOff={() => sheetDismiss.current?.()} free={free} onFree={freeBox} onMoveText={moveText} onDropText={dropText}
@@ -1474,7 +1481,7 @@ export default function App() {
                     {remixing.length === 1 ? "Your remix is on its way. It comes next." : `${remixing.length} remixes are on their way. They come next.`}</p>
                 )}
                 {current.lastRemix?.status === "failed" && <p className="problem remixNote">This cover's last remix didn't land. {current.lastRemix.error}</p>}
-                {story && <StoryControls item={current} onPan={pan} onPanDone={panDone} />}
+                {story && <StoryControls item={current} onPan={pan} onPanDone={panDone} safe={reelSafe} onSafe={setReelSafe} />}
                 <Steppers slide={slide} total={activeSlides.length + 1} onSlide={setSlide} onAddSlide={() => setAddMenu(true)} onRemoveSlide={() => (slide > 0 ? removeSlide() : setCoverMinus(true))}
                   canPrevPost={index > 0} canNextPost={index < items.length - 1} onPrevPost={() => goTo(index - 1)} onNextPost={() => goTo(index + 1)} />
                 <div className="randomizeBar">

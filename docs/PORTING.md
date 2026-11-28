@@ -126,6 +126,15 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the reel's safe zone in Story view (part 43, Arjang #1860)
+
+Page only (`client/src/ReelSafeZone.jsx`, `StoryControls`). Story view gets a Safe zone switch; while it's on, a glass
+(translucent) slider sets how strong the guide shows, 15% to 100%, and both are kept on the device (`cr-reel-safe`). The
+guide sits over the 9:16 frame and is never drawn into anything that posts: what a phone's Reels screen covers (the
+header, the button column on the right, name and caption at the bottom left, the comment bar) is dimmed and sketched in
+white, and a dashed rectangle marks where text stays seen (in 1080 x 1920 units: x 48 to 904, y 230 to 1400). It fades
+in. The deck's own safe rectangle for photo posts is unchanged, so the two views differ the way the two formats do.
+
 ### Covers: Pick by shape (part 42, Arjang's call 18)
 
 | Piece | What a port needs |

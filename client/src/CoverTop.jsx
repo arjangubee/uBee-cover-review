@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Icon from "./icons.jsx";
 import { hardRefresh } from "./release.js";
 import { imageUrlFor, loadImage } from "./CoverCanvas.jsx";
-import { aspectLabel, displayTitle, hookRange, parseSong, spotifyEmbedUrl, symphonyPick } from "./reviewMath.js";
+import { aspectLabel, displayTitle, hookRange, parseSong, rankedPicks, spotifyEmbedUrl, symphonyPick } from "./reviewMath.js";
 import { clipNow, clipSource, isSilent, unlockAudio } from "./songs/clipSource.js";
 import { symphonyIdOf } from "./songs/songsData.js";
 
@@ -157,6 +157,19 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
         <p className="symWhyFoot">For {verified.song}{verified.recordedAt ? ` · ${new Date(verified.recordedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}</p>
       </div>
     )}
+    {/* Not Symphony's pick (1.40.0 part 40, Arjang's call 19): the shield shows grey, and a tap says why. */}
+    {!verified && item.song && whyOpen && (
+      <div className="symWhy" id={`symwhy-${item.id}`} role="region" aria-label="Not Symphony's pick">
+        <div className="symWhyHead off">
+          <Icon name="shieldCheck" size={18} />
+          <strong>Not Symphony's pick</strong>
+          <button type="button" className="iconBtn symWhyClose" onClick={() => setWhyOpen(false)} aria-label="Close"><Icon name="close" size={18} /></button>
+        </div>
+        <p className="symWhyText">{rankedPicks(item).length
+          ? "Symphony picked another song for this cover. Tap shuffle to go to its pick."
+          : "Symphony hasn't picked a song for this cover yet."}</p>
+      </div>
+    )}
     {shown && (
       <iframe key={`${item.id}-${embed}`} className="spotifyEmbed" src={embed} title={`Spotify player for ${item.song || "this song"}`}
         allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" />
@@ -181,6 +194,12 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
                 aria-label={verified.score != null ? `Symphony picked this song, ${verified.score} of ${verified.max} reasons. Show why` : "Symphony picked this song. Show why"}>
                 <Icon name="shieldCheck" size={18} />
                 {verified.score != null && <span className="symBadgeScore" aria-hidden="true">{verified.score}/{verified.max}</span>}
+              </button>
+            )}
+            {!verified && item.song && (
+              <button type="button" className={whyOpen ? "symBadge off open" : "symBadge off"} onClick={() => setWhyOpen((o) => !o)}
+                aria-expanded={whyOpen} aria-controls={`symwhy-${item.id}`} aria-label="Not Symphony's pick. Show why">
+                <Icon name="shieldCheck" size={18} />
               </button>
             )}
           </div>

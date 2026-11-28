@@ -10,6 +10,7 @@ import { ZOOM_REST, zoomPan, zoomSettle, zoomTo } from "./reviewMath.js";
 // 1.40.0 part 29 (the creator's ask, room #1686 item 6): a tap zooms smoothly into the spot she tapped, and a double tap
 // goes back to normal. A trackpad pinch on a computer stays where she left it, until she drags it back out or double
 // taps. Under the photo sits Download photo: the photo alone, without its text, for Apple's clean-up tool.
+// 1.40.0 part 41 (Arjang's call 20): a finger pinch holds too, with no bounce back, until a double tap. No Reset zoom.
 
 const FLY_MS = 320;
 const TAP = 8; // a press that moves less than this is a tap
@@ -142,7 +143,7 @@ export default function ZoomView({ item, quoteOn, slideUrl, slideAt = null, sour
     if (g.kind === "pinch") {
       if (pointers.current.size < 2) {
         setGesturing(false);
-        setZoom({ ...ZOOM_REST }); // letting go of the pinch puts the framing back (1.20.0, Big Edit item 17)
+        setZoom((z) => zoomSettle(z)); // the pinch holds where she left it, until a double tap (1.40.0 part 41, Arjang's call 20)
         gesture.current = pointers.current.size === 1 ? { kind: "after" } : null; // the last finger lifting is not a tap
       }
       return;
@@ -173,10 +174,9 @@ export default function ZoomView({ item, quoteOn, slideUrl, slideAt = null, sour
               : <CoverCanvas item={item} quoteOn={quoteOn} maxW={target.w} maxH={target.h} detail={4} safe free={free} />}
         </div>
       </div>
-      {phase === "open" && (onDownloadPhoto || zoom.scale > 1) && (
+      {phase === "open" && onDownloadPhoto && (
         <div className="zoomOptions">
-          {onDownloadPhoto && <button type="button" className="zoomOption" onClick={onDownloadPhoto}>Download photo</button>}
-          {zoom.scale > 1 && <button type="button" className="zoomOption" onClick={() => setZoom({ ...ZOOM_REST })}>Reset zoom</button>}
+          <button type="button" className="zoomOption" onClick={onDownloadPhoto}>Download photo</button>
         </div>
       )}
     </div>

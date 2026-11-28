@@ -126,6 +126,18 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the grey shield (part 40, Arjang's call 19)
+
+Page only (`client/src/CoverTop.jsx`). The shield still means Symphony's pick and only that. A cover with a song that
+isn't Symphony's pick shows the shield grey; a tap opens a short note: "Not Symphony's pick", then "Symphony picked another
+song for this cover. Tap shuffle to go to its pick." when it has picks, or "Symphony hasn't picked a song for this cover
+yet." A cover with no song shows no shield.
+
+### Covers: the magnifier holds a pinch (part 41, Arjang's call 20)
+
+Page only (`client/src/ZoomView.jsx`). A finger pinch on a phone now holds where she leaves it (settled into the photo's
+edges), like the trackpad pinch: no bounce back until a double tap. The Reset zoom pill is gone; Download photo stays.
+
 ### Covers: the carousel's frame (part 39, Damiana #1686 item 3, Arjang's calls 16, 17 and 18)
 
 | Piece | What a port needs |

@@ -99,6 +99,17 @@ stand, and sending the composer's text back takes the place of the drafts it cam
 | --- | --- |
 | `dm_resetarrivals` (new) | Body `{ confirm: "reset" }`, else 400. Clears `cursor` in this account's `dmArrivals` row, sets `resetAt` (now), keeps `totals` and the last result, and lets the next catch-up run at once instead of after its 20 second rest. Answers `{ reset: true, cursor_was, reset_at }`. The next catch-up asks the Bee Hive with `after: null`, so it takes its last 7 days again. Nothing is added twice: a comment it has counts as seen, a reply it has is re-timed (part 16) or threaded (part 17). It's the space's way to do the one cursor reset after porting 16 and 17. `dm_getsync`'s `arrivals` also answers `reset_at`. |
 
+### Chats: her voice from an endpoint (part 23, room #1643 to #1653)
+
+| Action or field | What a port needs |
+| --- | --- |
+| `GET`, `POST` and `DELETE /api/connectors/voice` (new) | POST `{ url }` (https only) makes a new 32-byte key, keeps `voiceEndpoint { url, key, connectedAt, drafted, fellBack }` in this account's settings, and answers `{ connected, url, key_sha256, ... }`. The key itself is never answered, logged or shown. Connecting again makes a new key. DELETE clears it. GET answers the same status. The key's SHA-256 is what the endpoint registers. |
+| Voice fill (new, `server/voice.js`) | With it connected, after `dm_listitems`, `dm_openthread`, `dm_generatedraft`, `dm_importitem` and `dm_updatethread`, each DM whose `draftWanted` is fresh or again, has no direction, hasn't failed before and whose thread ends on them (up to 3 at a time, never waited for) is POSTed to the url with header `x-voice-key` and body `{ mode: "dm", messages: [{ role: "her" or "fan", text }], fan_name, about }`. messages is the thread oldest first, text only (other kinds as "[shared a reel]" and the like, admin left out), at most 40. about is one line from following and follows_her. Nothing from her voice profile is sent. 25 s timeout. The answer's bubbles, joined with newlines (or its text), are saved the way `dm_savedraft` saves: under `capEndings`, stamped with her voice's version, `draftWanted` cleared, plus `draftEngine` (the answer's version). Any failure marks `draftWanted.voiceFailedAt`, and her Muse drafts it. While a call is out (`draftWanted.voiceAt`, 60 s), `dm_draftswanted` leaves that DM out. |
+| Field `draftEngine` (new, optional, each chat) | The endpoint's version for a draft it wrote, else null. `dm_savedraft` sets it null. Items answer it as `draft_engine`. |
+| `dm_getsync` | Also answers `voice`: the connector's status, never its key. |
+
+Comments, deterrence and drafts she gave a direction for stay with her Muse (Rune #1649: the engine is tuned on DMs).
+
 ### Guard rails (this app's own server; a ported space has its platform's)
 
 `server/safety.js` is new. A route that fails after an await answers JSON and the app keeps running. Every error is

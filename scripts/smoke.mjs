@@ -1,6 +1,7 @@
 // Smoke test: boots the API on a test port and walks the photos-only flow.
 // Run with the server stopped: node scripts/smoke.mjs
 import { execFileSync, spawn } from "node:child_process";
+import { createHash } from "node:crypto";
 import http from "node:http";
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -55,7 +56,8 @@ const CH_IG = "11111111-1111-4111-8111-111111111111";
 const CH_SUBSTACK = "22222222-2222-4222-8222-222222222222";
 const hive = { code: "smoke-pollen-code-0123456789-abcdefghijklmnop", revoked: false, dropSubmitOnce: false,
   uploads: {}, uploadTypes: {}, requests: [], submits: 0, songs: false, postNow: false, scheduleAt: false,
-  inboxOn: false, inbox: [], inboxCalls: 0 }; // 1.40.0: arrivals from the Bee Hive's Instagram webhook
+  inboxOn: false, inbox: [], inboxCalls: 0, // 1.40.0: arrivals from the Bee Hive's Instagram webhook
+  voiceKeyHash: null, voiceCalls: 0, voiceFail: false, lastVoice: null }; // 1.40.0 part 23: a stand-in voice endpoint
 const CH_YT = "33333333-3333-4333-8333-333333333333";
 const hiveServer = http.createServer(async (req, res) => {
   const chunks = [];
@@ -69,6 +71,14 @@ const hiveServer = http.createServer(async (req, res) => {
     hive.uploads[decodeURIComponent(url.pathname.slice(8))] = raw;
     hive.uploadTypes[decodeURIComponent(url.pathname.slice(8))] = req.headers["content-type"];
     return send(200, { Key: url.pathname.slice(8) });
+  }
+  if (req.method === "POST" && url.pathname === "/functions/v1/damiana-voice") { // 1.40.0 part 23
+    const key = String(req.headers["x-voice-key"] || "");
+    if (!hive.voiceKeyHash || createHash("sha256").update(key).digest("hex") !== hive.voiceKeyHash) return send(401, { error: "bad key" });
+    hive.voiceCalls += 1;
+    hive.lastVoice = JSON.parse(raw.toString() || "{}");
+    if (hive.voiceFail) return send(502, { error: "use your fallback" });
+    return send(200, { bubbles: ["heyy", "what u up to"], text: "heyy what u up to", version: "damiana-voice 1", ms: 5 });
   }
   if (hive.revoked || req.headers.authorization !== `Bearer ${hive.code}`) return send(401, { error: "That Pollen code doesn't work anymore. Ask uBee for a new one." });
   const body = JSON.parse(raw.toString() || "{}");
@@ -3188,6 +3198,63 @@ try {
         assert(a.last_result.replies_retimed === 1, `counted as re-timed: ${JSON.stringify(a.last_result)}`);
       }, { COVER_REVIEW_BEE_HIVE_URL: `${hiveBase}/api/public/cover-review`, COVER_REVIEW_ARRIVALS_MS: "300", COVER_REVIEW_PHOTO_ORIGINS: hiveBase });
     } finally { hive.inboxOn = false; hive.inbox = saved; }
+  });
+  await check("v1.40 part23 Chats: a connected voice endpoint drafts her DMs, and her Muse takes over when it fails (room #1649 to #1652)", async () => {
+    await withCopy(4298, () => {}, async (c) => {
+      assert((await c.get("/api/connectors/voice")).connected === false, "off until connected");
+      const bad = await fetch("http://localhost:4298/api/connectors/voice", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: "ftp://nope" }) });
+      assert(bad.status === 400, `a bad address is refused: ${bad.status}`);
+      const on = await c.post("/api/connectors/voice", { url: `${hiveBase}/functions/v1/damiana-voice` });
+      assert(on.connected === true && /^[0-9a-f]{64}$/.test(on.key_sha256) && !("key" in on), `only the key's hash comes back: ${JSON.stringify(on)}`);
+      assert(!JSON.stringify(await c.post("/api/dm/getsync")).includes('"key"'), "getsync never shows the key");
+      hive.voiceKeyHash = on.key_sha256;
+      const thread = [{ from: "them", kind: "text", text: "hiii", at: new Date(Date.now() - 600000).toISOString() },
+        { from: "me", kind: "text", text: "heyyy", at: new Date(Date.now() - 500000).toISOString() },
+        { from: "them", kind: "share_reel", text: "", at: new Date(Date.now() - 400000).toISOString() },
+        { from: "them", kind: "text", text: "you around tonight?", at: new Date(Date.now() - 300000).toISOString() }];
+      const made = await c.post("/api/dm/importitem", { kind: "dm", sender: "fan.v", incoming_text: "you around tonight?", thread_id: "v-1", thread_messages: thread,
+        following: true, follows_her: true });
+      const calls = hive.voiceCalls;
+      await c.post("/api/dm/generatedraft", { id: made.id, mode: "dm" });
+      const read = async () => (await c.post("/api/dm/listitems", { filter: "all" })).items.find((i) => i.id === made.id);
+      let x;
+      for (let i = 0; i < 30; i++) { await wait(100); x = await read(); if (x.draft_text) break; }
+      assert(x.draft_text === "heyy\nwhat u up to" && x.draft_engine === "damiana-voice 1" && x.draft_wanted === false && x.voice_stale === false,
+        `the endpoint's bubbles are her draft: ${JSON.stringify({ t: x.draft_text, e: x.draft_engine, w: x.draft_wanted })}`);
+      assert(hive.voiceCalls === calls + 1, "asked once");
+      const sent = hive.lastVoice;
+      assert(JSON.stringify(Object.keys(sent).sort()) === JSON.stringify(["about", "fan_name", "messages", "mode"]) && sent.fan_name === "fan.v" && sent.mode === "dm",
+        `only the mode, the thread, their name and who they are: ${Object.keys(sent)}`);
+      assert(sent.about === "she follows them, they follow her.", `about: ${sent.about}`);
+      assert(sent.messages.map((m) => `${m.role}:${m.text}`).join("|") === "fan:hiii|her:heyyy|fan:[shared a reel]|fan:you around tonight?", `oldest first, ending on them: ${JSON.stringify(sent.messages)}`);
+      // A draft with her direction stays with her Muse.
+      await c.post("/api/dm/generatedraft", { id: made.id, mode: "dm", direction: "make it flirty" });
+      await wait(400);
+      assert(hive.voiceCalls === calls + 1, "a directed draft isn't sent to the endpoint");
+      assert((await c.post("/api/dm/draftswanted")).items.some((i) => i.id === made.id), "her Muse gets the directed one");
+      await c.post("/api/dm/savedraft", { id: made.id, draft_text: "muse draft" });
+      // The endpoint fails: her Muse gets it.
+      hive.voiceFail = true;
+      await c.post("/api/dm/generatedraft", { id: made.id, mode: "dm", variant: "again" });
+      for (let i = 0; i < 30; i++) { await wait(100); if ((await c.post("/api/dm/getsync")).voice.fell_back === 1) break; }
+      const st = (await c.post("/api/dm/getsync")).voice;
+      assert(st.fell_back === 1 && st.drafted === 1 && /502|fallback/.test(st.last_error), `the failure is counted: ${JSON.stringify(st)}`);
+      assert((await c.post("/api/dm/draftswanted")).items.some((i) => i.id === made.id), "after a failure her Muse drafts it");
+      x = await read();
+      assert(x.draft_text === "muse draft" && x.draft_wanted === true && x.draft_engine === null, "the last draft stays until the new one lands");
+      hive.voiceFail = false;
+      // A comment stays with her Muse.
+      const cm = await c.post("/api/dm/importitem", { kind: "comment", source: "live", comment_id: "c-v-1", sender: "fan.c", incoming_text: "so cute", media_id: "m-v",
+        media_permalink: "https://www.instagram.com/p/v/", media_preview_url: "https://example.com/v.jpg", needs_reply: true });
+      const before = hive.voiceCalls;
+      await c.post("/api/dm/generatedraft", { id: cm.id, mode: "listening" });
+      await wait(400);
+      assert(hive.voiceCalls === before, "comments aren't sent to the endpoint");
+      assert((await c.get("/api/connectors/voice")).connected === true, "still connected");
+      const off = await fetch("http://localhost:4298/api/connectors/voice", { method: "DELETE" });
+      assert((await off.json()).connected === false, "disconnect turns it off");
+    }, { COVER_REVIEW_VOICE_ORIGINS: hiveBase });
+    hive.voiceKeyHash = null;
   });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;

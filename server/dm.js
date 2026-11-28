@@ -25,6 +25,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { currentSpace, runIn, store } from "./store.js";
 import { arrivalsStatus, catchUpSoon, resetArrivals } from "./arrivals.js";
+import { connectVoice, disconnectVoice, heldForVoice, voiceFillSoon, voiceOn, voiceStatus } from "./voice.js";
 import { STORY_PLACEHOLDER, capEndings, isNonMessageText, storyCapture, voiceVersion } from "./dmRules.js";
 
 const KINDS = ["dm", "comment"];
@@ -234,6 +235,7 @@ function toItem(r, voice = currentVoice(), { light = false } = {}) {
     publish_status: r.publishStatus, published_text: r.publishedText ?? null, publish_error: r.publishError ?? null,
     published_at: iso(r.publishedAt), has_target: Boolean(r.mediaId || r.commentId || r.threadId),
     thread_messages: light && r.kind !== "comment" ? threadTail(thread) : thread, created_at: iso(r.createdAt), reviewed_at: iso(r.reviewedAt),
+    draft_engine: r.draftEngine ?? null, // 1.40.0 part 23: the voice endpoint's version when it wrote the draft, else null
     draft_voice_version: r.draftVoiceVersion ?? null, voice_stale: r.draftText != null && r.draftVoiceVersion !== voice,
     story_reply_not_captured: Boolean(r.storyReplyNotCaptured), label: LABELS.includes(r.label) ? r.label : null,
     // 1.22.0: a fact her Muse hasn't synced reads as the simulator's default.
@@ -920,7 +922,8 @@ const actions = {
   },
   /** Items waiting for a draft, oldest ask first, each with the text a model would get. Never a sealed reply. */
   draftswanted() {
-    const waiting = rows().filter((r) => r.draftWanted).sort((x, y) => x.draftWanted.at - y.draftWanted.at || x.id - y.id);
+    // A DM the voice endpoint is drafting right now isn't handed out (1.40.0 part 23); one it failed on is.
+    const waiting = rows().filter((r) => r.draftWanted && !heldForVoice(r)).sort((x, y) => x.draftWanted.at - y.draftWanted.at || x.id - y.id);
     return { items: waiting.map((r) => {
       const { mode, variant, at, direction = null } = r.draftWanted;
       return { id: r.id, kind: r.kind, mode, variant, direction, asked_at: iso(at), ...draftPrompt(r, mode, variant, direction) };
@@ -935,7 +938,7 @@ const actions = {
     const capped = capEndings(raw, sections).trim();
     const draft = capped || raw;
     const mode = r.kind === "dm" ? "dm" : oneOf(a.mode, MODES, "mode", r.draftWanted?.mode || "listening");
-    Object.assign(r, { draftText: draft, draftMode: mode, draftWanted: null, draftVoiceVersion: voiceVersion(sections), workLines: null });
+    Object.assign(r, { draftText: draft, draftMode: mode, draftWanted: null, draftVoiceVersion: voiceVersion(sections), workLines: null, draftEngine: null });
     return { draft_text: draft, draft_mode: mode };
   },
   /** A later import of a thread (Rose #770). Its messages replace the old ones. A story reply whose words weren't captured
@@ -1006,7 +1009,7 @@ const actions = {
   },
   /** Where the pull stands, for the page. */
   getsync() {
-    return syncStatus();
+    return { ...syncStatus(), voice: voiceStatus() }; // 1.40.0 part 23: the voice endpoint, never its key
   },
   // 1.40.0 part 22 (room #1614): the arrivals catch-up starts over. Its cursor is cleared, so the next catch-up takes the
   // Bee Hive's last 7 days again. Nothing is added twice: a comment it has counts as seen, a reply it has is re-timed or
@@ -1149,7 +1152,25 @@ function heldRead(space, ms, res) {
   });
 }
 
+// A draft from the voice endpoint (1.40.0 part 23), saved the way savedraft saves her Muse's: held to her !! rule, stamped
+// with her voice's version (so it isn't stale), and her review still decides. draftEngine says which engine wrote it.
+function saveVoiceDraft(r, got) {
+  const sections = voiceSections();
+  const draft = capEndings(got.text, sections).trim() || got.text;
+  Object.assign(r, { draftText: draft, draftMode: "dm", draftWanted: null, draftVoiceVersion: voiceVersion(sections), workLines: null,
+    draftEngine: got.engine || "voice endpoint" });
+}
+const fillVoice = () => voiceFillSoon({ rows, save: saveVoiceDraft, done: wakeReads });
+
 export function registerDm(app) {
+  // The voice endpoint (1.40.0 part 23). Connecting makes this copy's own key and answers only its SHA-256.
+  app.get("/api/connectors/voice", (_req, res) => res.json(voiceStatus()));
+  app.post("/api/connectors/voice", (req, res) => {
+    const out = connectVoice(req.body?.url);
+    if (out.error) return res.status(400).json(out);
+    res.json(out);
+  });
+  app.delete("/api/connectors/voice", (_req, res) => res.json(disconnectVoice()));
   app.post("/api/dm/:action", async (req, res) => {
     const name = req.params.action;
     const run = Object.hasOwn(actions, name) ? actions[name] : null;
@@ -1163,6 +1184,11 @@ export function registerDm(app) {
         catchUpSoon(); // and it asks the Bee Hive for arrivals
       }
       let out = run(args);
+      // A DM waiting for a draft goes to the voice endpoint when one is connected (1.40.0 part 23), never waited for.
+      if (voiceOn() && ["listitems", "openthread", "generatedraft", "importitem", "updatethread"].includes(name)) {
+        if (!READS.has(name)) store.saveDb();
+        fillVoice();
+      }
       // A held read: nothing changed since her cursor, so wait for a change, then answer again from the new state.
       const ms = Number(args.wait);
       if (name === "listitems" && args.light === true && Number.isFinite(ms) && ms > 0) {

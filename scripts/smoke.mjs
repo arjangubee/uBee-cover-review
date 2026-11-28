@@ -13,7 +13,7 @@ import { bakedCta, cleanCtas, ctaFor, plainCaption, postedCaption } from "../ser
 import * as sharedCall from "../client/src/captionCall.js";
 import { bangRuleOf, capEndings, storyCapture, voiceVersion } from "../server/dmRules.js";
 import { askCss, fmt, pokeReach, why } from "../client/src/beeline/beelineText.js";
-import { composePasses, hookRange, symphonyWhy } from "../client/src/reviewMath.js";
+import { SYMPHONY_REASONS, composePasses, hookRange, symphonyPick, symphonyWhy } from "../client/src/reviewMath.js";
 import { deckKey, frontPlace, inRandomOrder, placeAfter } from "../server/deckOrder.js";
 import { overlayTextOf, rankPhotos } from "../server/photoMatch.js";
 import { offlineQuote, quoteDraftProblems, quotePrompt, stockText } from "../server/quoteFill.js";
@@ -3166,6 +3166,31 @@ try {
     const item = await newItem("hook.png");
     const r = await postJson(`/api/items/${item.id}/edit`, { song: "The Sea - Blue Waves", songFile: "symphony:abc123", songHook: { start: 42, end: 57 } });
     assert(r.item.songHook?.start === 42 && r.item.songHook?.end === 57, `the hook is kept with the clip: ${JSON.stringify(r.item.songHook)}`);
+  });
+  await check("v1.40 part31 Symphony's scored pick: reasons from its rubric, the score is how many fired, and it drops with the song (Symphony #1706)", async () => {
+    const item = await newItem("sym-score.png");
+    await postJson(`/api/items/${item.id}/edit`, { song: "The Sea - Blue Waves" });
+    const r = await postJson(`/api/items/${item.id}/symphony`, { score: 3, reasons: [{ n: 5, detail: "a beach at dusk, the song's shoreline" }, { n: 1, detail: "both say let it go" }, { n: 8, detail: "the clip is the chorus" }],
+      hook: { start: 42, end: 57 }, clip: "symphony:the-sea--blue-waves" });
+    const p = r.item.symphony;
+    assert(p.score === 3 && p.max === 10 && p.reasons.map((x) => x.n).join() === "1,5,8" && p.reasons[0].label === "Meaning" && p.song === "The Sea - Blue Waves" && p.hook.start === 42,
+      `stored in rubric order with labels: ${JSON.stringify(p)}`);
+    const shown = symphonyPick(r.item);
+    assert(shown.score === 3 && shown.reasons.length === 3 && shown.text === null, "the badge reads the scored pick");
+    assert(symphonyPick({ ...r.item, song: "Other - Song" }) === null, "a changed song drops it");
+    assert(symphonyPick({ song: "A - B", why: { source: "symphony", text: "old reason", song: "A - B" } }).text === "old reason", "an older Symphony why still shows, with no score");
+    assert(SYMPHONY_REASONS.length === 10 && SYMPHONY_REASONS[9] === "Season", "the rubric has ten reasons");
+    const bad = async (body, why) => {
+      const res = await fetch(`${base}/api/items/${item.id}/symphony`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      assert(res.status === 400, `${why}: ${res.status}`);
+    };
+    await bad({ reasons: [] }, "no reasons");
+    await bad({ score: 2, reasons: [{ n: 1, detail: "x" }] }, "a score that isn't the count");
+    await bad({ reasons: [{ n: 1, detail: "x" }, { n: 1, detail: "y" }] }, "the same reason twice");
+    await bad({ reasons: [{ n: 11, detail: "x" }] }, "a reason off the rubric");
+    await bad({ reasons: [{ n: 2, detail: "" }] }, "a reason with no detail");
+    const off = await fetch(`${base}/api/items/${item.id}/symphony`, { method: "DELETE" });
+    assert(!(await off.json()).item.symphony, "it can be cleared");
   });
   await check("v1.40 Covers: Symphony's badge shows only for its own reasoning on the song it judged, and drops when the song changes (room #1567)", async () => {
     const item = await newItem("sym-why.png");

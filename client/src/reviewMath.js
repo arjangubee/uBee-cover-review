@@ -153,3 +153,37 @@ export function hookRange(item) {
   if (!item?.songFile || !Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end <= start) return "";
   return `${mmss(start)} to ${mmss(end)}`;
 }
+
+// Symphony's scored pick (1.40.0 part 31, Symphony #1706, Arjang #1714): the cover's symphony field holds the reasons
+// that fired from its 10-reason rubric, each checkable by hand, and the score is how many fired. Like the why badge, it
+// counts only while the cover still has the song it judged. With no scored pick, an older Symphony why still shows.
+export const SYMPHONY_REASONS = ["Meaning", "Shared words", "Hook lines", "Photo mood", "Setting", "Genre", "Energy", "Hook strength", "Moment", "Season"];
+export function symphonyPick(item) {
+  const p = item?.symphony;
+  if (p && Array.isArray(p.reasons) && p.reasons.length && p.song && songKey(p.song) === songKey(item.song)) {
+    return { score: p.reasons.length, max: SYMPHONY_REASONS.length, reasons: p.reasons, text: null, song: p.song, recordedAt: p.pickedAt ?? null };
+  }
+  const w = symphonyWhy(item);
+  return w ? { score: null, max: SYMPHONY_REASONS.length, reasons: null, text: w.text, song: w.song, recordedAt: w.recordedAt ?? null } : null;
+}
+/** A scored pick as Symphony sends it, checked: { pick } or { error }. Labels come from the rubric, never the sender. */
+export function cleanSymphonyPick(body, currentSong) {
+  const raw = Array.isArray(body?.reasons) ? body.reasons : null;
+  if (!raw || !raw.length || raw.length > SYMPHONY_REASONS.length) return { error: "Send reasons: one to ten, each { n, detail }." };
+  const seen = new Set(), reasons = [];
+  for (const r of raw) {
+    const n = Number(r?.n), detail = String(r?.detail ?? "").trim();
+    if (!Number.isInteger(n) || n < 1 || n > SYMPHONY_REASONS.length || seen.has(n)) return { error: "Each reason needs its own n, 1 to 10." };
+    if (!detail || detail.length > 300) return { error: `Reason ${n} needs a detail, at most 300 characters.` };
+    seen.add(n);
+    reasons.push({ n, label: SYMPHONY_REASONS[n - 1], detail });
+  }
+  reasons.sort((a, b) => a.n - b.n);
+  if (body.score != null && Number(body.score) !== reasons.length) return { error: `The score is how many reasons fired: ${reasons.length}, not ${body.score}.` };
+  const song = String(body.song ?? currentSong ?? "").trim();
+  if (!song) return { error: "Send the song this pick is for." };
+  const h = body.hook, start = Number(h?.start), end = Number(h?.end);
+  const hook = h && Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start ? { start, end } : null;
+  const clip = typeof body.clip === "string" && body.clip.trim() ? body.clip.trim().slice(0, 200) : null;
+  return { pick: { score: reasons.length, max: SYMPHONY_REASONS.length, reasons, song, hook, clip, pickedAt: Date.now() } };
+}

@@ -77,7 +77,13 @@ img { max-width: 100%; }
 .songLineRow .songLine { flex: 0 1 auto; min-width: 0; }
 /* The hook's place in the song (1.40.0 part 28): small and muted after the song line, figures that don't jump. */
 .hookRange { flex: none; margin-left: 8px; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-.symBadge { flex: none; display: inline-grid; place-items: center; width: 44px; height: 44px; margin: -7px -10px -7px -6px; padding: 0; border: 0; background: none; color: var(--accent); }
+.symBadge { flex: none; display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 44px; height: 44px; margin: -7px -10px -7px -6px; padding: 0 4px; border: 0; background: none; color: var(--accent); }
+/* The pick's score beside the shield (1.40.0 part 31): small, the same color, figures that don't jump. */
+.symBadgeScore { font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.symScore { color: var(--accent); font-variant-numeric: tabular-nums; }
+.symReasons { margin: 8px 0 0; padding: 0; list-style: none; color: var(--text-2); font-size: 14px; line-height: 1.45; }
+.symReasons li + li { margin-top: 4px; }
+.symReasons strong { color: var(--text); font-weight: 600; }
 .symBadge.open { color: #fff; }
 .symWhy { position: absolute; top: 100%; left: 0; right: 0; z-index: 32; max-height: 50vh; overflow: auto; margin-top: -4px; padding: 10px 14px 12px; border: 1px solid var(--line-strong); border-radius: 14px; background: var(--surface-2); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.5); }
 .symWhyHead { display: flex; align-items: center; gap: 8px; color: var(--accent); font-size: 15px; }

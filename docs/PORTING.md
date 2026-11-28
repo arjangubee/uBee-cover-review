@@ -132,6 +132,14 @@ The magnifier stays open and zoomed after a download. The photo leaves 64 px at 
 | --- | --- |
 | `dm_draftpreview` (new, a read) | Body `{ mode: "dm", messages: [{ role: "fan" or "her", text }] }`, oldest first, ending on the fan, at most 40 (older ones dropped), each text 1 to 2000 characters. It builds the same prompt a draft gets (`draftPrompt` on a stand-in row in memory, with the live voice) and answers `{ mode, system, prompt, voice_version }`. It writes nothing: no row, no save. 400 when messages are missing, a role isn't fan or her, the thread ends on her, or mode isn't dm. This server has no model; a space with one maps draftpreview to its model call and also answers `draft_text`, held to `capEndings` with her live voice, the way `dm_savedraft` holds a draft. |
 
+### Covers: Symphony's scored pick (part 31, Symphony #1706, Arjang #1714)
+
+| Action or field | What a port needs |
+| --- | --- |
+| Field `symphony` (new, optional, each cover) | `{ score, max: 10, reasons: [{ n, label, detail }], song, hook: { start, end } or null, clip or null, pickedAt }`. reasons are the rubric reasons that fired, in rubric order; label comes from the rubric (`SYMPHONY_REASONS` in `client/src/reviewMath.js`: Meaning, Shared words, Hook lines, Photo mood, Setting, Genre, Energy, Hook strength, Moment, Season), never from the sender; score is how many fired. song is the song it judged. It's a record: the song, clip and hook go on the cover through edit, as now. A revision copies it. |
+| `POST /api/items/:id/symphony` (new) | Body `{ reasons: [{ n, detail }], score?, song?, hook?, clip? }` checked by `cleanSymphonyPick`: 1 to 10 reasons, each n 1 to 10 once, detail 1 to 300 characters; score, when sent, must equal the count; song defaults to the cover's. 400 with the reason otherwise. Answers `{ item }`. `DELETE` clears it. |
+| The page | `symphonyPick(item)`: the scored pick while the cover still has its song (same match as part 15), else an older Symphony why. The shield shows "7/10" beside it, and its panel lists the reasons one per line ("Meaning. both say let it go") under "Picked by Symphony 7/10". |
+
 ### Chats: start the arrivals catch-up over (part 22, room #1614)
 
 | Action | What a port needs |

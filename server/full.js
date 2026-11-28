@@ -12,7 +12,7 @@ import { overlayTextOf, rankPhotos } from "./photoMatch.js";
 import { offlineQuote, quotePrompt } from "./quoteFill.js";
 import { basisOf, offlineRationale, rationaleProblems, rationalePrompt, sameBasis } from "./rationale.js";
 import { overlayOf, quoteShown } from "../client/src/quoteOverlay.js";
-import { whyProblem } from "../client/src/reviewMath.js";
+import { cleanSymphonyPick, whyProblem } from "../client/src/reviewMath.js";
 import { FONTS, HEX, PALETTE, fontOk, rememberCustomColor } from "./brand.js";
 import { fetchPhoto } from "./safety.js";
 
@@ -790,6 +790,22 @@ export function registerFull(app, upload) {
     res.json({ ctas });
   });
 
+  // Symphony's scored pick (1.40.0 part 31, Symphony #1706): the reasons that fired from its rubric, the score (how many),
+  // and the song it judged. It's a record only: the song, clip and hook go on the cover through edit, as they do now.
+  app.post("/api/items/:id/symphony", (req, res) => {
+    const item = mustItem(req, res); if (!item) return;
+    const { pick, error } = cleanSymphonyPick(req.body, item.song);
+    if (error) return res.status(400).json({ error });
+    item.symphony = pick;
+    store.saveDb();
+    res.json({ item });
+  });
+  app.delete("/api/items/:id/symphony", (req, res) => {
+    const item = mustItem(req, res); if (!item) return;
+    delete item.symphony;
+    store.saveDb();
+    res.json({ item });
+  });
   // Why it matches: her Muse records why the photo, quote and song belong together. v1.4.
   app.post("/api/items/:id/why", (req, res) => {
     const item = mustItem(req, res); if (!item) return;

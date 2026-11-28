@@ -132,6 +132,14 @@ The magnifier stays open and zoomed after a download. The photo leaves 64 px at 
 | --- | --- |
 | `dm_draftpreview` (new, a read) | Body `{ mode: "dm", messages: [{ role: "fan" or "her", text }] }`, oldest first, ending on the fan, at most 40 (older ones dropped), each text 1 to 2000 characters. It builds the same prompt a draft gets (`draftPrompt` on a stand-in row in memory, with the live voice) and answers `{ mode, system, prompt, voice_version }`. It writes nothing: no row, no save. 400 when messages are missing, a role isn't fan or her, the thread ends on her, or mode isn't dm. This server has no model; a space with one maps draftpreview to its model call and also answers `draft_text`, held to `capEndings` with her live voice, the way `dm_savedraft` holds a draft. |
 
+### Chats: every DM draft to the voice endpoint, with her intent (part 33, Arjang Nov 28, 10:19 AM)
+
+Changes part 23's fill: every DM waiting for a draft goes to the endpoint, her own asks too (again, sharper, a typed
+direction), not only fresh ones with no direction. messages is the last 25 (was 40). The body adds
+`intent: { variant: "fresh" | "again" | "sharper", direction: string or null }` (`intentOf`). The Muse stays the fallback
+on any failure, and comments and deterrence stay with the Muse. The key is still the copy's own (part 23): connecting
+makes it and answers only its SHA-256, which the endpoint registers. No other key is needed.
+
 ### Covers: Symphony's scored pick (part 31, Symphony #1706, Arjang #1714)
 
 | Action or field | What a port needs |

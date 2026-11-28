@@ -4,8 +4,8 @@
 //
 // Connecting makes a key here (32 random bytes) and keeps it in this account's settings, like the Pollen code: never in a
 // file in the repo, the page, a log or a message. The answer gives only its SHA-256, which the endpoint registers.
-// With it on, a DM waiting for a fresh draft with no direction from her goes to the endpoint: the thread (her side and
-// theirs, oldest first, ending on theirs), their name and one line on who they are to her. Nothing from her voice profile
+// With it on, every DM waiting for a draft goes to the endpoint (part 33, Arjang): the last 25 messages (her side and
+// theirs, oldest first, ending on theirs), what she asked for (intent), their name and one line on who they are to her. Nothing from her voice profile
 // is sent. The bubbles come back as her draft, held to her !! rule and stamped with the engine's version, for her to
 // review like any other. Any failure, or 25
 // seconds with no answer, leaves the DM waiting, and her Muse drafts it as before. Comments and deterrence stay with her
@@ -66,13 +66,13 @@ export function voiceMessages(thread) {
     if (m.kind === "text" || !m.kind) return words ? { role, text: words } : null;
     const what = LABELS[m.kind] || "sent something";
     return { role, text: words ? `[${what}: ${words}]` : `[${what}]` };
-  }).filter(Boolean).slice(-40);
+  }).filter(Boolean).slice(-25); // the last 25, the same as a Muse draft reads (part 33, Arjang)
 }
 
-/** Whether this DM goes to the endpoint: a fresh draft with no direction, on a thread that ends on them. */
+/** Whether this DM goes to the endpoint: every DM draft, her own asks too, on a thread that ends on them (part 33). */
 export function wantsVoice(r, now = Date.now()) {
   const w = r?.draftWanted;
-  if (!w || r.kind !== "dm" || w.direction || !["fresh", "again"].includes(w.variant || "fresh")) return false;
+  if (!w || r.kind !== "dm" || !["fresh", "again", "sharper"].includes(w.variant || "fresh")) return false;
   if (typeof w.voiceAt === "number" && now - w.voiceAt < HOLD_MS) return false; // already asked
   if (w.voiceFailedAt) return false; // it failed once: her Muse has it
   const msgs = voiceMessages(r.threadMessages);
@@ -82,6 +82,11 @@ export function wantsVoice(r, now = Date.now()) {
 /** For her Muse's list: a DM the endpoint is working on now is left out, so it isn't drafted twice. */
 export function heldForVoice(r, now = Date.now()) {
   return voiceOn() && typeof r?.draftWanted?.voiceAt === "number" && !r.draftWanted.voiceFailedAt && now - r.draftWanted.voiceAt < HOLD_MS;
+}
+
+/** What she asked for (part 33, Arjang): a fresh draft, a different one than before, a sharper one, and her own words. */
+export function intentOf(w) {
+  return { variant: ["again", "sharper"].includes(w?.variant) ? w.variant : "fresh", direction: w?.direction ? String(w.direction).slice(0, 300) : null };
 }
 
 /** One line on who they are to her, from the facts her Muse syncs (Rune #1653: a remembered fact, never quoted). */
@@ -98,7 +103,7 @@ async function askEndpoint(r) {
   try {
     const res = await fetch(c.url, { method: "POST", signal: ctrl.signal, redirect: "error",
       headers: { "Content-Type": "application/json", "x-voice-key": c.key },
-      body: JSON.stringify({ mode: "dm", messages: voiceMessages(r.threadMessages), ...(r.sender ? { fan_name: String(r.sender).replace(/^@/, "") } : {}),
+      body: JSON.stringify({ mode: "dm", messages: voiceMessages(r.threadMessages), intent: intentOf(r.draftWanted), ...(r.sender ? { fan_name: String(r.sender).replace(/^@/, "") } : {}),
         ...(aboutOf(r) ? { about: aboutOf(r) } : {}) }) });
     const j = await res.json().catch(() => ({}));
     if (!res.ok) throw new Error(j.error || `the endpoint answered ${res.status}`);

@@ -110,6 +110,8 @@ stand, and sending the composer's text back takes the place of the drafts it cam
 
 Comments, deterrence and drafts she gave a direction for stay with her Muse (Rune #1649: the engine is tuned on DMs).
 
+Part 24 (Rune #1683): her verdict goes back. When `dm_savereview` or `dm_publishitem` saves her review of a draft the endpoint wrote (`draftEngine` set) on a connected copy, the server POSTs, never waited for, `{ action: "feedback", mode, messages, draft, final, verdict, engine }` with the same header: messages is the thread before her reply (trailing lines of hers left off), at most 6; final is her revision as saved; verdict is approved when she kept the draft as it was, else edited. Field `voiceFeedbackKey` (new, optional) keeps it to once for each engine, draft and final.
+
 ### Guard rails (this app's own server; a ported space has its platform's)
 
 `server/safety.js` is new. A route that fails after an await answers JSON and the app keeps running. Every error is

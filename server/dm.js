@@ -25,7 +25,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { currentSpace, runIn, store } from "./store.js";
 import { arrivalsStatus, catchUpSoon, resetArrivals } from "./arrivals.js";
-import { connectVoice, disconnectVoice, heldForVoice, voiceFillSoon, voiceOn, voiceStatus } from "./voice.js";
+import { connectVoice, disconnectVoice, heldForVoice, voiceFeedback, voiceFillSoon, voiceOn, voiceStatus } from "./voice.js";
 import { STORY_PLACEHOLDER, capEndings, isNonMessageText, storyCapture, voiceVersion } from "./dmRules.js";
 
 const KINDS = ["dm", "comment"];
@@ -689,6 +689,7 @@ const actions = {
     r.feedback = feedback || null;
     r.verdict = asked === "approved" || (r.draftText && answer === r.draftText.trim()) ? "approved" : asked;
     r.reviewedAt = Date.now();
+    voiceFeedback(r); // a draft the voice endpoint wrote: her verdict goes back to it (part 24)
     return { ok: true };
   },
 
@@ -722,6 +723,7 @@ const actions = {
     if (remaining !== undefined) r.leftoverText = remaining || null;
     r.workLines = null; // the send splits her lines into what went and what's left
     r.handedAt = Date.now();
+    voiceFeedback(r); // part 24
     return { ok: true, status: "publishing", text: answer };
   },
 

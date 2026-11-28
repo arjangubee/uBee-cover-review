@@ -77,6 +77,7 @@ const hiveServer = http.createServer(async (req, res) => {
     if (!hive.voiceKeyHash || createHash("sha256").update(key).digest("hex") !== hive.voiceKeyHash) return send(401, { error: "bad key" });
     hive.voiceCalls += 1;
     hive.lastVoice = JSON.parse(raw.toString() || "{}");
+    if (hive.lastVoice.action === "feedback") { hive.voiceCalls -= 1; (hive.voiceFeedback ||= []).push(hive.lastVoice); return send(200, { ok: true }); }
     if (hive.voiceFail) return send(502, { error: "use your fallback" });
     return send(200, { bubbles: ["heyy", "what u up to"], text: "heyy what u up to", version: "damiana-voice 1", ms: 5 });
   }
@@ -3227,12 +3228,25 @@ try {
         `only the mode, the thread, their name and who they are: ${Object.keys(sent)}`);
       assert(sent.about === "she follows them, they follow her.", `about: ${sent.about}`);
       assert(sent.messages.map((m) => `${m.role}:${m.text}`).join("|") === "fan:hiii|her:heyyy|fan:[shared a reel]|fan:you around tonight?", `oldest first, ending on them: ${JSON.stringify(sent.messages)}`);
+      // Her verdict on the endpoint's draft goes back to it, once (part 24).
+      hive.voiceFeedback = [];
+      await c.post("/api/dm/savereview", { id: made.id, revision_text: "heyy\nwhat u up to tonight", verdict: "edited" });
+      for (let i = 0; i < 20 && !hive.voiceFeedback.length; i++) await wait(100);
+      const fb = hive.voiceFeedback[0];
+      assert(fb && fb.verdict === "edited" && fb.final === "heyy\nwhat u up to tonight" && fb.draft === "heyy\nwhat u up to" && fb.engine === "damiana-voice 1"
+        && fb.mode === "dm" && fb.messages.at(-1).role === "fan" && fb.messages.length <= 6, `feedback: ${JSON.stringify(fb)}`);
+      await c.post("/api/dm/savereview", { id: made.id, revision_text: "heyy\nwhat u up to tonight", verdict: "edited" });
+      await wait(300);
+      assert(hive.voiceFeedback.length === 1, "the same verdict and text go back once");
       // A draft with her direction stays with her Muse.
       await c.post("/api/dm/generatedraft", { id: made.id, mode: "dm", direction: "make it flirty" });
       await wait(400);
       assert(hive.voiceCalls === calls + 1, "a directed draft isn't sent to the endpoint");
       assert((await c.post("/api/dm/draftswanted")).items.some((i) => i.id === made.id), "her Muse gets the directed one");
       await c.post("/api/dm/savedraft", { id: made.id, draft_text: "muse draft" });
+      await c.post("/api/dm/savereview", { id: made.id, revision_text: "muse draft", verdict: "approved" });
+      await wait(300);
+      assert(hive.voiceFeedback.length === 1, "a verdict on her Muse's draft isn't sent");
       // The endpoint fails: her Muse gets it.
       hive.voiceFail = true;
       await c.post("/api/dm/generatedraft", { id: made.id, mode: "dm", variant: "again" });

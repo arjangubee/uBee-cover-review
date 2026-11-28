@@ -149,3 +149,26 @@ export function voiceFillSoon({ rows, save, done }) {
     if (changed) done(space);
   }).catch(() => {}).finally(() => running.delete(space));
 }
+
+/**
+ * Her verdict on a draft the endpoint wrote goes back to it (1.40.0 part 24, Rune #1683), so its nightly loop learns from
+ * her taps: the last 6 messages before her reply, the draft, what she kept or sent, and the engine that wrote it. Only
+ * for a connected copy, only for an endpoint draft, once for each text she settles on, never waited for. needs_work
+ * comes with her own text, so it goes as edited.
+ */
+export function voiceFeedback(r) {
+  const c = conf();
+  if (!c?.url || !c?.key || !r?.draftEngine || !r.draftText || !r.revisionText) return;
+  const final = String(r.revisionText).trim();
+  const sentKey = createHash("sha256").update(`${r.draftEngine}\n${r.draftText}\n${final}`).digest("hex");
+  if (r.voiceFeedbackKey === sentKey) return;
+  r.voiceFeedbackKey = sentKey;
+  const verdict = r.verdict === "approved" || final === String(r.draftText).trim() ? "approved" : "edited";
+  const msgs = voiceMessages(r.threadMessages);
+  while (msgs.length && msgs.at(-1).role === "her") msgs.pop(); // the thread before her reply
+  const body = { action: "feedback", mode: r.kind === "dm" ? "dm" : "comment", messages: msgs.slice(-6), draft: r.draftText, final, verdict, engine: r.draftEngine };
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
+  fetch(c.url, { method: "POST", signal: ctrl.signal, redirect: "error", headers: { "Content-Type": "application/json", "x-voice-key": c.key }, body: JSON.stringify(body) })
+    .catch(() => {}).finally(() => clearTimeout(timer));
+}

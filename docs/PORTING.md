@@ -102,6 +102,15 @@ left third back, the right third on, the middle third nothing (it used to be hal
 does the same, measured across the whole window. A drag past 8 px is a swipe, never a tap. The song plays on across
 slides as before: the song row belongs to the cover, so changing slides never stops or restarts it.
 
+### Covers: Download on a phone, and the carousel's Download menu (part 27, room #1686 item 5)
+
+Page only. On a touch screen with the Web Share API, Download hands the files to the share sheet (`navigator.share({ files })`), in order,
+where Save Image puts them in her camera roll. A page inside an app can't download on its own, which is why a tap said
+"Downloading" and nothing came. Elsewhere it downloads as before. On a carousel the tap opens a small menu: Just this
+photo, or The whole carousel in order. The whole set is drawn when the menu opens, so the sheet opens inside her tap. On
+an iPhone, after the sheet, a note offers Open Photos (Apple's `photos-redirect://` link; a page can't open Photos by
+itself). Holding Download still saves the whole carousel.
+
 ### Chats: start the arrivals catch-up over (part 22, room #1614)
 
 | Action | What a port needs |

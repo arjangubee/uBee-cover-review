@@ -461,6 +461,11 @@ textarea.field { resize: vertical; }
 .spinDot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: var(--link); animation: spinDot 1s ease-in-out infinite; }
 @keyframes spinDot { 50% { opacity: 0.25; transform: scale(0.7); } }
 @media (prefers-reduced-motion: reduce) { .spinDot { animation: none; } }
+/* After the share sheet (1.40.0 part 27): one tap opens Photos on an iPhone. It floats where the toast does. */
+.savedNote { position: fixed; left: 50%; bottom: calc(var(--host-bar) + 20px + env(safe-area-inset-bottom)); z-index: 90; display: flex; align-items: center; gap: 12px;
+  width: max-content; max-width: calc(100% - 32px); padding: 8px 8px 8px 18px; border-radius: 999px; background: #f5f5f5; color: #000; font-size: 15px; font-weight: 600;
+  transform: translateX(-50%); box-shadow: 0 10px 28px rgba(0, 0, 0, 0.55); }
+.savedOpen { flex: none; display: inline-flex; align-items: center; min-height: 36px; padding: 0 14px; border-radius: 999px; background: var(--blue); color: #fff; font-weight: 700; text-decoration: none; }
 .app.editing .toast { bottom: calc(var(--host-bar) + 96px + env(safe-area-inset-bottom)); }
 @keyframes toastIn { from { opacity: 0; transform: translate(-50%, 10px); } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; } }

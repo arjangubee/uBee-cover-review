@@ -223,3 +223,33 @@ export default function QueuePicker({ currentId, room, onAdd, onClose }) {
     </div>
   );
 }
+
+// The carousel's Download (1.40.0 part 27, room #1686 item 5): the photo on screen, or the whole carousel in order. The
+// whole set is drawn when the menu opens, so it waits until that's done.
+export function DownloadMenu({ slideLabel, count, allReady, onThis, onAll, onClose }) {
+  const first = useRef(null);
+  useEffect(() => { first.current?.focus(); }, []);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="sheetBackdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="sheet addSlideSheet" role="dialog" aria-modal="true" aria-labelledby="dlTitle">
+        <div className="sheetHead">
+          <h2 id="dlTitle">Download</h2>
+          <button type="button" className="iconBtn" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+        </div>
+        <button ref={first} type="button" className="addSlideOption" onClick={onThis}>
+          <Icon name="photo" size={22} /> Just this photo
+          <span className="optionHint">{slideLabel}</span>
+        </button>
+        <button type="button" className="addSlideOption" disabled={!allReady} onClick={onAll}>
+          <Icon name="grid" size={22} /> The whole carousel
+          <span className="optionHint">{allReady ? `${count} photos, in order` : "Getting them ready"}</span>
+        </button>
+      </div>
+    </div>
+  );
+}

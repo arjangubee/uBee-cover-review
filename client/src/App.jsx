@@ -13,7 +13,7 @@ import InfoSheet from "./InfoSheet.jsx";
 import SearchSheet from "./SearchSheet.jsx";
 import LibraryView from "./LibraryView.jsx";
 import RemixSheet from "./RemixSheet.jsx";
-import QueuePicker, { AddSlideMenu, CAROUSEL_MAX } from "./QueuePicker.jsx";
+import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, DownloadMenu } from "./QueuePicker.jsx";
 import ShuffleTheater from "./ShuffleTheater.jsx";
 import { STYLE_DEFAULTS, canvasMeasureAt, colorPatch, ensureFonts, lookOf, normalizePlacement, randomizeLayout, registerFonts, renderCover, textBoxes, withDefaults, withLook } from "./renderCover.js";
 import { changedFields, displayTitle, valueForStars } from "./reviewMath.js";
@@ -89,7 +89,9 @@ export default function App() {
   const [addMenu, setAddMenu] = useState(false); // the carousel's + (1.37.0)
   const [queuePick, setQueuePick] = useState(false); // Choose From Queue (1.37.0)
   const [theater, setTheater] = useState(false); // Pick from shuffle (1.40.0 part 19): theater mode, quote off while open
-  const [findingQuote, setFindingQuote] = useState(false); // Get quote at work (1.40.0 part 20): a note stays up until it's done
+  const [findingQuote, setFindingQuote] = useState(false);
+  const [dlMenu, setDlMenu] = useState(false); // the carousel's Download menu (1.40.0 part 27)
+  const [allReady, setAllReady] = useState(false); // Get quote at work (1.40.0 part 20): a note stays up until it's done
   const [deckOrder, setDeckOrder] = useState("random"); // the deck's order (1.40.0 part 18): random or recent, as the server says
   const [postSheet, setPostSheet] = useState(null); // Schedule Post (1.38.0): the cover as she saw it when she opened it
   const [remixing, setRemixing] = useState([]); // remixes still being made: each comes next once it's done
@@ -640,7 +642,7 @@ export default function App() {
   }, [enterFrom]);
   const flyCard = (dir) => { stageApi.current?.fly(dir); };
   // Something open over the cover: the arrow keys and a trackpad's swipe (1.39.0) leave the deck alone.
-  const overlayOpen = Boolean(draft || zoom || infoOpen || sheet || remixOpen || addMenu || queuePick || theater || postSheet);
+  const overlayOpen = Boolean(draft || zoom || infoOpen || sheet || remixOpen || addMenu || queuePick || theater || dlMenu || postSheet);
   const swipe = view === "cover" && current ? {
     onSwipe: commitSwipe, canSend: canSwipe, onIntent: setIntent, enterFrom, onEntered: () => setEnterFrom(null), wheelOff: overlayOpen,
   } : null;
@@ -750,11 +752,32 @@ export default function App() {
     setTimeout(() => URL.revokeObjectURL(url), 4000);
   };
   // One file, or a carousel's files one after another, so the browser keeps every one. The first starts inside the tap.
+  // On a phone (1.40.0 part 27, room #1686 item 5) the files go to the share sheet instead, in order, where Save Image
+  // puts them in her camera roll: a page inside an app can't download a file on its own, which is why a tap said
+  // "Downloading" and nothing came. Answers "shared" when the sheet took them.
+  const touch = typeof window !== "undefined" && window.matchMedia?.("(pointer: coarse)").matches;
   const saveFiles = async (files) => {
+    if (touch && navigator.canShare) {
+      const list = files.map((f) => new File([f.blob], f.name, { type: f.blob.type || "image/jpeg" }));
+      if (navigator.canShare({ files: list })) {
+        try { await navigator.share({ files: list }); return "shared"; } catch (e) { if (e?.name === "AbortError") return "cancelled"; }
+      }
+    }
     for (let i = 0; i < files.length; i += 1) {
       if (i) await new Promise((r) => setTimeout(r, 350));
       anchorSave(files[i].blob, files[i].name);
     }
+    return "downloaded";
+  };
+  // After the share sheet saved them, one tap opens Photos on an iPhone or iPad (Apple's own link). A page can't open
+  // it by itself, so it's a button that stays a few seconds.
+  const ios = typeof navigator !== "undefined" && /iPhone|iPad|iPod/.test(navigator.userAgent || "");
+  const [savedNote, setSavedNote] = useState(null);
+  useEffect(() => { if (!savedNote) return undefined; const t = setTimeout(() => setSavedNote(null), 7000); return () => clearTimeout(t); }, [savedNote]);
+  const saved = (how, what) => {
+    if (how === "cancelled") return;
+    if (how === "shared") { if (ios) setSavedNote({ text: `${what}: done.` }); return; }
+    say(`Downloading ${what.toLowerCase()}.`);
   };
   // The scope is the original's downloadCover (1.31.1, Quill #1279; 1.32.1, Quill #1290): the cover is drawn, and a
   // slide is its own file as stored, fetched raw like the original (a video is its mp4), with one fork difference: a
@@ -764,12 +787,11 @@ export default function App() {
   const slideAhead = useRef({ key: null, file: null });
   const downloadCover = () => {
     const name = `${displayTitle(current.title)}-cover.jpg`;
-    if (ahead.current.key === drawnKey && ahead.current.blob) { saveFiles([{ blob: ahead.current.blob, name }]); say("Downloading the cover."); return; }
+    if (ahead.current.key === drawnKey && ahead.current.blob) { saveFiles([{ blob: ahead.current.blob, name }]).then((h) => saved(h, "The cover")); return; }
     attempt(async () => { // not drawn yet: draw it now, and keep it for a second tap
       const blob = await renderCover(withLook(current, look), { quoteOn, free });
       ahead.current = { key: drawnKey, blob };
-      await saveFiles([{ blob, name }]);
-      say("Downloading the cover.");
+      saved(await saveFiles([{ blob, name }]), "The cover");
     });
   };
   const slideHasText = (s) => (current.extraTexts || []).some((b) => b.slide === s.at && String(b.quote ?? "").trim());
@@ -800,26 +822,38 @@ export default function App() {
   const download = () => {
     if (!onSlide) { downloadCover(); return; }
     const n = activeSlides.indexOf(onSlide) + 2, key = slideKey;
-    if (slideAhead.current.key === key && slideAhead.current.file) { saveFiles([slideAhead.current.file]); say(`Downloading slide ${n}.`); return; }
+    if (slideAhead.current.key === key && slideAhead.current.file) { saveFiles([slideAhead.current.file]).then((h) => saved(h, `Slide ${n}`)); return; }
     const s = onSlide;
     attempt(async () => {
       const file = await slideFile(s);
       slideAhead.current = { key, file };
-      await saveFiles([file]);
-      say(`Downloading slide ${n}.`);
+      saved(await saveFiles([file]), `Slide ${n}`);
     });
   };
+  const allKey = () => `${drawnKey}|${activeSlides.map((s) => s.mediaUrl).join(",")}`;
+  const allFiles = async () => {
+    const files = [{ blob: await renderCover(withLook(current, look), { quoteOn, free }), name: `${displayTitle(current.title)}-cover.jpg` }];
+    for (const s of activeSlides) files.push(await slideFile(s)); // in order; one that fails stops it and says which
+    return files;
+  };
   const downloadAll = () => {
-    const key = `${drawnKey}|${activeSlides.map((s) => s.mediaUrl).join(",")}`;
+    const key = allKey();
     const count = activeSlides.length + 1;
-    if (slidesAhead.current.key === key && slidesAhead.current.files) { saveFiles(slidesAhead.current.files); say(`Downloading all ${count} files.`); return; }
+    if (slidesAhead.current.key === key && slidesAhead.current.files) { saveFiles(slidesAhead.current.files).then((h) => saved(h, `All ${count} photos`)); return; }
     attempt(async () => {
-      const files = [{ blob: await renderCover(withLook(current, look), { quoteOn, free }), name: `${displayTitle(current.title)}-cover.jpg` }];
-      for (const s of activeSlides) files.push(await slideFile(s)); // in order; one that fails stops it and says which
+      const files = await allFiles();
       slidesAhead.current = { key, files }; // kept, so a second hold saves at once
-      say(`Downloading all ${count} files.`);
-      await saveFiles(files);
+      saved(await saveFiles(files), `All ${count} photos`);
     });
+  };
+  // The carousel's Download (part 27, room #1686 item 5): a small menu, this photo or the whole carousel in order. The
+  // whole set is drawn the moment it opens, so the share sheet opens inside her tap.
+  const openDlMenu = () => {
+    setDlMenu(true);
+    const key = allKey();
+    if (slidesAhead.current.key === key && slidesAhead.current.files) { setAllReady(true); return; }
+    setAllReady(false);
+    allFiles().then((files) => { slidesAhead.current = { key, files }; setAllReady(true); }).catch((e) => { setDlMenu(false); say(e.message); });
   };
   // Schedule Post (1.38.0). The sheet keeps the cover as she saw it when she tapped, and draws it the way Download does:
   // the cover as it shows, each carousel photo with its own text. Each drawing is kept on her computer for Pollen.
@@ -1355,7 +1389,7 @@ export default function App() {
               <div className="behind" inert={draft ? true : undefined}>
                 <SwipeRow item={current} intent={intent} busy={busy || !coverReady} canRewind={canRewind} onRewind={rewind}
                   onNope={() => flyCard(-1)} onLike={() => flyCard(1)} onSkip={list === "queue" ? skip : null} />
-                <ActionRow item={current} busy={busy || !coverReady} onRemix={() => setRemixOpen(true)} onDownload={download}
+                <ActionRow item={current} busy={busy || !coverReady} onRemix={() => setRemixOpen(true)} onDownload={activeSlides.length ? openDlMenu : download}
                   onDownloadAll={activeSlides.length ? downloadAll : null}
                   quote={{ on: quoteOn, locked: !quotesStatus?.unlocked, onTap: tapQuote, onHold: holdQuotes }}
                   onComment={() => { noteRef.current?.focus(); noteRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }} onEdit={() => startEdit(-1)}
@@ -1453,6 +1487,16 @@ export default function App() {
       )}
 
       {findingQuote && <div className="workingNote" role="status" aria-live="polite"><span className="spinDot" aria-hidden="true" />Finding a quote for your photo. This can take a moment.</div>}
+      {dlMenu && current && view === "cover" && (
+        <DownloadMenu slideLabel={slide > 0 ? `Slide ${slide + 1}` : "The cover"} count={activeSlides.length + 1} allReady={allReady}
+          onThis={() => { setDlMenu(false); download(); }} onAll={() => { setDlMenu(false); downloadAll(); }} onClose={() => setDlMenu(false)} />
+      )}
+      {savedNote && (
+        <div className="savedNote" role="status">
+          <span>{savedNote.text}</span>
+          <a className="savedOpen" href="photos-redirect://" onClick={() => setSavedNote(null)}>Open Photos</a>
+        </div>
+      )}
       {toast && <div className="toast" role="status" aria-live="polite">{toast.text}</div>}
     </div>
   );

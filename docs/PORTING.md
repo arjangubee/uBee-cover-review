@@ -126,13 +126,13 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
-### Chats: comments ahead capped at 10, and fresh drafts at night and on Refresh (part 36, room #1781, #1782)
+### Chats: comments ahead capped at 10, and fresh drafts at night and on Refresh (parts 36 and 37, room #1781, #1782, Rune #1806)
 
 | Piece | What a port needs |
 | --- | --- |
 | comments cap | Part 10's comments ahead now works like part 35: up to 10 waiting, newest first, topped up after every write and after `listitems`. A comment coming in no longer asks on its own (`importitem` no longer calls `wantAhead`); the top-up asks within the cap. Opening a thread or a post (`openthread`, `draftpost`) still asks, since she's looking at it. `dm_setdraftahead` on now asks right away and answers `{ on, keep, wanted }`; `dm_getdraftahead` answers `{ on, keep, waiting }`. |
-| draft stamps | `dm_savedraft` and the voice endpoint's fill save `draftAt` (now). The endpoint may answer `score` (0 to 1, a judge score); it's saved as `draftScore`, and a Muse draft saves `draftScore: null`. |
-| stale | A waiting draft (on a surface whose switch is on, the newest 10, with a draft and no ask, nothing of hers: no revision, feedback or line work) is stale when the thread has a message newer than `draftAt`, or its `draftVoiceVersion` isn't the live voice. A voice-only change is skipped when `draftScore` is at or over 0.85 (setting `dmFreshScore`), since the thread it was scored on hasn't moved. |
+| draft stamps | `dm_savedraft` and the voice endpoint's fill save `draftAt` (now). |
+| stale | A waiting draft (on a surface whose switch is on, the newest 10, with a draft and no ask, nothing of hers: no revision, feedback or line work) is stale when the thread has a message newer than `draftAt`, or its `draftVoiceVersion` isn't the live voice. Nothing is skipped for a score (part 37, Rune #1806). |
 | nightly | Checked every 10 minutes; once a day per account (`dmFreshDay`), on the first check after 4 AM Los Angeles time, stale drafts get `draftWanted { variant: "fresh", ahead: true, fresh: "nightly" }`. The old draft shows until the new one lands. A fresh redraft sends no rejected feedback to the endpoint. |
 | Refresh | `dm_requestsync` first asks again for every waiting draft (stale or not, scored or not, never one she touched), `fresh: "refresh"`. |
 | `dm_freshendrafts` (new) | The nightly pass on demand: `{ forced: true }` is Refresh's. Answers `{ asked }`. |

@@ -489,16 +489,12 @@ const topUpAll = () => topUp("dm") + topUp("comment");
 
 // Part 36 (room #1781, #1782): freshness. Each night (and when she taps Refresh) a waiting draft on a surface whose switch
 // is on is drafted again, while the old one shows until the new one lands. At night only a stale one: her voice moved on
-// since it was drafted, or the thread has new messages since. A draft the voice endpoint scored highly accurate (its
-// score at or over the threshold) skips a voice-only change, since the thread it was scored on hasn't moved. Refresh
-// redrafts every waiting draft. A draft she has touched (a revision, feedback, her line work) is never redrafted.
-const FRESH_SCORE = 0.85;
-const freshScore = () => (typeof store.settings.dmFreshScore === "number" ? store.settings.dmFreshScore : FRESH_SCORE);
+// since it was drafted, or the thread has new messages since. Refresh redrafts every waiting draft. A draft she has
+// touched (a revision, feedback, her line work) is never redrafted. No draft is skipped for a score (Rune #1803, #1806:
+// a draft scoring itself is a guess without her reply).
 function staleDraft(r, voice) {
   const moved = typeof r.draftAt === "number" && (newestMs(cleanThread(r.threadMessages)) ?? 0) > r.draftAt;
-  if (moved) return true;
-  if (r.draftVoiceVersion === voice) return false;
-  return !(typeof r.draftScore === "number" && r.draftScore >= freshScore());
+  return moved || r.draftVoiceVersion !== voice;
 }
 function freshen(forced) {
   const voice = currentVoice();
@@ -1042,7 +1038,7 @@ const actions = {
     const draft = capped || raw;
     const mode = r.kind === "dm" ? "dm" : oneOf(a.mode, MODES, "mode", r.draftWanted?.mode || "listening");
     Object.assign(r, { draftText: draft, draftMode: mode, draftWanted: null, draftVoiceVersion: voiceVersion(sections), workLines: null, draftEngine: null,
-      draftAt: Date.now(), draftScore: null });
+      draftAt: Date.now() });
     return { draft_text: draft, draft_mode: mode };
   },
   /** A later import of a thread (Rose #770). Its messages replace the old ones. A story reply whose words weren't captured
@@ -1264,7 +1260,7 @@ function saveVoiceDraft(r, got) {
   const sections = voiceSections();
   const draft = capEndings(got.text, sections).trim() || got.text;
   Object.assign(r, { draftText: draft, draftMode: "dm", draftWanted: null, draftVoiceVersion: voiceVersion(sections), workLines: null,
-    draftEngine: got.engine || "voice endpoint", draftAt: Date.now(), draftScore: typeof got.score === "number" ? got.score : null });
+    draftEngine: got.engine || "voice endpoint", draftAt: Date.now() });
 }
 const fillVoice = () => voiceFillSoon({ rows, save: saveVoiceDraft, done: wakeReads });
 

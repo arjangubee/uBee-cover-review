@@ -79,7 +79,7 @@ const hiveServer = http.createServer(async (req, res) => {
     hive.lastVoice = JSON.parse(raw.toString() || "{}");
     if (hive.lastVoice.action === "feedback") { hive.voiceCalls -= 1; (hive.voiceFeedback ||= []).push(hive.lastVoice); return send(200, { ok: true }); }
     if (hive.voiceFail) return send(502, { error: "use your fallback" });
-    return send(200, { bubbles: ["heyy", "what u up to"], text: "heyy what u up to", version: "damiana-voice 1", ms: 5, ...(hive.voiceScore != null ? { score: hive.voiceScore } : {}) });
+    return send(200, { bubbles: ["heyy", "what u up to"], text: "heyy what u up to", version: "damiana-voice 1", ms: 5 });
   }
   if (hive.revoked || req.headers.authorization !== `Bearer ${hive.code}`) return send(401, { error: "That Pollen code doesn't work anymore. Ask uBee for a new one." });
   const body = JSON.parse(raw.toString() || "{}");
@@ -3393,7 +3393,7 @@ try {
       assert((await wantedIds()).includes(ids[12]), "and what was asked stays");
     });
   });
-  await check("v1.40 part36 Chats: comments ahead are capped at 10 too, and stale waiting drafts are drafted again at night and on Refresh (room #1781, #1782)", async () => {
+  await check("v1.40 part36 Chats: comments ahead are capped at 10 too, and stale waiting drafts are drafted again at night and on Refresh, with no score skip (room #1781, #1782, Rune #1806)", async () => {
     await withCopy(4196, () => {}, async (c) => {
       const d = (name, body) => c.post(`/api/dm/${name}`, body || {});
       const t = (min) => new Date(Date.now() - min * 60_000).toISOString();
@@ -3413,10 +3413,9 @@ try {
       assert((await wanted("comment")).includes(late.id), "she marked one needs work, so the newest in line is asked for");
       await d("setdraftahead", { on: false });
 
-      // Freshness, on DMs: one from the voice endpoint scored highly accurate, two from her Muse.
+      // Freshness, on DMs: one from the voice endpoint, two from her Muse. No score skips a redraft (Rune #1806).
       const con = await c.post("/api/connectors/voice", { url: `${hiveBase}/functions/v1/damiana-voice` });
       hive.voiceKeyHash = con.key_sha256;
-      hive.voiceScore = 0.92;
       const chat = (n, extra = {}) => d("importitem", { kind: "dm", source: "live", sender: `fresh.${n}`, incoming_text: `hey ${n}`, thread_id: `fresh-${n}`,
         folder: "primary", needs_reply: true, thread_messages: [{ from: "them", kind: "text", text: `hey ${n}`, at: t(5 + n) }], ...extra });
       const a = await chat(1);
@@ -3425,7 +3424,6 @@ try {
       let x;
       for (let i = 0; i < 40; i++) { await wait(100); x = await read(a.id); if (x.draft_text) break; }
       assert(x.draft_engine === "damiana-voice 1", `the endpoint drafted it: ${JSON.stringify(await c.get("/api/connectors/voice"))} ${JSON.stringify(x.draft_wanted)}`);
-      hive.voiceScore = null;
       await fetch("http://localhost:4196/api/connectors/voice", { method: "DELETE" });
       const b = await chat(2);
       const cc = await chat(3);
@@ -3436,13 +3434,16 @@ try {
       await d("savework", { id: cc.id, lines: [{ text: "hiii", approved: true }] });
       assert((await d("freshendrafts")).asked === 0, "nothing is stale yet");
       await d("savevoiceprofile", { sections: [{ title: "Openers", body: "Tease first" }] });
-      assert((await d("freshendrafts")).asked === 1, "her voice moved on: only her Muse's untouched one is asked again");
+      assert((await d("freshendrafts")).asked === 2, "her voice moved on: both untouched drafts are asked again, the endpoint's too");
       const w = await wanted("dm");
-      assert(w.includes(b.id) && !w.includes(a.id) && !w.includes(cc.id), `not the highly scored one, not the one she worked on: ${w}`);
+      assert(w.includes(a.id) && w.includes(b.id) && !w.includes(cc.id), `never the one she worked on: ${w}`);
       assert((await read(b.id)).draft_text === "hey you", "the old draft shows until the new one lands");
+      await d("savedraft", { id: a.id, draft_text: "heyy!!" });
       await d("savedraft", { id: b.id, draft_text: "hey you!!" });
+      assert((await d("freshendrafts")).asked === 0, "redrafted under the live voice, nothing is stale");
       await d("updatethread", { id: a.id, thread_messages: [{ from: "them", kind: "text", text: "hey 1", at: t(6) }, { from: "them", kind: "text", text: "u there?", at: new Date(Date.now() + 1000).toISOString() }] });
-      assert((await d("freshendrafts")).asked === 1 && (await wanted("dm")).includes(a.id), "a new message on the highly scored one makes it stale after all");
+      const moved = await d("freshendrafts");
+      assert(moved.asked === 1 && (await wanted("dm")).includes(a.id), `a new message makes it stale: ${JSON.stringify(moved)}`);
       await d("savedraft", { id: a.id, draft_text: "here!!" });
       const sync = await d("requestsync");
       assert(!sync.error, `Refresh works: ${JSON.stringify(sync)}`);

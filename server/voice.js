@@ -110,9 +110,7 @@ async function askEndpoint(r) {
     const bubbles = Array.isArray(j.bubbles) ? j.bubbles.map((b) => String(b ?? "").trim()).filter(Boolean) : [];
     const text = (bubbles.length ? bubbles.join("\n") : String(j.text ?? "")).trim();
     if (!text) throw new Error("the endpoint answered no draft");
-    // Part 36: an optional judge score, 0 to 1, how close the draft is to her. A highly scored one skips the nightly redraft.
-    const score = typeof j.score === "number" && j.score >= 0 && j.score <= 1 ? j.score : null;
-    return { text: text.slice(0, 4000), engine: typeof j.version === "string" ? j.version.slice(0, 80) : null, score };
+    return { text: text.slice(0, 4000), engine: typeof j.version === "string" ? j.version.slice(0, 80) : null };
   } finally { clearTimeout(timer); }
 }
 

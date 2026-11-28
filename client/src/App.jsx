@@ -94,6 +94,9 @@ export default function App() {
   const [dlMenu, setDlMenu] = useState(false); // the carousel's Download menu (1.40.0 part 27)
   const [coverMinus, setCoverMinus] = useState(false); // the minus on the cover asks: remove or reorder (1.40.0 part 38)
   const [reorder, setReorder] = useState(false); // the hold-and-drag reorder (1.40.0 part 38)
+  // Pick by shape (1.40.0 part 42): the shapes she filters Pick and Pick from shuffle by, kept on this device.
+  const [pickShapes, setPickShapesNow] = useState(() => { try { const v = JSON.parse(localStorage.getItem("cr-pick-shapes") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } });
+  const setPickShapes = (v) => { setPickShapesNow(v); try { localStorage.setItem("cr-pick-shapes", JSON.stringify(v)); } catch { /* fine */ } };
   const [allReady, setAllReady] = useState(false); // Get quote at work (1.40.0 part 20): a note stays up until it's done
   const [deckOrder, setDeckOrder] = useState("random"); // the deck's order (1.40.0 part 18): random or recent, as the server says
   const [postSheet, setPostSheet] = useState(null); // Schedule Post (1.38.0): the cover as she saw it when she opened it
@@ -1548,10 +1551,12 @@ export default function App() {
           onQueue={() => { setAddMenu(false); setQueuePick(true); }} onShuffle={() => { setAddMenu(false); setTheater(true); }} onUploadOwn={uploadOwn} />
       )}
       {queuePick && current && view === "cover" && (
-        <QueuePicker currentId={current.id} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addFromQueue} onClose={closeQueuePick} />
+        <QueuePicker currentId={current.id} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addFromQueue} onClose={closeQueuePick}
+          shapes={pickShapes} onShapes={setPickShapes} />
       )}
       {theater && current && view === "cover" && (
         <ShuffleTheater cover={current} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addFromQueue} onClose={closeTheater}
+          shapes={pickShapes} onShapes={setPickShapes}
           skipIds={activeSlides.map((s) => s.fromItemId).filter((v) => v != null)} />
       )}
 

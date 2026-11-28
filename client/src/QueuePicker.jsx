@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { api } from "./api.js";
+import { api, post } from "./api.js";
 import Icon from "./icons.jsx";
 import { displayTitle } from "./reviewMath.js";
 
@@ -95,7 +95,7 @@ export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onU
 // differently from the queue: a tap picks a photo, with a thin white border, and a second tap lets it go. Holding a
 // photo shows it whole until she lets go, and never picks it. She can pick as many as the carousel has room for, and
 // they join in the order she tapped them. onAdd answers why they didn't join, or nothing once they did.
-export default function QueuePicker({ currentId, room, onAdd, onClose }) {
+export default function QueuePicker({ currentId, room, onAdd, onClose, shapes = [], onShapes }) {
   const [lists, setLists] = useState(null);
   const [failed, setFailed] = useState(null);
   const [picked, setPicked] = useState([]);
@@ -188,7 +188,9 @@ export default function QueuePicker({ currentId, room, onAdd, onClose }) {
       })}
     </div>
   );
-  const sections = lists ? [["queue", "Queue", lists.queue], ["approved", "Approved", lists.approved]] : [];
+  const all = lists ? [...lists.queue, ...lists.approved] : [];
+  const aspects = useAspects(all);
+  const sections = lists ? [["queue", "Queue", byShape(lists.queue, aspects, shapes)], ["approved", "Approved", byShape(lists.approved, aspects, shapes)]] : [];
   return (
     <div className="sheetBackdrop" onClick={(e) => { if (e.target === e.currentTarget && !adding) onClose(); }}>
       <div className="sheet qpSheet" role="dialog" aria-modal="true" aria-labelledby="pickTitle" aria-describedby="qpHint">
@@ -197,10 +199,12 @@ export default function QueuePicker({ currentId, room, onAdd, onClose }) {
           <button ref={closeRef} type="button" className="iconBtn" onClick={onClose} disabled={adding} aria-label="Close"><Icon name="close" /></button>
         </div>
         <p className="hint qpHint" id="qpHint">Tap a photo to pick it, and tap again to let it go. Hold one to see it whole. They join in the order you tap them.</p>
+        {lists && onShapes && <ShapeFilter items={all} aspects={aspects} value={shapes} onChange={onShapes} />}
         <div className="qpBody">
           {failed && <p className="problem" role="alert">{failed}</p>}
           {!lists && !failed && <p className="hint qpLoading">Loading your covers.</p>}
           {lists && !lists.queue.length && !lists.approved.length && <p className="hint qpLoading">No other covers in the queue or approved yet.</p>}
+          {lists && all.length > 0 && shapes.length > 0 && sections.every(([, , items]) => !items.length) && <p className="hint qpLoading">No photos in those shapes. Tap All to see every photo.</p>}
           {sections.filter(([, , items]) => items.length).map(([key, name, items]) => (
             <section key={key} aria-labelledby={`pick-${key}`}>
               <h3 id={`pick-${key}`} className="qpSection">{name} <span>{items.length}</span></h3>
@@ -280,6 +284,40 @@ export function CoverMinusMenu({ nextIsVideo, onRemove, onReorder, onClose }) {
           <span className="optionHint">Hold and drag to move photos</span>
         </button>
       </div>
+    </div>
+  );
+}
+
+// Pick by shape (1.40.0 part 42, Arjang's call 18): chips for the photo shapes in the list, more than one at a time, so
+// she can shuffle between two. None picked shows them all. Shapes come from the server, read from each photo's file.
+export const SHAPES = ["9:16", "3:4", "4:5", "1:1", "4:3", "3:2", "16:9", "21:9"];
+export function useAspects(items) {
+  const [aspects, setAspects] = useState({});
+  const ids = (items || []).map((it) => it.id).filter((id) => !(id in aspects));
+  const key = ids.join(",");
+  useEffect(() => {
+    if (!ids.length) return undefined;
+    let alive = true;
+    post("/api/photos/aspects", { ids }).then((r) => { if (alive) setAspects((a) => ({ ...a, ...(r?.aspects || {}) })); }).catch(() => {});
+    return () => { alive = false; };
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return aspects;
+}
+export const byShape = (items, aspects, shapes) => (shapes.length ? items.filter((it) => shapes.includes(aspects[it.id])) : items);
+export function ShapeFilter({ items, aspects, value, onChange }) {
+  const counts = {};
+  for (const it of items || []) { const a = aspects[it.id]; if (a) counts[a] = (counts[a] || 0) + 1; }
+  const shown = SHAPES.filter((x) => counts[x] || value.includes(x));
+  if (shown.length < 2 && !value.length) return null;
+  const flip = (x) => onChange(value.includes(x) ? value.filter((v) => v !== x) : [...value, x]);
+  return (
+    <div className="shapeFilter" role="group" aria-label="Show photos by shape">
+      <button type="button" className={value.length ? "" : "on"} aria-pressed={!value.length} onClick={() => onChange([])}>All</button>
+      {shown.map((x) => (
+        <button type="button" key={x} className={value.includes(x) ? "on" : ""} aria-pressed={value.includes(x)} onClick={() => flip(x)}>
+          {x}<span className="shapeCount">{counts[x] || 0}</span>
+        </button>
+      ))}
     </div>
   );
 }

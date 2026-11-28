@@ -3503,6 +3503,18 @@ try {
     assert(next.barColor === "#FF3366", `a new cover starts with her last bar color: ${next.barColor}`);
     await postJson(`/api/items/${it.id}/style`, { barColor: "#000000" });
   });
+  await check("v1.40 part42 Pick by shape: each photo's ratio comes from its file's first bytes (Arjang's call 18)", async () => {
+    const { sizeFromBuffer } = await import("../server/photoSize.js");
+    const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x04, 0x00, 0x00, 0xff, 0xc0, 0x00, 0x11, 0x08, 0x07, 0x80, 0x04, 0x38, 0x03, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+    const j = sizeFromBuffer(jpeg);
+    assert(j && j.w === 1080 && j.h === 1920, `a JPEG's frame header: ${JSON.stringify(j)}`);
+    const gif = Buffer.concat([Buffer.from("GIF89a"), Buffer.from([0x40, 0x01, 0xf0, 0x00]), Buffer.alloc(20)]);
+    assert(JSON.stringify(sizeFromBuffer(gif)) === '{"w":320,"h":240}', "a GIF");
+    assert(sizeFromBuffer(Buffer.from("not a photo at all, just words")) === null, "anything else is unknown");
+    const it = await newItem("shape.png");
+    const r = await postJson("/api/photos/aspects", { ids: [it.id, 999999] });
+    assert(r.aspects[it.id] === "1:1" && r.aspects[999999] === null, `a 1 px PNG is square, a missing cover unknown: ${JSON.stringify(r)}`);
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

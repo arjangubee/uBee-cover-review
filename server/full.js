@@ -12,7 +12,8 @@ import { overlayTextOf, rankPhotos } from "./photoMatch.js";
 import { offlineQuote, quotePrompt } from "./quoteFill.js";
 import { basisOf, offlineRationale, rationaleProblems, rationalePrompt, sameBasis } from "./rationale.js";
 import { overlayOf, quoteShown } from "../client/src/quoteOverlay.js";
-import { cleanSymphonyPick, whyProblem } from "../client/src/reviewMath.js";
+import { aspectLabel, cleanSymphonyPick, whyProblem } from "../client/src/reviewMath.js";
+import { photoSizeOf } from "./photoSize.js";
 import { FONTS, HEX, PALETTE, fontOk, rememberCustomColor } from "./brand.js";
 import { fetchPhoto } from "./safety.js";
 
@@ -642,6 +643,19 @@ export function registerFull(app, upload) {
     order.forEach((from, to) => { if (active[from]) active[from].position = to; });
     store.saveDb();
     res.json({ item });
+  });
+
+  // Pick's filter by shape (1.40.0 part 42, Arjang's call 18): each photo's ratio, read from its file's first bytes.
+  // { ids: [...] } answers { aspects: { id: "3:4" | ... | null } }; null is a photo whose size can't be read here.
+  app.post("/api/photos/aspects", (req, res) => {
+    const ids = Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 2000).map(Number).filter(Number.isInteger) : [];
+    const aspects = {};
+    for (const id of ids) {
+      const it = store.getItem(id);
+      const size = it ? photoSizeOf(it.imageUrl) : null;
+      aspects[id] = size ? aspectLabel(size.w, size.h) : null;
+    }
+    res.json({ aspects });
   });
 
   // One carousel photo's fit (1.40.0 part 39, Arjang #1838): "fill" crops it to the carousel's frame, "bars" shows it whole

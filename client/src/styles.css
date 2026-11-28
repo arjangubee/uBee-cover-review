@@ -841,3 +841,12 @@ button.mini, button.ghost.mini { min-height: 34px; padding: 0 12px; font-size: 1
 /* The color section's Text and Background switch, and one photo's Bars or Fill (1.40.0 part 39). */
 .colorTarget, .fitPick { margin-bottom: 8px; }
 .colorHint { margin: 0 0 8px; }
+/* Pick by shape (1.40.0 part 42): a row of quiet pills under Pick's hint and at the top of Pick from shuffle. */
+.shapeFilter { display: flex; gap: 6px; overflow-x: auto; padding: 2px 0 10px; scrollbar-width: none; }
+.shapeFilter::-webkit-scrollbar { display: none; }
+.shapeFilter button { flex: none; display: inline-flex; align-items: center; gap: 5px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: none; color: var(--text-2); font-size: 14px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.shapeFilter button.on { border-color: #fff; background: #fff; color: #000; }
+.shapeCount { color: var(--muted); font-weight: 500; }
+.shapeFilter button.on .shapeCount { color: #555; }
+.theater .shapeFilter { margin-top: 10px; justify-content: center; }
+.qpSheet .shapeFilter { padding-left: 16px; padding-right: 16px; }

@@ -126,6 +126,13 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: Pick by shape (part 42, Arjang's call 18)
+
+| Piece | What a port needs |
+| --- | --- |
+| `POST /api/photos/aspects` (new) | Body `{ ids: [...] }` (up to 2000). Answers `{ aspects: { id: "9:16" | "3:4" | "4:5" | "1:1" | "4:3" | "3:2" | "16:9" | "21:9" | null } }`, using `aspectLabel` on the photo's size. This server reads the size from the first 256 KB of the photo's file (`server/photoSize.js`: PNG, GIF, WebP and JPEG, with EXIF rotation), kept in memory per account; a photo on another site is null. A space with stored photo sizes can answer from those. |
+| Pick and Pick from shuffle | A row of pills under the hint: All, then each shape present, with its count. More than one can be on at once, so she can shuffle between shapes. None on shows every photo, and a photo of unknown shape shows only then. The choice is kept on the device (`cr-pick-shapes`) and shared by both. In the theater, a change of shapes never shows a photo she already kept or skipped. |
+
 ### Covers: the grey shield (part 40, Arjang's call 19)
 
 Page only (`client/src/CoverTop.jsx`). The shield still means Symphony's pick and only that. A cover with a song that

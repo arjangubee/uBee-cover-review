@@ -3,16 +3,17 @@ import { api } from "./api.js";
 import Icon from "./icons.jsx";
 import { displayTitle } from "./reviewMath.js";
 import { SWIPE, progressFor, tiltFor } from "./swipe.js";
+import { ShapeFilter, byShape, useAspects } from "./QueuePicker.jsx";
 
 // Pick from shuffle (1.40.0 part 19, the creator's ask, room #1582): the cover she's on stays the cover, and she swipes
 // through the queue one photo at a time, in the deck's order, looking for ones to add to its carousel. Theater mode: the
 // rest of the screen dims and the quote is off while it's open (the page hides it). Right adds the photo, left skips it,
 // the same sides as the deck. Done adds them all as one step for Undo, in the order she kept them. It stops taking more
 // once the carousel is full. onAdd answers why they didn't join, or nothing once they did.
-export default function ShuffleTheater({ cover, room, skipIds = [], onAdd, onClose }) {
+export default function ShuffleTheater({ cover, room, skipIds = [], onAdd, onClose, shapes = [], onShapes }) {
   const [photos, setPhotos] = useState(null);
   const [failed, setFailed] = useState(null);
-  const [at, setAt] = useState(0);
+  const [seen, setSeen] = useState([]); // the ones she kept or skipped, so a change of shapes never shows one twice
   const [kept, setKept] = useState([]);
   const [drag, setDrag] = useState(null); // { dx, low } while a finger is on the photo
   const [note, setNote] = useState("");
@@ -31,9 +32,11 @@ export default function ShuffleTheater({ cover, room, skipIds = [], onAdd, onClo
     return () => { alive = false; };
   }, [cover.id]);
 
+  const aspects = useAspects(photos);
   const full = kept.length >= room;
-  const photo = photos && !full ? photos[at] : null;
-  const left = photos ? Math.max(0, photos.length - at) : 0;
+  const inShape = photos ? byShape(photos, aspects, shapes).filter((p) => !seen.includes(p.id)) : [];
+  const photo = photos && !full ? inShape[0] || null : null;
+  const left = inShape.length;
 
   const next = (keep) => {
     if (!photo || adding) return;
@@ -43,7 +46,7 @@ export default function ShuffleTheater({ cover, room, skipIds = [], onAdd, onClo
       setNote(now.length >= room ? `The carousel is full now. Tap Done to add ${now.length === 1 ? "it" : "them"}.` : "");
       navigator.vibrate?.(8);
     } else setNote("");
-    setAt((n) => n + 1);
+    setSeen((v) => [...v, photo.id]);
   };
   const done = async () => {
     if (adding) return;
@@ -95,7 +98,7 @@ export default function ShuffleTheater({ cover, room, skipIds = [], onAdd, onClo
   const p = drag ? progressFor(drag.dx, drag.w) : 0;
   const style = drag ? { transform: `translateX(${drag.dx}px) rotate(${tiltFor(drag.dx, drag.w, drag.low)}deg)`, transition: "none" } : undefined;
   const status = note
-    || (failed ? "" : !photos ? "Loading your queue." : full ? "" : !photo ? "That's every photo in the queue." : `${left} to go. Right adds it, left skips it.`);
+    || (failed ? "" : !photos ? "Loading your queue." : full ? "" : !photo ? (shapes.length ? "That's every photo in those shapes. Tap All for the rest." : "That's every photo in the queue.") : `${left} to go. Right adds it, left skips it.`);
   return (
     <div className="theater" role="dialog" aria-modal="true" aria-labelledby="theaterTitle" aria-describedby="theaterStatus">
       <div className="theaterHead">
@@ -105,6 +108,7 @@ export default function ShuffleTheater({ cover, room, skipIds = [], onAdd, onClo
         </div>
         <button type="button" className="iconBtn" onClick={onClose} disabled={adding} aria-label="Close without adding"><Icon name="close" /></button>
       </div>
+      {photos && onShapes && <ShapeFilter items={photos} aspects={aspects} value={shapes} onChange={onShapes} />}
       <div className="theaterStage">
         {failed && <p className="problem" role="alert">{failed}</p>}
         {photo && (

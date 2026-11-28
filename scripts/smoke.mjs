@@ -13,7 +13,7 @@ import { bakedCta, cleanCtas, ctaFor, plainCaption, postedCaption } from "../ser
 import * as sharedCall from "../client/src/captionCall.js";
 import { bangRuleOf, capEndings, storyCapture, voiceVersion } from "../server/dmRules.js";
 import { askCss, fmt, pokeReach, why } from "../client/src/beeline/beelineText.js";
-import { SYMPHONY_REASONS, composePasses, hookRange, symphonyPick, symphonyWhy } from "../client/src/reviewMath.js";
+import { SYMPHONY_REASONS, composePasses, hookRange, rankedPicks, symphonyPick, symphonyWhy } from "../client/src/reviewMath.js";
 import { deckKey, frontPlace, inRandomOrder, placeAfter } from "../server/deckOrder.js";
 import { overlayTextOf, rankPhotos } from "../server/photoMatch.js";
 import { offlineQuote, quoteDraftProblems, quotePrompt, stockText } from "../server/quoteFill.js";
@@ -3191,6 +3191,32 @@ try {
     await bad({ reasons: [{ n: 2, detail: "" }] }, "a reason with no detail");
     const off = await fetch(`${base}/api/items/${item.id}/symphony`, { method: "DELETE" });
     assert(!(await off.json()).item.symphony, "it can be cleared");
+  });
+  await check("v1.40 part32 Shuffle steps through Symphony's top pick and 3 backups, highest score first (Arjang #1741 item 4)", async () => {
+    const item = await newItem("sym-rank.png");
+    await postJson(`/api/items/${item.id}/edit`, { song: "The Sea - Blue Waves" });
+    const rs = (k) => Array.from({ length: k }, (_, i) => ({ n: i + 1, detail: `reason ${i + 1}` }));
+    const r = await postJson(`/api/items/${item.id}/symphony`, { reasons: rs(7), clip: "symphony:the-sea--blue-waves", hook: { start: 42, end: 57 }, backups: [
+      { song: "Night Owls - Slow Night", reasons: rs(3), clip: "symphony:night--slow-night", hook: { start: 10, end: 25 } },
+      { song: "Dawn - Early Light", reasons: rs(5), spotifyUrl: "https://open.spotify.com/track/abc" },
+      { song: "Tide - Pull", reasons: rs(4), clip: "symphony:tide--pull", hook: { start: 60, end: 75 } }] });
+    assert(rankedPicks(r.item).map((x) => x.reasons.length).join() === "7,5,4,3", `ranked by score: ${rankedPicks(r.item).map((x) => x.reasons.length)}`);
+    const shuffle = async () => (await postJson(`/api/items/${item.id}/edit`, { shuffleSong: true })).item;
+    let x = await shuffle();
+    assert(x.song === "Dawn - Early Light" && x.songFile === null && x.songSpotifyUrl === "https://open.spotify.com/track/abc" && symphonyPick(x).score === 5, `second: ${x.song} ${symphonyPick(x)?.score}`);
+    x = await shuffle();
+    assert(x.song === "Tide - Pull" && x.songFile === "symphony:tide--pull" && x.songHook?.start === 60 && symphonyPick(x).score === 4, `third: ${x.song}`);
+    x = await shuffle();
+    assert(x.song === "Night Owls - Slow Night" && symphonyPick(x).score === 3, `fourth: ${x.song}`);
+    x = await shuffle();
+    assert(x.song === "The Sea - Blue Waves" && x.songFile === "symphony:the-sea--blue-waves" && symphonyPick(x).score === 7, `back to the top: ${x.song}`);
+    const bad = async (body, why) => {
+      const res = await fetch(`${base}/api/items/${item.id}/symphony`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      assert(res.status === 400, `${why}: ${res.status}`);
+    };
+    await bad({ reasons: rs(2), backups: [{ song: "The Sea - Blue Waves", reasons: rs(1) }] }, "a backup that repeats the pick");
+    await bad({ reasons: rs(2), backups: [1, 2, 3, 4].map((k) => ({ song: `S${k} - T`, reasons: rs(1) })) }, "more than 3 backups");
+    await bad({ reasons: rs(2), backups: [{ reasons: rs(1) }] }, "a backup with no song");
   });
   await check("v1.40 Covers: Symphony's badge shows only for its own reasoning on the song it judged, and drops when the song changes (room #1567)", async () => {
     const item = await newItem("sym-why.png");

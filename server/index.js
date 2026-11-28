@@ -11,7 +11,7 @@ import { buildVoiceProfile, generateCaption, loadQuotes, loadTrending, saveTrend
 import { registerDm } from "./dm.js";
 import { registerMusic } from "./music.js";
 import { getImportStatus, registerFull } from "./full.js";
-import { composePasses } from "../client/src/reviewMath.js";
+import { composePasses, nextRankedPick } from "../client/src/reviewMath.js";
 import { searchCovers } from "../client/src/searchCovers.js";
 import { cleanCtaLine, ctaFor } from "./captionCtas.js";
 import { pollenStatus, registerPollen, startPollenSync } from "./pollen.js";
@@ -311,9 +311,17 @@ app.post("/api/items/:id/edit", (req, res) => {
   if (ctaLine !== undefined) { if (ctaLine) item.ctaLine = ctaLine; else delete item.ctaLine; }
   // Shuffle (1.27.0, Quill #1119, Arjang #1092): a song matched to what the cover says, never one the cover has had.
   if (req.body.shuffleSong) {
-    const s = shuffleSong(item);
-    if (s.error) { store.saveDb(); return res.status(409).json({ error: s.error }); }
-    Object.assign(item, s.fields);
+    // With Symphony's ranked picks (1.40.0 part 32, Arjang #1741 item 4), shuffle steps to the next one down, highest
+    // score first, back to the top after the last, so it only lands on confident picks. Undo puts the song back.
+    const next = nextRankedPick(item);
+    if (next) {
+      Object.assign(item, { song: next.song, songSource: "downloaded", songPreviewUrl: "", songSpotifyUrl: next.spotifyUrl || "",
+        songFile: next.clip ? cleanSongFile(next.clip) : null, songHook: next.clip && next.hook ? cleanHook(next.hook) : null });
+    } else {
+      const s = shuffleSong(item);
+      if (s.error) { store.saveDb(); return res.status(409).json({ error: s.error }); }
+      Object.assign(item, s.fields);
+    }
   }
   if (req.body.shuffleQuote) item.quote = suggestQuote({ ...item, id: item.id + Math.floor(Math.random() * 13) + 1 }, loadQuotes());
   store.saveDb();

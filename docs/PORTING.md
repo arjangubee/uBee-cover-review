@@ -140,6 +140,14 @@ The magnifier stays open and zoomed after a download. The photo leaves 64 px at 
 | `POST /api/items/:id/symphony` (new) | Body `{ reasons: [{ n, detail }], score?, song?, hook?, clip? }` checked by `cleanSymphonyPick`: 1 to 10 reasons, each n 1 to 10 once, detail 1 to 300 characters; score, when sent, must equal the count; song defaults to the cover's. 400 with the reason otherwise. Answers `{ item }`. `DELETE` clears it. |
 | The page | `symphonyPick(item)`: the scored pick while the cover still has its song (same match as part 15), else an older Symphony why. The shield shows "7/10" beside it, and its panel lists the reasons one per line ("Meaning. both say let it go") under "Picked by Symphony 7/10". |
 
+### Covers: Symphony's top pick plus 3 backups, and a ranked shuffle (part 32, Arjang #1741 item 4)
+
+| Action or field | What a port needs |
+| --- | --- |
+| `POST /api/items/:id/symphony` | Also takes `backups`: at most 3 picks, each `{ song, reasons, score?, hook?, clip?, spotifyUrl? }` checked like the top pick (song required, never one already in the picks). Every pick may carry `spotifyUrl` (open.spotify.com only). Stored as `symphony.backups`. |
+| The shield | `symphonyPick(item)` reads whichever of the top pick and its backups the cover has as its song now (`rankedPicks`), so after a shuffle the shield shows that pick's score and reasons. |
+| `POST /api/items/:id/edit` with `shuffleSong` | With 2 or more ranked picks (`rankedPicks`: highest score first, the top pick winning a tie), it steps to the next one down from the song the cover has (`nextRankedPick`), back to the top after the last: song, songSource "downloaded", songFile from its clip (through `cleanSongFile`), songHook from its hook (only with a clip), songSpotifyUrl from its spotifyUrl, songPreviewUrl "". With fewer it shuffles as before. Undo puts the song back, as with any shuffle. |
+
 ### Chats: start the arrivals catch-up over (part 22, room #1614)
 
 | Action | What a port needs |

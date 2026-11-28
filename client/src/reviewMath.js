@@ -159,31 +159,61 @@ export function hookRange(item) {
 // counts only while the cover still has the song it judged. With no scored pick, an older Symphony why still shows.
 export const SYMPHONY_REASONS = ["Meaning", "Shared words", "Hook lines", "Photo mood", "Setting", "Genre", "Energy", "Hook strength", "Moment", "Season"];
 export function symphonyPick(item) {
-  const p = item?.symphony;
-  if (p && Array.isArray(p.reasons) && p.reasons.length && p.song && songKey(p.song) === songKey(item.song)) {
-    return { score: p.reasons.length, max: SYMPHONY_REASONS.length, reasons: p.reasons, text: null, song: p.song, recordedAt: p.pickedAt ?? null };
-  }
+  // The ranked picks (part 32): whichever one the cover has now is the one the shield speaks for.
+  const p = rankedPicks(item).find((x) => songKey(x.song) === songKey(item?.song));
+  if (p) return { score: p.reasons.length, max: SYMPHONY_REASONS.length, reasons: p.reasons, text: null, song: p.song, recordedAt: item.symphony.pickedAt ?? null };
   const w = symphonyWhy(item);
   return w ? { score: null, max: SYMPHONY_REASONS.length, reasons: null, text: w.text, song: w.song, recordedAt: w.recordedAt ?? null } : null;
 }
-/** A scored pick as Symphony sends it, checked: { pick } or { error }. Labels come from the rubric, never the sender. */
-export function cleanSymphonyPick(body, currentSong) {
+// Symphony's top pick and its backups (1.40.0 part 32, Arjang #1741 item 4), highest score first. The top pick wins a tie.
+export function rankedPicks(item) {
+  const p = item?.symphony;
+  if (!p || !Array.isArray(p.reasons) || !p.reasons.length || !p.song) return [];
+  const { backups = [], ...top } = p;
+  return [top, ...(Array.isArray(backups) ? backups : [])].filter((x) => x && x.song && Array.isArray(x.reasons) && x.reasons.length)
+    .map((x, i) => ({ ...x, i })).sort((a, b) => b.reasons.length - a.reasons.length || a.i - b.i).map(({ i, ...x }) => x);
+}
+/** Shuffle with Symphony's picks (part 32): the next one down from the song the cover has, back to the top after the last. */
+export function nextRankedPick(item) {
+  const ranked = rankedPicks(item);
+  if (ranked.length < 2) return null;
+  const at = ranked.findIndex((x) => songKey(x.song) === songKey(item?.song));
+  return ranked[(at + 1) % ranked.length];
+}
+/** One pick as Symphony sends it, checked: { pick } or { error }. Labels come from the rubric, never the sender. */
+function cleanOnePick(body, defaultSong, what) {
   const raw = Array.isArray(body?.reasons) ? body.reasons : null;
-  if (!raw || !raw.length || raw.length > SYMPHONY_REASONS.length) return { error: "Send reasons: one to ten, each { n, detail }." };
+  if (!raw || !raw.length || raw.length > SYMPHONY_REASONS.length) return { error: `${what}: send reasons, one to ten, each { n, detail }.` };
   const seen = new Set(), reasons = [];
   for (const r of raw) {
     const n = Number(r?.n), detail = String(r?.detail ?? "").trim();
-    if (!Number.isInteger(n) || n < 1 || n > SYMPHONY_REASONS.length || seen.has(n)) return { error: "Each reason needs its own n, 1 to 10." };
-    if (!detail || detail.length > 300) return { error: `Reason ${n} needs a detail, at most 300 characters.` };
+    if (!Number.isInteger(n) || n < 1 || n > SYMPHONY_REASONS.length || seen.has(n)) return { error: `${what}: each reason needs its own n, 1 to 10.` };
+    if (!detail || detail.length > 300) return { error: `${what}: reason ${n} needs a detail, at most 300 characters.` };
     seen.add(n);
     reasons.push({ n, label: SYMPHONY_REASONS[n - 1], detail });
   }
   reasons.sort((a, b) => a.n - b.n);
-  if (body.score != null && Number(body.score) !== reasons.length) return { error: `The score is how many reasons fired: ${reasons.length}, not ${body.score}.` };
-  const song = String(body.song ?? currentSong ?? "").trim();
-  if (!song) return { error: "Send the song this pick is for." };
+  if (body.score != null && Number(body.score) !== reasons.length) return { error: `${what}: the score is how many reasons fired, ${reasons.length}, not ${body.score}.` };
+  const song = String(body.song ?? defaultSong ?? "").trim();
+  if (!song) return { error: `${what}: send the song this pick is for.` };
   const h = body.hook, start = Number(h?.start), end = Number(h?.end);
   const hook = h && Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start ? { start, end } : null;
   const clip = typeof body.clip === "string" && body.clip.trim() ? body.clip.trim().slice(0, 200) : null;
-  return { pick: { score: reasons.length, max: SYMPHONY_REASONS.length, reasons, song, hook, clip, pickedAt: Date.now() } };
+  const spotifyUrl = typeof body.spotifyUrl === "string" && /^https:\/\/open\.spotify\.com\//.test(body.spotifyUrl.trim()) ? body.spotifyUrl.trim() : null;
+  return { pick: { score: reasons.length, max: SYMPHONY_REASONS.length, reasons, song, hook, clip, spotifyUrl } };
+}
+/** A scored pick and up to 3 backups (part 32), checked: { pick } or { error }. */
+export function cleanSymphonyPick(body, currentSong) {
+  const top = cleanOnePick(body, currentSong, "The pick");
+  if (top.error) return top;
+  const raw = body?.backups == null ? [] : Array.isArray(body.backups) ? body.backups : null;
+  if (!raw || raw.length > 3) return { error: "Send backups as a list of at most 3 picks." };
+  const backups = [];
+  for (let i = 0; i < raw.length; i += 1) {
+    const b = cleanOnePick(raw[i], null, `Backup ${i + 1}`);
+    if (b.error) return b;
+    if ([top.pick, ...backups].some((x) => songKey(x.song) === songKey(b.pick.song))) return { error: `Backup ${i + 1} is a song already in the picks.` };
+    backups.push(b.pick);
+  }
+  return { pick: { ...top.pick, backups, pickedAt: Date.now() } };
 }

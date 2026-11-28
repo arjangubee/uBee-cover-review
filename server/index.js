@@ -202,22 +202,21 @@ app.post("/api/settings/deck-order", (req, res) => {
 });
 // Skip (1.32.0, room #1248, Quill #1249, the original's skipCover): a queued cover goes to the very end of the queue. Only
 // its place moves: skippedAt marks it and its review time goes after every queued cover's. A decision clears the mark.
-// The third container (1.40.0 part 48, Arjang #1928, #1933, call 25): Approved and Skipped. A skip waits as itself (part
-// 45). An approved photo comes back as a new copy of its cover, with a newly matched quote and song, once she has swiped
-// at least 25 covers since she approved it; the copy then joins the shuffle like any other cover, at a random place. The
-// original stays in Approved, marked returned, so each photo has one copy out at a time; once that copy is decided, it can
-// come back in its turn. Rejected never comes back. At most RETURNS copies wait in the queue at once.
-const RETURNS = 10;
+// The third container (1.40.0 part 48, Arjang #1928, #1933, call 25; part 49, #1940): Approved and Skipped. A skip waits
+// as itself (part 45). An approved photo comes back as a new copy of its cover, with a newly matched quote and song, once
+// she has swiped at least 25 covers since she approved it; the copy then joins the shuffle like any other cover. Every
+// cover that isn't Rejected or Used is in the deck this way, and never twice: an approved photo has one copy out at a
+// time (the original is marked returned until that copy is decided), and no copy is made of a photo already queued.
 function refillReturns() {
   if (process.env.COVER_REVIEW_NO_RETURNS === "1") return 0; // the smoke checks that count the queue turn it off
   const swipes = swipesOf(store.settings);
-  const waiting = store.db.items.filter((i) => i.status === "queue" && i.returnOf != null).length;
-  if (waiting >= RETURNS) return 0;
-  const ready = store.db.items.filter((i) => i.status === "approved" && !i.returned && i.imageUrl
+  const queuedPhotos = new Set(store.db.items.filter((i) => i.status === "queue").map((i) => i.imageUrl));
+  const ready = store.db.items.filter((i) => i.status === "approved" && !i.returned && i.imageUrl && !queuedPhotos.has(i.imageUrl)
     && (Number.isFinite(i.decidedSwipe) ? i.decidedSwipe : 0) + SKIP_GAP <= swipes);
-  for (let k = ready.length - 1; k > 0; k--) { const j = Math.floor(Math.random() * (k + 1)); [ready[k], ready[j]] = [ready[j], ready[k]]; }
   let made = 0;
-  for (const src of ready.slice(0, RETURNS - waiting)) {
+  for (const src of ready) {
+    if (queuedPhotos.has(src.imageUrl)) continue; // two approved covers of one photo: one copy
+    queuedPhotos.add(src.imageUrl);
     const { pollenRequest, returned, returnCopyId, decidedSwipe, ...base } = revisionOf(src);
     const copy = store.addItem({ ...base, status: "queue", parentId: src.id, revision: (src.revision || 1) + 1, returnOf: src.id, note: "", slides: [] });
     // A newly matched quote: one from her list that isn't the one it had.

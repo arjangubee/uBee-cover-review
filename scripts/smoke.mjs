@@ -3573,7 +3573,7 @@ try {
     await postJson("/api/settings/deck-order", { order: "recent" });
     await postJson(`/api/items/${it.id}/decide`, { decision: "approved" });
   });
-  await check("v1.40 part48 approved photos come back after 25 swipes as new copies with a new quote and song; Rejected never does (Arjang #1928, #1933, call 25)", async () => {
+  await check("v1.40 part48 approved photos come back after 25 swipes as new copies with a new quote and song, never twice; Rejected never does (Arjang #1928, #1933, #1940, call 25)", async () => {
     await withCopy(4196, () => {}, async (c) => {
       const up = async (name) => {
         const form = new FormData();
@@ -3596,7 +3596,9 @@ try {
       const orig = (await c.get("/api/items?status=approved")).items.find((i) => i.id === kept.id);
       assert(orig.returned === true && orig.returnCopyId === back.id && typeof orig.approvedAt === "number", "the original stays in Approved, marked returned");
       assert((await queue()).filter((i) => i.returnOf === kept.id).length === 1, "one copy at a time");
-      assert(list.filter((i) => i.returnOf != null).length <= 10, "at most 10 copies wait at once");
+      const photos = list.map((i) => i.imageUrl);
+      assert(new Set(photos).size === photos.length, "no photo is in the queue twice");
+      assert(fill.slice(0, 25).every((f) => !list.some((i) => i.returnOf === f.id)), "the ones approved fewer than 25 swipes ago wait their turn");
       const rej = (await c.get("/api/items?status=rejected")).items.find((i) => i.id === burnt.id);
       assert(rej.used === false && rej.burnsAt > Date.now() + 29 * 86400000, `a burnt cover says when it goes: ${JSON.stringify({ used: rej.used, burnsAt: rej.burnsAt })}`);
     }, { COVER_REVIEW_NO_RETURNS: "" });

@@ -13,7 +13,8 @@ import InfoSheet from "./InfoSheet.jsx";
 import SearchSheet from "./SearchSheet.jsx";
 import LibraryView from "./LibraryView.jsx";
 import RemixSheet from "./RemixSheet.jsx";
-import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, DownloadMenu } from "./QueuePicker.jsx";
+import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu } from "./QueuePicker.jsx";
+import ReorderTheater from "./ReorderTheater.jsx";
 import ShuffleTheater from "./ShuffleTheater.jsx";
 import { STYLE_DEFAULTS, canvasMeasureAt, colorPatch, ensureFonts, lookOf, normalizePlacement, randomizeLayout, registerFonts, renderCover, textBoxes, withDefaults, withLook } from "./renderCover.js";
 import { changedFields, displayTitle, valueForStars } from "./reviewMath.js";
@@ -91,6 +92,8 @@ export default function App() {
   const [theater, setTheater] = useState(false); // Pick from shuffle (1.40.0 part 19): theater mode, quote off while open
   const [findingQuote, setFindingQuote] = useState(false);
   const [dlMenu, setDlMenu] = useState(false); // the carousel's Download menu (1.40.0 part 27)
+  const [coverMinus, setCoverMinus] = useState(false); // the minus on the cover asks: remove or reorder (1.40.0 part 38)
+  const [reorder, setReorder] = useState(false); // the hold-and-drag reorder (1.40.0 part 38)
   const [allReady, setAllReady] = useState(false); // Get quote at work (1.40.0 part 20): a note stays up until it's done
   const [deckOrder, setDeckOrder] = useState("random"); // the deck's order (1.40.0 part 18): random or recent, as the server says
   const [postSheet, setPostSheet] = useState(null); // Schedule Post (1.38.0): the cover as she saw it when she opened it
@@ -417,6 +420,7 @@ export default function App() {
     if (ch.style?.textColor) applyPalette(await api("/api/palette")); // a new color shows in her recent colors (1.26.0)
     if (ch.edit) item = (await post(`/api/items/${itemId}/edit`, ch.edit)).item;
     if (ch.photo) item = (await post(`/api/items/${itemId}/photo`, ch.photo)).item; // Replace Photo, undo and redo (1.36.0)
+    for (const ph of ch.photos || []) item = (await post(`/api/items/${itemId}/photo`, ph)).item; // the cover's photo moved (1.40.0 part 38)
     if (ch.imageEdit) item = (await post(`/api/items/${itemId}/image-edit`, ch.imageEdit)).item;
     if (ch.rate) item = (await post(`/api/items/${itemId}/rate`, ch.rate)).item;
     // The T icon's tap, undo and redo (1.13.9): this post's own quote, with its mark; set false takes the mark back off.
@@ -424,6 +428,7 @@ export default function App() {
     if (ch.remix) item = (await post(`/api/items/${itemId}/remix-fields`, { fields: ch.remix })).item; // a remix on the spot (1.21.0)
     if (ch.slide) item = (await post(`/api/items/${itemId}/slides/${ch.slide.at}/${ch.slide.state === "removed" ? "remove" : "restore"}`)).item;
     for (const sl of ch.slides || []) item = (await post(`/api/items/${itemId}/slides/${sl.at}/${sl.state === "removed" ? "remove" : "restore"}`)).item; // 1.37.0
+    if (ch.arrange) item = (await post(`/api/items/${itemId}/slides/arrange`, { ats: ch.arrange })).item; // Reorder (1.40.0 part 38)
     // A skip, taken back or made again (1.40.0, Quill #1410): the server moves the cover, so its place holds after a reload.
     if (ch.unskip || ch.skip) {
       if (ch.unskip) await post(`/api/items/${itemId}/unskip`, { previous: ch.unskip });
@@ -1041,6 +1046,44 @@ export default function App() {
     await record("Remove slide", current.id, { slide: { at: s.at, state: "active" } }, { slide: { at: s.at, state: "removed" } });
     setSlide((n) => Math.max(0, n - 1));
   });
+  // The minus on the cover (1.40.0 part 38, Arjang #1828). Remove: the next photo becomes the cover's photo and leaves the
+  // slides; the text stays. Face mosaics were placed on the old photo, so they go with it. Undo brings it all back.
+  const removeCover = () => attempt(async () => {
+    const next = activeSlides[0];
+    setCoverMinus(false);
+    if (!next || next.mediaType === "video") return;
+    const mosaics = current.imageEdit?.mosaics || [];
+    const before = { photos: [{ mediaUrl: current.imageUrl }], slide: { at: next.at, state: "active" }, ...(mosaics.length ? { imageEdit: { mosaics } } : {}) };
+    const after = { photos: [{ mediaUrl: next.mediaUrl }], slide: { at: next.at, state: "removed" }, ...(mosaics.length ? { imageEdit: { mosaics: [] } } : {}) };
+    await record("Remove cover photo", current.id, before, after);
+    setSlide(0);
+    say("The next photo is the cover now. The text stayed.");
+  });
+  // Reorder's Done: the photos in her order, as one step for Undo. If another photo went first, it and the cover's photo
+  // trade places (the text stays on the cover), then the slides take their new places.
+  const reorderEntries = () => [{ key: "cover", src: imageUrlFor(current), video: false },
+    ...activeSlides.map((s) => ({ key: s.at, src: s.mediaUrl, video: s.mediaType === "video" }))];
+  const saveOrder = async (list) => {
+    try {
+      const first = list[0];
+      const ats = list.slice(1).map((e) => (e.key === "cover" ? first.key : e.key));
+      const before = { arrange: activeSlides.map((s) => s.at) };
+      const after = { arrange: ats };
+      if (first.key !== "cover") {
+        const sl = (current.slides || [])[first.key];
+        if (!sl || sl.mediaType === "video") return "A video can't be the cover. Put a photo first.";
+        before.photos = [{ mediaUrl: current.imageUrl }, { slide: first.key, mediaUrl: sl.mediaUrl, mediaType: sl.mediaType || "image", title: sl.title ?? "" }];
+        after.photos = [{ mediaUrl: sl.mediaUrl }, { slide: first.key, mediaUrl: current.imageUrl, mediaType: "image", title: current.title ?? "" }];
+        const mosaics = current.imageEdit?.mosaics || [];
+        if (mosaics.length) { before.imageEdit = { mosaics }; after.imageEdit = { mosaics: [] }; }
+      }
+      await record("Reorder carousel", current.id, before, after);
+      setReorder(false);
+      setSlide(0);
+      say(first.key !== "cover" ? "Order saved. A new photo is the cover, and the text stayed." : "Order saved.");
+      return null;
+    } catch (e) { return e.message; }
+  };
   const swapPhoto = (r) => attempt(async () => {
     const { item } = await post(`/api/items/${current.id}/swap-photo`, { imageUrl: r.imageUrl, title: r.title });
     patchItem(item);
@@ -1411,7 +1454,7 @@ export default function App() {
                 )}
                 {current.lastRemix?.status === "failed" && <p className="problem remixNote">This cover's last remix didn't land. {current.lastRemix.error}</p>}
                 {story && <StoryControls item={current} onPan={pan} onPanDone={panDone} />}
-                <Steppers slide={slide} total={activeSlides.length + 1} onSlide={setSlide} onAddSlide={() => setAddMenu(true)} onRemoveSlide={removeSlide}
+                <Steppers slide={slide} total={activeSlides.length + 1} onSlide={setSlide} onAddSlide={() => setAddMenu(true)} onRemoveSlide={() => (slide > 0 ? removeSlide() : setCoverMinus(true))}
                   canPrevPost={index > 0} canNextPost={index < items.length - 1} onPrevPost={() => goTo(index - 1)} onNextPost={() => goTo(index + 1)} />
                 <div className="randomizeBar">
                   <button type="button" ref={randomizeBtn} className="randomizeMain" onClick={randomize}><Icon name="sparkle" size={20} /> Randomize layout</button>
@@ -1491,6 +1534,14 @@ export default function App() {
       {theater && current && view === "cover" && (
         <ShuffleTheater cover={current} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addFromQueue} onClose={closeTheater}
           skipIds={activeSlides.map((s) => s.fromItemId).filter((v) => v != null)} />
+      )}
+
+      {coverMinus && current && view === "cover" && activeSlides.length > 0 && (
+        <CoverMinusMenu nextIsVideo={activeSlides[0]?.mediaType === "video"} onRemove={removeCover}
+          onReorder={() => { setCoverMinus(false); setReorder(true); }} onClose={() => setCoverMinus(false)} />
+      )}
+      {reorder && current && view === "cover" && activeSlides.length > 0 && (
+        <ReorderTheater entries={reorderEntries()} startAt={slide} onDone={saveOrder} onClose={() => setReorder(false)} />
       )}
 
       {remixOpen && current && view === "cover" && (

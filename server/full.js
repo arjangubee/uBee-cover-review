@@ -639,6 +639,20 @@ export function registerFull(app, upload) {
     res.json({ item });
   });
 
+  // Reorder (1.40.0 part 38, Arjang #1828): the carousel's photos in the order she dropped them. ats are the slides' places
+  // in item.slides, every photo still in the carousel exactly once, first to last. The cover's own photo isn't a slide:
+  // when she moves a photo in front of it, the page swaps the two photos through /photo, and the text stays on the cover.
+  app.post("/api/items/:id/slides/arrange", (req, res) => {
+    const item = mustItem(req, res); if (!item) return;
+    const ats = Array.isArray(req.body?.ats) ? req.body.ats.map(Number) : null;
+    const active = (item.slides || []).map((s, at) => (s.deletedAt ? null : at)).filter((at) => at !== null);
+    const same = ats && ats.length === active.length && new Set(ats).size === ats.length && ats.every((at) => active.includes(at));
+    if (!same) return res.status(400).json({ error: "Send every photo in the carousel once, in the new order." });
+    ats.forEach((at, i) => { item.slides[at].position = i; });
+    store.saveDb();
+    res.json({ item });
+  });
+
   // Story framing: savestoryframing in the original. 9:16 lives only in Story view.
   app.post("/api/items/:id/story-framing", (req, res) => {
     const item = mustItem(req, res); if (!item) return;

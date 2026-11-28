@@ -253,3 +253,33 @@ export function DownloadMenu({ slideLabel, count, allReady, onThis, onAll, onClo
     </div>
   );
 }
+
+// The minus on the cover (1.40.0 part 38, Arjang #1828): the cover can't just go, so she picks. Remove takes its photo out
+// and the next photo becomes the cover, with the text staying. Reorder opens the hold-and-drag reorder.
+export function CoverMinusMenu({ nextIsVideo, onRemove, onReorder, onClose }) {
+  const first = useRef(null);
+  useEffect(() => { first.current?.focus(); }, []);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="sheetBackdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="sheet addSlideSheet" role="dialog" aria-modal="true" aria-labelledby="coverMinusTitle">
+        <div className="sheetHead">
+          <h2 id="coverMinusTitle">This is the cover</h2>
+          <button type="button" className="iconBtn" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+        </div>
+        <button ref={first} type="button" className="addSlideOption" disabled={nextIsVideo} onClick={onRemove}>
+          <Icon name="minusCircle" size={22} /> Remove from the carousel
+          <span className="optionHint">{nextIsVideo ? "The next one is a video, so it can't be the cover" : "The next photo becomes the cover. The text stays."}</span>
+        </button>
+        <button type="button" className="addSlideOption" onClick={onReorder}>
+          <Icon name="reorder" size={22} /> Reorder
+          <span className="optionHint">Hold and drag to move photos</span>
+        </button>
+      </div>
+    </div>
+  );
+}

@@ -139,7 +139,9 @@ export function Steppers({ slide, total, onSlide, onAddSlide, onRemoveSlide, can
       <div className="stepper" role="group" aria-label="Slides">
         <button type="button" aria-label="Previous slide" disabled={slide <= 0} onClick={() => onSlide(slide - 1)}><Icon name="back" size={22} /></button>
         <button type="button" aria-label="Add a slide" aria-haspopup="dialog" onClick={onAddSlide}><Icon name="plus" size={22} /></button>
-        <button type="button" className={slide > 0 ? "danger" : ""} aria-label="Remove this slide" disabled={slide <= 0} onClick={onRemoveSlide}><Icon name="minus" size={22} /></button>
+        {/* On the cover the minus asks: remove it (the next photo becomes the cover) or reorder (1.40.0 part 38). */}
+        <button type="button" className={total > 1 ? "danger" : ""} aria-label={slide > 0 ? "Remove this slide" : "Remove or reorder the cover"}
+          aria-haspopup={slide > 0 ? undefined : "dialog"} disabled={total <= 1} onClick={onRemoveSlide}><Icon name="minus" size={22} /></button>
         <button type="button" aria-label="Next slide" disabled={slide >= total - 1} onClick={() => onSlide(slide + 1)}><Icon name="forward" size={22} /></button>
       </div>
       <button type="button" className="postBtn" aria-label="Next cover" disabled={!canNextPost} onClick={onNextPost}><Icon name="forward" size={22} /></button>

@@ -126,6 +126,15 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the minus on the cover, and hold-and-drag reorder (part 38, Arjang #1828)
+
+| Piece | What a port needs |
+| --- | --- |
+| `POST /api/items/:id/slides/arrange` (new) | Body `{ ats: [slide index in item.slides, ...] }`, first to last, every slide still in the carousel exactly once. Sets each one's `position` to its place. 400 when one is missing, twice, removed or not there. |
+| the minus on the cover | Enabled whenever the cover has slides. It opens a sheet, "This is the cover", with two choices. Remove from the carousel: the next photo becomes the cover's photo (`/photo` with its mediaUrl) and that slide is removed; the text stays; face mosaics on the old photo come off. Disabled when the next one is a video. Reorder: opens the reorder theater. Other slides' minus still removes straight away. |
+| reorder theater (page only, `client/src/ReorderTheater.jsx`) | One photo at a time. A hold (320 ms) lifts the photo. Held at a side (outer 24%), the place flips one step every 520 ms, with a page-turn of the photo behind it. Held still in the middle for 480 ms, the place settles and grows. Let go when settled to drop it in; otherwise it springs back. Swipe to browse; Move earlier and Move later buttons do the same without a hold. A tutorial (fading words and a white line) shows for about 5 s each time it opens. Done saves the order as one Undo step. |
+| Done | When another photo went first, it and the cover's photo trade places through two `/photo` calls (the text stays on the cover; mosaics come off), then `slides/arrange` sets the rest. A video can't go first. Undo plays the same calls back. Text boxes placed on that slide stay with the slide's record. |
+
 ### Chats: comments ahead capped at 10, and fresh drafts at night and on Refresh (parts 36 and 37, room #1781, #1782, Rune #1806)
 
 | Piece | What a port needs |

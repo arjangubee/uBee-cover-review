@@ -17,6 +17,7 @@ const PATHS = {
   edit: <><path d="M14.6 4.4l3.9 3.9L8.3 18.5l-4.8.9.9-4.8z" /><path d="M12.6 6.4l3.9 3.9" /><path d="M13 20h7.5" /></>,
   plus: <><path d="M12 5v14" /><path d="M5 12h14" /></>,
   minus: <path d="M5 12h14" />,
+  reorder: <><path d="M8 4v16" /><path d="M4.5 7.5 8 4l3.5 3.5" /><path d="M16 20V4" /><path d="M12.5 16.5 16 20l3.5-3.5" /></>, // 1.40.0 part 38
   sparkle: <><path d="M10.5 3.5l1.6 4.6 4.6 1.6-4.6 1.6-1.6 4.6-1.6-4.6-4.6-1.6 4.6-1.6z" /><path d="M17.5 14.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" /></>,
   play: <path d="M8.5 5.8v12.4l9.8-6.2z" fill="currentColor" stroke="none" />,
   pause: <><path d="M8.5 6v12" /><path d="M15.5 6v12" /></>,

@@ -766,6 +766,41 @@ button.mini, button.ghost.mini { min-height: 34px; padding: 0 12px; font-size: 1
 .theaterDone { flex: 1; min-height: 60px; border: 0; border-radius: 14px; background: var(--blue); color: #fff; font-size: 17px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .theaterDone:disabled { opacity: 0.45; }
 @media (prefers-reduced-motion: reduce) { .theater { animation: none; } .theaterCard { transition: none; } }
+/* Reorder (1.40.0 part 38): a held photo lifts and follows the finger a little; the photo in its target place sits behind
+   it and turns like a scrapbook page when the place moves. The sides light up faintly while she holds there. */
+.reorderCard { max-width: 84%; transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.18s ease; touch-action: none; z-index: 2; }
+.reorderCard.held { cursor: grabbing; transition: transform 0.12s ease-out; }
+.reorderCard.held img, .reorderCard.held video { box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6), 0 0 0 2px rgba(255, 255, 255, 0.85); }
+.reorderCard.settled img, .reorderCard.settled video { box-shadow: 0 22px 48px rgba(0, 0, 0, 0.65), 0 0 0 3px #fff; }
+.reorderCard video, .reorderBehind video, .reorderBehind img { display: block; max-width: 100%; max-height: calc(100dvh - 300px - var(--host-bar)); border-radius: 14px; object-fit: contain; pointer-events: none; }
+.reorderBehind { position: absolute; display: grid; place-items: center; inset: 0 8%; opacity: 0.55; transform: translateX(var(--peek, 0)) scale(0.86); transform-origin: center; z-index: 1;
+  transition: transform 0.2s ease; }
+.flip-right { animation: pageRight 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.flip-left { animation: pageLeft 0.34s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes pageRight { from { transform: perspective(900px) rotateY(-28deg) translateX(18%); opacity: 0; } }
+@keyframes pageLeft { from { transform: perspective(900px) rotateY(28deg) translateX(-18%); opacity: 0; } }
+.reorderZone { position: absolute; top: 0; bottom: 0; width: 24%; pointer-events: none; opacity: 0; transition: opacity 0.2s ease; z-index: 3; }
+.reorderZone.left { left: 0; background: linear-gradient(90deg, rgba(255, 255, 255, 0.16), transparent); border-radius: 14px 0 0 14px; }
+.reorderZone.right { right: 0; background: linear-gradient(270deg, rgba(255, 255, 255, 0.16), transparent); border-radius: 0 14px 14px 0; }
+.reorderZone.on { opacity: 1; }
+.reorderTag { position: absolute; left: 10px; top: 10px; padding: 4px 10px; border-radius: 999px; background: rgba(0, 0, 0, 0.6); color: #fff; font-size: 13px; font-weight: 700; }
+.reorderDots { display: flex; justify-content: center; align-items: center; gap: 6px; min-height: 16px; }
+.reorderDots span { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.35); transition: transform 0.18s ease, background 0.18s ease; }
+.reorderDots span.on { background: #fff; }
+.reorderDots span.target { transform: scale(1.6); }
+.reorderDots span.settled { transform: scale(2.2); }
+.reorderMove { color: #fff; }
+/* The tutorial: a translucent white dot presses, then slides to the side and leaves a fading line, under a short line of words. */
+.reorderTutorial { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 4; animation: tutFade 5.2s ease forwards; }
+.reorderTutorial p { position: absolute; bottom: 12%; margin: 0 24px; padding: 8px 14px; border-radius: 12px; background: rgba(0, 0, 0, 0.55); color: #fff; font-size: 15px; text-align: center; }
+.tutDot { position: absolute; width: 34px; height: 34px; border-radius: 50%; background: rgba(255, 255, 255, 0.55); box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.18); animation: tutDot 2.4s ease-in-out infinite; }
+.tutLine { position: absolute; height: 3px; width: 34%; left: 50%; border-radius: 2px; background: linear-gradient(90deg, rgba(255, 255, 255, 0.5), transparent); transform-origin: left center; animation: tutLine 2.4s ease-in-out infinite; }
+@keyframes tutDot { 0% { transform: translateX(0) scale(1); opacity: 0; } 12% { opacity: 1; } 30% { transform: translateX(0) scale(0.8); } 70% { transform: translateX(34vw) scale(0.8); opacity: 1; } 100% { transform: translateX(34vw) scale(0.8); opacity: 0; } }
+@keyframes tutLine { 0%, 30% { transform: scaleX(0); opacity: 0; } 70% { transform: scaleX(1); opacity: 1; } 100% { transform: scaleX(1); opacity: 0; } }
+@keyframes tutFade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
+@media (min-width: 600px) { @keyframes tutDot { 0% { transform: translateX(0) scale(1); opacity: 0; } 12% { opacity: 1; } 30% { transform: translateX(0) scale(0.8); } 70% { transform: translateX(160px) scale(0.8); opacity: 1; } 100% { transform: translateX(160px) scale(0.8); opacity: 0; } } }
+@media (prefers-reduced-motion: reduce) { .flip-right, .flip-left, .tutDot, .tutLine { animation: none; } .reorderCard { transition: none; } }
+
 /* Choose From Queue (1.37.0): the queue's grid, tall enough to scroll through every photo. A picked photo has a thin white
    border; once the carousel is full the others dim. A hold shows the photo whole over everything, until she lets go. */
 .qpSheet { display: flex; flex-direction: column; height: 92vh; height: 92dvh; padding: 0; overflow: hidden; }

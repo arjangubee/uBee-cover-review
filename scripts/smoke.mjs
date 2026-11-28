@@ -3452,6 +3452,33 @@ try {
       await d("setdraftaheaddms", { on: false });
     }, { COVER_REVIEW_VOICE_ORIGINS: hiveBase });
   });
+  await check("v1.40 part38 Reorder: slides/arrange puts the carousel in her order, and the cover's photo can trade places with a slide (Arjang #1828)", async () => {
+    const it = await newItem("reorder-cover.png");
+    for (const name of ["two.png", "three.png", "four.png"]) {
+      const form = new FormData();
+      form.append("slide", new Blob([PNG_1PX], { type: "image/png" }), name);
+      await fetch(`${base}/api/items/${it.id}/slides`, { method: "POST", body: form });
+    }
+    const order = (item) => item.slides.map((sl, at) => ({ ...sl, at })).filter((sl) => !sl.deletedAt).sort((a, b) => a.position - b.position).map((sl) => sl.at);
+    const bad = async (ats, why) => {
+      const r = await fetch(`${base}/api/items/${it.id}/slides/arrange`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ats }) });
+      assert(r.status === 400, `${why}: ${r.status}`);
+    };
+    await bad([0, 1], "a photo left out");
+    await bad([0, 0, 1], "a photo twice");
+    await bad([0, 1, 7], "a photo that isn't there");
+    let item = (await postJson(`/api/items/${it.id}/slides/arrange`, { ats: [2, 0, 1] })).item;
+    assert(JSON.stringify(order(item)) === "[2,0,1]", `her order holds: ${JSON.stringify(order(item))}`);
+    await postJson(`/api/items/${it.id}/slides/1/remove`, {});
+    await bad([2, 0, 1], "a removed photo can't be placed");
+    item = (await postJson(`/api/items/${it.id}/slides/arrange`, { ats: [0, 2] })).item;
+    assert(JSON.stringify(order(item)) === "[0,2]", `a removed one stays out: ${JSON.stringify(order(item))}`);
+    // A slide goes first: its photo and the cover's trade places through /photo, the way the page does it.
+    const cover = item.imageUrl, two = item.slides[0].mediaUrl;
+    await postJson(`/api/items/${it.id}/photo`, { mediaUrl: two });
+    item = (await postJson(`/api/items/${it.id}/photo`, { slide: 0, mediaUrl: cover, mediaType: "image", title: "cover" })).item;
+    assert(item.imageUrl === two && item.slides[0].mediaUrl === cover, "the photos traded places");
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

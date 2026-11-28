@@ -132,6 +132,11 @@ The magnifier stays open and zoomed after a download. The photo leaves 64 px at 
 | --- | --- |
 | `dm_draftpreview` (new, a read) | Body `{ mode: "dm", messages: [{ role: "fan" or "her", text }] }`, oldest first, ending on the fan, at most 40 (older ones dropped), each text 1 to 2000 characters. It builds the same prompt a draft gets (`draftPrompt` on a stand-in row in memory, with the live voice) and answers `{ mode, system, prompt, voice_version }`. It writes nothing: no row, no save. 400 when messages are missing, a role isn't fan or her, the thread ends on her, or mode isn't dm. This server has no model; a space with one maps draftpreview to its model call and also answers `draft_text`, held to `capEndings` with her live voice, the way `dm_savedraft` holds a draft. |
 
+### Covers: why this part of the song (part 34, Symphony #1759)
+
+Each Symphony pick (the top pick and each backup) may carry `clipWhy`, one sentence on why that part of the song was
+chosen, at most 300 characters. The shield panel shows it under the reasons as "Why this part. ...", above a hairline.
+
 ### Chats: every DM draft to the voice endpoint, with her intent (part 33, Arjang Nov 28, 10:19 AM)
 
 Changes part 23's fill: every DM waiting for a draft goes to the endpoint, her own asks too (again, sharper, a typed

@@ -147,9 +147,12 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
           <button type="button" className="iconBtn symWhyClose" onClick={() => setWhyOpen(false)} aria-label="Close"><Icon name="close" size={18} /></button>
         </div>
         {verified.reasons ? (
-          <ul className="symReasons">
-            {verified.reasons.map((r) => <li key={r.n}><strong>{r.label}.</strong> {r.detail}</li>)}
-          </ul>
+          <>
+            <ul className="symReasons">
+              {verified.reasons.map((r) => <li key={r.n}><strong>{r.label}.</strong> {r.detail}</li>)}
+            </ul>
+            {verified.clipWhy && <p className="symClipWhy"><strong>Why this part.</strong> {verified.clipWhy}</p>}
+          </>
         ) : <p className="symWhyText">{verified.text}</p>}
         <p className="symWhyFoot">For {verified.song}{verified.recordedAt ? ` · ${new Date(verified.recordedAt).toLocaleDateString(undefined, { month: "short", day: "numeric" })}` : ""}</p>
       </div>

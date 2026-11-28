@@ -3196,10 +3196,11 @@ try {
     const item = await newItem("sym-rank.png");
     await postJson(`/api/items/${item.id}/edit`, { song: "The Sea - Blue Waves" });
     const rs = (k) => Array.from({ length: k }, (_, i) => ({ n: i + 1, detail: `reason ${i + 1}` }));
-    const r = await postJson(`/api/items/${item.id}/symphony`, { reasons: rs(7), clip: "symphony:the-sea--blue-waves", hook: { start: 42, end: 57 }, backups: [
-      { song: "Night Owls - Slow Night", reasons: rs(3), clip: "symphony:night--slow-night", hook: { start: 10, end: 25 } },
+    const r = await postJson(`/api/items/${item.id}/symphony`, { reasons: rs(7), clip: "symphony:the-sea--blue-waves", hook: { start: 42, end: 57 }, clipWhy: "The chorus, where the replay peaks.", backups: [
+      { song: "Night Owls - Slow Night", reasons: rs(3), clip: "symphony:night--slow-night", hook: { start: 10, end: 25 }, clipWhy: "The bridge, the quiet part." },
       { song: "Dawn - Early Light", reasons: rs(5), spotifyUrl: "https://open.spotify.com/track/abc" },
       { song: "Tide - Pull", reasons: rs(4), clip: "symphony:tide--pull", hook: { start: 60, end: 75 } }] });
+    assert(symphonyPick(r.item).clipWhy === "The chorus, where the replay peaks.", "the top pick's clip why shows");
     assert(rankedPicks(r.item).map((x) => x.reasons.length).join() === "7,5,4,3", `ranked by score: ${rankedPicks(r.item).map((x) => x.reasons.length)}`);
     const shuffle = async () => (await postJson(`/api/items/${item.id}/edit`, { shuffleSong: true })).item;
     let x = await shuffle();
@@ -3207,7 +3208,7 @@ try {
     x = await shuffle();
     assert(x.song === "Tide - Pull" && x.songFile === "symphony:tide--pull" && x.songHook?.start === 60 && symphonyPick(x).score === 4, `third: ${x.song}`);
     x = await shuffle();
-    assert(x.song === "Night Owls - Slow Night" && symphonyPick(x).score === 3, `fourth: ${x.song}`);
+    assert(x.song === "Night Owls - Slow Night" && symphonyPick(x).score === 3 && symphonyPick(x).clipWhy === "The bridge, the quiet part.", `fourth: ${x.song}`);
     x = await shuffle();
     assert(x.song === "The Sea - Blue Waves" && x.songFile === "symphony:the-sea--blue-waves" && symphonyPick(x).score === 7, `back to the top: ${x.song}`);
     const bad = async (body, why) => {

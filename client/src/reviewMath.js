@@ -161,7 +161,7 @@ export const SYMPHONY_REASONS = ["Meaning", "Shared words", "Hook lines", "Photo
 export function symphonyPick(item) {
   // The ranked picks (part 32): whichever one the cover has now is the one the shield speaks for.
   const p = rankedPicks(item).find((x) => songKey(x.song) === songKey(item?.song));
-  if (p) return { score: p.reasons.length, max: SYMPHONY_REASONS.length, reasons: p.reasons, text: null, song: p.song, recordedAt: item.symphony.pickedAt ?? null };
+  if (p) return { score: p.reasons.length, max: SYMPHONY_REASONS.length, reasons: p.reasons, text: null, song: p.song, clipWhy: p.clipWhy ?? null, recordedAt: item.symphony.pickedAt ?? null };
   const w = symphonyWhy(item);
   return w ? { score: null, max: SYMPHONY_REASONS.length, reasons: null, text: w.text, song: w.song, recordedAt: w.recordedAt ?? null } : null;
 }
@@ -200,7 +200,9 @@ function cleanOnePick(body, defaultSong, what) {
   const hook = h && Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start ? { start, end } : null;
   const clip = typeof body.clip === "string" && body.clip.trim() ? body.clip.trim().slice(0, 200) : null;
   const spotifyUrl = typeof body.spotifyUrl === "string" && /^https:\/\/open\.spotify\.com\//.test(body.spotifyUrl.trim()) ? body.spotifyUrl.trim() : null;
-  return { pick: { score: reasons.length, max: SYMPHONY_REASONS.length, reasons, song, hook, clip, spotifyUrl } };
+  // Why this part of the song (part 34, Symphony #1759): one sentence, shown under the reasons.
+  const clipWhy = typeof body.clipWhy === "string" && body.clipWhy.trim() ? body.clipWhy.trim().slice(0, 300) : null;
+  return { pick: { score: reasons.length, max: SYMPHONY_REASONS.length, reasons, song, hook, clip, spotifyUrl, clipWhy } };
 }
 /** A scored pick and up to 3 backups (part 32), checked: { pick } or { error }. */
 export function cleanSymphonyPick(body, currentSong) {

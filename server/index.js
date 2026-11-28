@@ -5,7 +5,7 @@ import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CONNECTORS, createDriveFolders, drivePlan, sortLocalDump, spotifyAuthUrl } from "./connectors.js";
-import { DECK_ORDERS, deckOrderOf, newSeed, orderDeck, seedOf } from "./deckOrder.js";
+import { DECK_ORDERS, SKIP_GAP, deckOrderOf, newSeed, orderDeck, seedOf, swipesOf } from "./deckOrder.js";
 import { placeFront } from "./deckPlace.js";
 import { buildVoiceProfile, generateCaption, loadQuotes, loadTrending, saveTrending, suggestQuote, suggestSong } from "./services.js";
 import { registerDm } from "./dm.js";
@@ -190,6 +190,13 @@ app.post("/api/settings/deck-order", (req, res) => {
 });
 // Skip (1.32.0, room #1248, Quill #1249, the original's skipCover): a queued cover goes to the very end of the queue. Only
 // its place moves: skippedAt marks it and its review time goes after every queued cover's. A decision clears the mark.
+// Her swipes in the queue, counted per account (1.40.0 part 45): each approve, pass, burn or skip adds one. A skipped
+// cover waits for 25 of them. Answers the count after this one.
+function countSwipe() {
+  store.settings.deckSwipes = swipesOf(store.settings) + 1;
+  store.saveSettings();
+  return store.settings.deckSwipes;
+}
 app.post("/api/items/:id/skip", (req, res) => {
   const item = store.getItem(req.params.id);
   if (!item) return res.status(404).json({ error: "item not found" });
@@ -197,10 +204,17 @@ app.post("/api/items/:id/skip", (req, res) => {
   const times = store.db.items.filter((i) => i.status === "queue" && typeof i.reviewOrderAt === "number").map((i) => i.reviewOrderAt);
   // Where it was (1.40.0, room #1409, Quill #1410): read before it moves, so Rewind can put it back exactly there.
   const previous = { reviewOrderAt: typeof item.reviewOrderAt === "number" ? item.reviewOrderAt : null, skippedAt: typeof item.skippedAt === "number" ? item.skippedAt : null };
+  previous.skipUntil = Number.isFinite(item.skipUntil) ? item.skipUntil : null;
+  previous.skipJitter = Number.isFinite(item.skipJitter) ? item.skipJitter : null;
   item.reviewOrderAt = Math.max(Date.now(), ...times) + 1;
   item.skippedAt = Date.now();
+  // Part 45 (Arjang #1916): shuffled back into the queue, never within 25 swipes. The skip counts as a swipe itself.
+  const swipes = countSwipe();
+  const others = times.length; // the other covers in the queue right now, about
+  item.skipUntil = swipes + SKIP_GAP;
+  item.skipJitter = Math.floor(Math.random() * Math.max(1, others - SKIP_GAP));
   store.saveDb();
-  res.json({ item, previous });
+  res.json({ item, previous, gap: SKIP_GAP });
 });
 // Unskip (1.40.0, Quill #1410 and #1415): a skipped cover goes back to the place it had, on the server, so the place holds
 // after a reload. previous is what skip answered: its review time and its skip mark from before, each a number or null.
@@ -215,6 +229,10 @@ app.post("/api/items/:id/unskip", (req, res) => {
   if (at === undefined || mark === undefined) return res.status(400).json({ error: "Send previous as skip answered it." });
   if (at === null) delete item.reviewOrderAt; else item.reviewOrderAt = at;
   if (mark === null) delete item.skippedAt; else item.skippedAt = mark;
+  // Its hold from before the skip goes back too (part 45); a skip from before part 45 answered none.
+  const hold = (v) => (v == null ? null : Number.isFinite(Number(v)) ? Number(v) : null);
+  if (hold(was.skipUntil) === null) { delete item.skipUntil; delete item.skipJitter; }
+  else { item.skipUntil = hold(was.skipUntil); item.skipJitter = hold(was.skipJitter) ?? 0; }
   store.saveDb();
   res.json({ item });
 });
@@ -258,9 +276,11 @@ app.post("/api/items/:id/decide", (req, res) => {
   if (!["approved", "rejected", "queue"].includes(decision)) return res.status(400).json({ error: "decision must be approved, rejected or queue" });
   // Checked before anything changes (1.40.0): a rating that isn't a number used to save as nothing, without a word.
   if (rating != null && !Number.isFinite(Number(rating))) return res.status(400).json({ error: "rating must be a number from 1 to 10" });
+  if (item.status === "queue" && decision !== "queue") countSwipe(); // a swipe out of the queue (part 45)
   item.status = decision;
   item.decidedAt = decision === "queue" ? null : Date.now();
   delete item.skippedAt; // a decided cover, or one sent back to the queue, isn't skipped any more (1.32.0)
+  delete item.skipUntil; delete item.skipJitter;
   if (rating != null) item.rating = Math.max(1, Math.min(10, Number(rating)));
   if (note != null) item.note = String(note);
   store.saveDb();

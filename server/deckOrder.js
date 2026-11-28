@@ -65,7 +65,24 @@ export function placeAfter(queue, after, seed, movingId = null) {
  * last, in the order they were skipped.
  */
 export function orderDeck({ passing, waiting, skipped }, settings) {
-  if (deckOrderOf(settings) === "recent") return [...passing, ...waiting, ...skipped];
+  const random = deckOrderOf(settings) !== "recent";
   const seed = seedOf(settings) ?? 1;
-  return [...inRandomOrder(passing, seed), ...inRandomOrder(waiting, seed), ...skipped];
+  const base = random ? [...inRandomOrder(passing, seed), ...inRandomOrder(waiting, seed)] : [...passing, ...waiting];
+  // A skip since part 45 (Arjang #1916): the cover is shuffled back in, never within 25 swipes of the skip. It holds a
+  // place counted from the front: the swipes still owed (skipUntil minus her swipes so far) plus its own random spread,
+  // drawn when she skipped. A skip from before part 45 has no skipUntil and stays last, as it was.
+  const swipes = swipesOf(settings);
+  const held = skipped.filter((i) => Number.isFinite(i.skipUntil)).map((i) => ({ i, at: Math.max(0, i.skipUntil - swipes) + (Number(i.skipJitter) || 0) }))
+    .sort((a, b) => a.at - b.at || (a.i.skippedAt || 0) - (b.i.skippedAt || 0));
+  const out = [...base];
+  for (const { i, at } of held) out.splice(Math.min(out.length, at), 0, i);
+  return [...out, ...skipped.filter((i) => !Number.isFinite(i.skipUntil))];
 }
+
+/** How many covers she has swiped or skipped in the queue, ever, in this account (part 45). */
+export function swipesOf(settings) {
+  const n = Number(settings?.deckSwipes);
+  return Number.isInteger(n) && n >= 0 ? n : 0;
+}
+/** At least this many swipes before a skipped cover can come back (Arjang #1916). */
+export const SKIP_GAP = 25;

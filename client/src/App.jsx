@@ -13,7 +13,7 @@ import InfoSheet from "./InfoSheet.jsx";
 import SearchSheet from "./SearchSheet.jsx";
 import LibraryView from "./LibraryView.jsx";
 import RemixSheet from "./RemixSheet.jsx";
-import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu } from "./QueuePicker.jsx";
+import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu, FormatMenu } from "./QueuePicker.jsx";
 import ReorderTheater from "./ReorderTheater.jsx";
 import ShuffleTheater from "./ShuffleTheater.jsx";
 import { STYLE_DEFAULTS, canvasMeasureAt, colorPatch, ensureFonts, lookOf, normalizePlacement, randomizeLayout, registerFonts, renderCover, textBoxes, withDefaults, withLook } from "./renderCover.js";
@@ -95,6 +95,7 @@ export default function App() {
   const [coverMinus, setCoverMinus] = useState(false); // the minus on the cover asks: remove or reorder (1.40.0 part 38)
   const [reorder, setReorder] = useState(false); // the hold-and-drag reorder (1.40.0 part 38)
   const [reelPick, setReelPick] = useState(false); // New Reel's picker (1.40.0 part 44)
+  const [formatAsk, setFormatAsk] = useState(false); // Single, Carousel or Reel, asked by a right swipe (1.40.0 part 45)
   // The reel's safe zone in Story view (1.40.0 part 43): on or off, and how strong, kept on this device.
   const [reelSafe, setReelSafeNow] = useState(() => {
     try { const v = JSON.parse(localStorage.getItem("cr-reel-safe") || "null"); if (v && typeof v === "object") return { on: Boolean(v.on), opacity: Number(v.opacity) || 0.6 }; } catch { /* fine */ }
@@ -529,9 +530,18 @@ export default function App() {
   // heart and X buttons, which send the card off the same way. The card leaves the list the moment it flies, and its
   // decision goes to the server behind it, with a note she typed but didn't post, as one step for Undo up top. One that
   // fails comes back with a toast. Rewind takes back her last swipe in this list and flies the card back in.
+  // 1.40.0 part 45 (Arjang #1915): in the queue a left swipe (and the X) skips; Burn sends a cover to the rejected pile; and
+  // a right swipe on a cover with no format picked yet asks what it is first: Single, Carousel or Reel. Single approves it.
+  // Carousel and Reel open their pickers, and once it has photos, the next right swipe approves it.
+  const burnAt = useRef(0); // when Burn was tapped: the left flight that follows rejects instead of skipping
+  const singleAt = useRef(0); // when Single was picked: the right flight that follows approves
+  const hasFormat = (it) => (it?.slides || []).some((sl) => !sl.deletedAt);
   const canSwipe = (dir) => {
     if (!current || busy || draft || enterFrom) return false;
+    const burning = dir < 0 && Date.now() - burnAt.current < 2500;
+    if (list === "queue" && dir < 0 && !burning) return true; // a skip
     if (current.status === (dir > 0 ? "approved" : "rejected")) { say(dir > 0 ? "Already approved." : "Already passed."); return false; }
+    if (dir > 0 && list === "queue" && !hasFormat(current) && Date.now() - singleAt.current > 2500) { setFormatAsk(true); return false; }
     return true;
   };
   function settle() {
@@ -539,6 +549,10 @@ export default function App() {
     if (!inFlight.current) load({ keep: true }).catch(() => {}); // once all are in, the list matches the server again
   }
   function commitSwipe(dir, id) {
+    const burning = dir < 0 && Date.now() - burnAt.current < 2500;
+    burnAt.current = 0;
+    if (dir > 0) singleAt.current = 0;
+    if (dir < 0 && !burning && list === "queue") return skipCover(id);
     const item = itemsNow.current.find((i) => i.id === id);
     const decision = dir > 0 ? "approved" : "rejected";
     if (!item || item.status === decision) return false;
@@ -658,31 +672,44 @@ export default function App() {
   }, [enterFrom]);
   const flyCard = (dir) => { stageApi.current?.fly(dir); };
   // Something open over the cover: the arrow keys and a trackpad's swipe (1.39.0) leave the deck alone.
-  const overlayOpen = Boolean(draft || zoom || infoOpen || sheet || remixOpen || addMenu || queuePick || theater || dlMenu || postSheet || reelPick || reorder || coverMinus);
+  const overlayOpen = Boolean(draft || zoom || infoOpen || sheet || remixOpen || addMenu || queuePick || theater || dlMenu || postSheet || reelPick || reorder || coverMinus || formatAsk);
   const swipe = view === "cover" && current ? {
     onSwipe: commitSwipe, canSend: canSwipe, onIntent: setIntent, enterFrom, onEntered: () => setEnterFrom(null), wheelOff: overlayOpen,
   } : null;
-  // Skip (1.32.0, room #1248, Quill #1249, the original's skipCover): the whole cover, every photo with it, goes to the very
-  // end of the queue, and nothing else about it changes: no verdict, no field, no new row. The next cover comes up; she
-  // sees this one again only after every other queued cover. Skipping it again sends it to the end again.
-  async function skip() {
-    if (!current || busy || current.status !== "queue") return;
-    const id = current.id;
-    setBusy(true);
-    await attempt(async () => {
-      const { item, previous } = await post(`/api/items/${id}/skip`, {});
-      setItems((prev) => { const was = prev.find((i) => i.id === id); return [...prev.filter((i) => i.id !== id), { ...was, ...item }]; });
-      // The skip is a step Rewind and Undo can take back (1.40.0), when the server says where the cover was.
+  // Skip (1.32.0, room #1248, Quill #1249, the original's skipCover; part 45, Arjang #1916): the whole cover, every photo
+  // with it, is shuffled back into the queue, and nothing else about it changes. It can't come back until she has swiped
+  // at least 25 more covers, unless Rewind brings it back. A left swipe and the X skip; so does the old Skip key.
+  // Answers true: the card leaves at once, and the server's answer follows it.
+  function skipCover(id) {
+    const was = itemsNow.current.find((i) => i.id === id);
+    if (!was || was.status !== "queue") return false;
+    const from = itemsNow.current.findIndex((i) => i.id === id);
+    setItems((prev) => prev.filter((i) => i.id !== id));
+    setIndex((i) => Math.max(0, Math.min(i, itemsNow.current.length - 2)));
+    inFlight.current += 1;
+    post(`/api/items/${id}/skip`, {}).then(({ item, previous, gap }) => {
+      // Back in, at least 25 covers on from where it was, at its own random spread.
+      setItems((prev) => {
+        const rest = prev.filter((i) => i.id !== id);
+        const at = Math.min(rest.length, Math.max(0, from) + (gap ?? 25) + (Number(item.skipJitter) || 0));
+        return [...rest.slice(0, at), { ...was, ...item }, ...rest.slice(at)];
+      });
       if (previous) {
-        const entry = { label: "Skip", itemId: id, skip: true, before: { unskip: previous }, after: { skip: true } };
+        const entry = { label: "Skip", itemId: id, skip: true, swipe: -1, item: was, before: { unskip: previous }, after: { skip: true } };
         history.current.push(entry);
         swipes.current.push(entry);
         bumpHistory();
       }
-      say("Skipped. It's at the end of the queue.");
-    });
-    setBusy(false);
+      say("Skipped. It comes back after at least 25 more covers.");
+    }).catch((e) => {
+      if (!itemsNow.current.some((i) => i.id === id)) bringBack(was, -1);
+      say(`Couldn't skip that cover: ${e.message}`);
+    }).finally(() => settle());
+    return true;
   }
+  const skip = () => { if (current && !busy && current.status === "queue") flyCard(-1); };
+  const burn = () => { if (!current || busy) return; burnAt.current = Date.now(); flyCard(-1); };
+  const pickSingle = () => { setFormatAsk(false); singleAt.current = Date.now(); requestAnimationFrame(() => flyCard(1)); };
   // The remix menu (1.17.0; Rose #796 and #797, Quill #798). Since 1.21.0 (Big Edit item 16) Submit remixes the cover she's
   // on, right away, as one step for Undo. One that can't pick changes nothing, and the sheet stays open to say why.
   // A remix a page from before 1.21.0 started is still made in the background: once it's done, the page puts it right
@@ -1477,7 +1504,7 @@ export default function App() {
                 under={under} underQuoteOn={underQuoteOn} swipe={swipe} swipeRef={stageApi} />
               <div className="behind" inert={draft ? true : undefined}>
                 <SwipeRow item={current} intent={intent} busy={busy || !coverReady} canRewind={canRewind} onRewind={rewind}
-                  onNope={() => flyCard(-1)} onLike={() => flyCard(1)} onSkip={list === "queue" ? skip : null} />
+                  onNope={() => flyCard(-1)} onLike={() => flyCard(1)} onSkip={null} onBurn={list === "queue" ? burn : null} nopeSkips={list === "queue"} />
                 <ActionRow item={current} busy={busy || !coverReady} onRemix={() => setRemixOpen(true)} onDownload={activeSlides.length ? openDlMenu : download}
                   onDownloadAll={activeSlides.length ? downloadAll : null}
                   quote={{ on: quoteOn, locked: !quotesStatus?.unlocked, onTap: tapQuote, onHold: holdQuotes }}
@@ -1568,6 +1595,10 @@ export default function App() {
       {queuePick && current && view === "cover" && (
         <QueuePicker currentId={current.id} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addFromQueue} onClose={closeQueuePick}
           shapes={pickShapes} onShapes={setPickShapes} />
+      )}
+      {formatAsk && current && view === "cover" && (
+        <FormatMenu onSingle={pickSingle} onCarousel={() => { setFormatAsk(false); setAddMenu(true); }}
+          onReel={() => { setFormatAsk(false); setReelPick(true); }} onClose={() => setFormatAsk(false)} />
       )}
       {reelPick && current && view === "cover" && (
         <QueuePicker currentId={current.id} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addReelPhotos} onClose={() => { setReelPick(false); backToPlus(); }}

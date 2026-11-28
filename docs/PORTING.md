@@ -126,6 +126,20 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: left swipe skips, Burn, and Single, Carousel or Reel (part 45, Arjang #1915 to #1917)
+
+| Piece | What a port needs |
+| --- | --- |
+| left swipe and the X (queue) | Skip, not pass. Outside the queue the X still passes. The X reads "Skip: it comes back after at least 25 more covers". |
+| Burn (queue) | The button where Skip was is Burn (a flame): it sends the cover to the rejected pile, the way a pass did. |
+| right swipe and the heart (queue) | On a cover with no carousel photos, nothing moves and "Approve as" opens: Single (approves it now), Carousel (opens the Carousel menu: Pick from shuffle, Pick, Generate, Add, Upload your own) or Reel (opens New Reel, part 44). Once it has photos, a right swipe approves it as before. |
+| skip on the server | `POST /api/items/:id/skip` still marks `skippedAt` and answers `previous`, which now also carries `skipUntil` and `skipJitter` (null when there were none), plus `gap: 25`. Each skip, and each decision out of the queue, adds one to `settings.deckSwipes` (`countSwipe`). The skip sets `skipUntil = deckSwipes + 25` and `skipJitter` = a random whole number from 0 to (queued covers minus 25). |
+| the deck's order (`orderDeck`) | A skipped cover with `skipUntil` is put back in at position (skipUntil minus her swipes, never below 0) plus its jitter, counted from the front of the ordered deck, in both random and recent. So it can't show again until 25 swipes have passed, then it sits at its random spread. A skip from before part 45 (no `skipUntil`) stays last. |
+| unskip (Rewind) | Puts `skipUntil` and `skipJitter` back as `previous` had them, or removes them. A decision, and Pollen approving a cover, removes them. A revision doesn't copy them. |
+| the page | The card leaves at once and goes back into the list at least 25 places on, at its spread. Rewind still brings the last skip back. |
+
+Pick from shuffle already does what #1915 asks of the swipe-to-add carousel: right adds the photo, and the cover's text is off while it's open.
+
 ### Covers: New Reel (part 44, Arjang #1846, #1860)
 
 | Piece | What a port needs |

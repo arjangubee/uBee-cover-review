@@ -10,7 +10,9 @@ import { composePasses, driveLinkFor, parseSong, starsFor, whyProblem } from "./
 // Tinder's row (1.34.0, Arjang Nov 26): Rewind, the X, Skip where Tinder has its star (the queue only), and the heart.
 // The X and the heart send the card off the way a swipe does. While a card moves, the button for where it's going grows
 // and fills, and the rest shrink away; they come back once it's gone.
-export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLike, onSkip }) {
+// 1.40.0 part 45 (Arjang #1915): in the queue the X and a left swipe skip, and the star's place holds Burn, which sends
+// the cover to the rejected pile. Outside the queue the X still passes.
+export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLike, onSkip, onBurn, nopeSkips = false }) {
   const dir = intent?.dir || 0;
   const leading = Boolean(dir) && intent.phase !== "pop";
   const side = (s, name) => ["swipeBtn", "big", name, dir === s && (leading ? "lead" : "pop")].filter(Boolean).join(" ");
@@ -21,10 +23,13 @@ export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLi
         aria-label={canRewind ? "Rewind: take back your last swipe or skip, or bring back the last cover you passed on" : "Rewind: nothing to bring back, Passed is empty"}>
         <Icon name="undo" size={24} />
       </button>
-      <button type="button" className={side(-1, "nope")} onClick={onNope} disabled={busy} aria-label="Pass on this cover" aria-pressed={item.status === "rejected"}>
+      <button type="button" className={side(-1, "nope")} onClick={onNope} disabled={busy}
+        aria-label={nopeSkips ? "Skip: it comes back after at least 25 more covers" : "Pass on this cover"} aria-pressed={nopeSkips ? undefined : item.status === "rejected"}>
         <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" /></svg>
       </button>
-      {onSkip && ( /* 1.32.0 (room #1248, Quill #1249): the whole cover to the end of the queue, nothing else changes */
+      {onBurn ? ( /* 1.40.0 part 45 (Arjang #1915): Burn sends it to the rejected pile */
+        <button type="button" className="swipeBtn skip burn" onClick={onBurn} disabled={busy} aria-label="Burn: send this cover to the rejected pile"><Icon name="flame" size={22} /></button>
+      ) : onSkip && ( /* 1.32.0 (room #1248, Quill #1249): the whole cover to the end of the queue, nothing else changes */
         <button type="button" className="swipeBtn skip" onClick={onSkip} disabled={busy} aria-label="Skip: move this cover to the end of the queue"><Icon name="skip" size={22} /></button>
       )}
       <button type="button" className={side(1, "like")} onClick={onLike} disabled={busy} aria-label="Approve this cover" aria-pressed={item.status === "approved"}>

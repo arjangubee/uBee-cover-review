@@ -388,3 +388,37 @@ export function ShapeFilter({ items, aspects, value, onChange }) {
     </div>
   );
 }
+
+// A right swipe on a cover with no format yet (1.40.0 part 45, Arjang #1915): what it is first. Single approves it as one
+// photo. Carousel opens the Carousel menu (Pick from shuffle, Pick, Generate, Add, Upload your own). Reel opens New Reel.
+export function FormatMenu({ onSingle, onCarousel, onReel, onClose }) {
+  const first = useRef(null);
+  useEffect(() => { first.current?.focus(); }, []);
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === "Escape") { e.preventDefault(); onClose(); } };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="sheetBackdrop" onClick={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div className="sheet addSlideSheet" role="dialog" aria-modal="true" aria-labelledby="formatTitle">
+        <div className="sheetHead">
+          <h2 id="formatTitle">Approve as</h2>
+          <button type="button" className="iconBtn" onClick={onClose} aria-label="Close"><Icon name="close" /></button>
+        </div>
+        <button ref={first} type="button" className="addSlideOption" onClick={onSingle}>
+          <Icon name="photo" size={22} /> Single
+          <span className="optionHint">One photo, approved now</span>
+        </button>
+        <button type="button" className="addSlideOption" onClick={onCarousel}>
+          <Icon name="grid" size={22} /> Carousel
+          <span className="optionHint">Swipe, pick, generate or upload</span>
+        </button>
+        <button type="button" className="addSlideOption" onClick={onReel}>
+          <Icon name="play" size={22} /> Reel
+          <span className="optionHint">Photos for the reel, no bars</span>
+        </button>
+      </div>
+    </div>
+  );
+}

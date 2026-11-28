@@ -2467,31 +2467,32 @@ try {
     assert(A.textColor === "#FB0909" && A.textColorSet === true && B.textColor !== "#FB0909" && !B.textColorSet, "one cover's color stays on that cover");
     assert(A.fontWeight === 500 && A.textFont === "tiktok", `new text starts in TikTok Sans Medium: ${A.textFont} ${A.fontWeight}`);
   });
-  await check("v1.32 Skip sends a queued cover to the very end, past waiting covers too, and changes nothing else (room #1248, Quill #1249)", async () => {
+  await check("v1.32 Skip moves a queued cover on, past waiting covers too, and changes nothing else (room #1248, Quill #1249; part 45: at least 25 covers on)", async () => {
     const a = await newItem("skip-a.png"), b = await newItem("skip-b.png");
     const before = (await (await fetch(`${base}/api/items`)).json()).items;
     const was = before.find((i) => i.id === a.id);
     const r = await postJson(`/api/items/${a.id}/skip`, {});
     assert(r.item.status === "queue" && typeof r.item.skippedAt === "number", `still queued, marked: ${JSON.stringify(r.item).slice(0, 200)}`);
     let list = (await (await fetch(`${base}/api/items`)).json()).items;
-    assert(list.length === before.length && list.at(-1).id === a.id, `last of ${list.length}: ${list.at(-1)?.id}`);
-    const now = list.at(-1);
+    const far = (l, id) => l.findIndex((i) => i.id === id) >= Math.min(25, l.length - 1);
+    assert(list.length === before.length && far(list, a.id), `at least 25 on, of ${list.length}: ${list.findIndex((i) => i.id === a.id)}`);
+    const now = list.find((i) => i.id === a.id);
     for (const k of ["quote", "song", "caption", "textColor", "fontWeight", "description", "why", "slides", "imageUrl"]) {
       assert(JSON.stringify(now[k]) === JSON.stringify(was[k]), `${k} unchanged`);
     }
     await postJson(`/api/items/${b.id}/skip`, {});
     list = (await (await fetch(`${base}/api/items`)).json()).items;
-    assert(list.at(-2).id === a.id && list.at(-1).id === b.id, "a second skip goes after the first");
+    assert(list.findIndex((i) => i.id === a.id) >= Math.min(24, list.length - 1) && far(list, b.id), "a second skip is held 25 on too, and the first has one swipe fewer to wait");
     await postJson(`/api/items/${a.id}/skip`, {});
     list = (await (await fetch(`${base}/api/items`)).json()).items;
-    assert(list.at(-1).id === a.id, "skipping again sends it to the end again");
+    assert(far(list, a.id), "skipping again holds it again");
     const decided = await postJson(`/api/items/${b.id}/decide`, { decision: "approved" });
     assert(decided.item.skippedAt === undefined, "a decision clears the mark");
     const refused = await fetch(`${base}/api/items/${b.id}/skip`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     assert(refused.status === 409, `only a queued cover: ${refused.status}`);
     await postJson(`/api/items/${b.id}/decide`, { decision: "queue" });
   });
-  await check("v1.40 part18 the deck is random or recent: a seeded shuffle that holds, Rewind leads, skips stay last (room #1582, #1583)", async () => {
+  await check("v1.40 part18 the deck is random or recent: a seeded shuffle that holds, Rewind leads, skips are held back (room #1582, #1583)", async () => {
     const ids = (l) => l.map((i) => i.id).join();
     const queue = async () => (await (await fetch(`${base}/api/items`)).json());
     for (let n = 0; n < 6; n++) await newItem(`deck-${n}.png`);
@@ -2508,7 +2509,7 @@ try {
     const victim = a.items.find((i) => !i.skippedAt);
     await postJson(`/api/items/${victim.id}/skip`, {});
     let list = (await queue()).items;
-    assert(list.at(-1).id === victim.id, "a skipped cover is last in a random deck too");
+    assert(list.findIndex((i) => i.id === victim.id) >= Math.min(25, list.length - 1), "a skipped cover is held at least 25 on in a random deck too");
     await postJson(`/api/items/${victim.id}/decide`, { decision: "queue" }); // clears the skip
     // Rewind leads its group.
     const out = list.find((i) => !i.skippedAt && i.id !== victim.id);
@@ -2770,7 +2771,9 @@ try {
   });
   await check("v1.40 Rewind brings a skipped cover back to its exact place, on the server, so it holds after a reload (room #1409, Quill #1410)", async () => {
     const a = await newItem("unskip-a.png"), b = await newItem("unskip-b.png"), c = await newItem("unskip-c.png");
-    const order = async () => (await (await fetch(`${base}/api/items`)).json()).items.map((i) => i.id);
+    const all = async () => (await (await fetch(`${base}/api/items`)).json()).items.map((i) => i.id);
+    // Covers other checks left held after a skip move up as her swipes count (part 45), so the places compared are the rest's.
+    const order = async () => { const list = (await (await fetch(`${base}/api/items`)).json()).items; return list.filter((i) => [a.id, b.id, c.id].includes(i.id) || !Number.isFinite(i.skipUntil)).map((i) => i.id); };
     const before = await order();
     const steps = [];
     for (const it of [a, b, c]) {
@@ -2778,7 +2781,8 @@ try {
       assert(r.previous && "reviewOrderAt" in r.previous && "skippedAt" in r.previous, `skip answers where it was: ${JSON.stringify(r.previous)}`);
       steps.push({ id: it.id, previous: r.previous });
     }
-    assert((await order()).slice(-3).join() === [a.id, b.id, c.id].join(), "three skips sit at the end, in order");
+    const now3 = await all();
+    assert([a, b, c].every((it, k) => now3.indexOf(it.id) >= Math.min(23 + k, now3.length - 1)), "three skips are each held, every swipe since counting down");
     // Last in, first out: each comes back, and the list reads as it did before that skip.
     for (const st of steps.reverse()) {
       const r = await postJson(`/api/items/${st.id}/unskip`, { previous: st.previous });
@@ -3522,6 +3526,29 @@ try {
     await postJson(`/api/items/${b.id}/description`, { text: "sunset on the beach" });
     const r = await postJson(`/api/items/${cover.id}/match`, { ids: [a.id, b.id, cover.id] });
     assert(r.ranked.length === 2 && r.ranked[0].id === b.id && r.ranked[0].score > r.ranked[1].score, `the one sharing words leads, the cover itself is left out: ${JSON.stringify(r)}`);
+  });
+  await check("v1.40 part45 a skip is shuffled back in, never within 25 swipes, and a decision or a skip counts as a swipe (Arjang #1916)", async () => {
+    const { orderDeck } = await import("../server/deckOrder.js");
+    const covers = Array.from({ length: 40 }, (_, i) => ({ id: i + 1 }));
+    const held = { id: 99, skippedAt: 1, skipUntil: 30, skipJitter: 3 };
+    const at = (swipes) => orderDeck({ passing: covers, waiting: [], skipped: [held, { id: 98, skippedAt: 2 }] }, { deckOrder: { order: "recent" }, deckSwipes: swipes }).map((i) => i.id);
+    assert(at(5).indexOf(99) === 28, `25 swipes still owed, plus its spread: ${at(5).indexOf(99)}`);
+    assert(at(30).indexOf(99) === 3, `once she's swiped 25, it's back at its spread: ${at(30).indexOf(99)}`);
+    assert(at(5).at(-1) === 98, "a skip from before part 45 stays last");
+    const it = await newItem("skip45.png");
+    const r = await postJson(`/api/items/${it.id}/skip`, {});
+    assert(r.gap === 25 && Number.isFinite(r.item.skipUntil) && Number.isFinite(r.item.skipJitter) && r.previous.skipUntil === null, `the skip's hold: ${JSON.stringify({ gap: r.gap, u: r.item.skipUntil, j: r.item.skipJitter, p: r.previous })}`);
+    const other = await newItem("skip45-b.png");
+    await postJson(`/api/items/${other.id}/decide`, { decision: "approved" });
+    const again = await postJson(`/api/items/${it.id}/skip`, {});
+    assert(again.item.skipUntil === r.item.skipUntil + 2, `a decision and a skip each count: ${again.item.skipUntil} vs ${r.item.skipUntil}`);
+    const back = await postJson(`/api/items/${it.id}/unskip`, { previous: again.previous });
+    assert(back.item.skipUntil === r.item.skipUntil, "Rewind puts the first hold back");
+    const first = await postJson(`/api/items/${it.id}/unskip`, { previous: r.previous });
+    assert(!("skipUntil" in first.item), "and then none, as before the first skip");
+    const decided = await postJson(`/api/items/${it.id}/decide`, { decision: "approved" });
+    assert(!("skipUntil" in decided.item), "a decision clears any hold");
+    await postJson(`/api/items/${other.id}/decide`, { decision: "queue" });
   });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;

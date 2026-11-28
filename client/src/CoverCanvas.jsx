@@ -95,7 +95,8 @@ export default function CoverCanvas({ item, quoteOn, maxW, maxH, story = false, 
     const W = Math.max(1, Math.round(cssW * dpr)), H = Math.max(1, Math.round(cssH * dpr));
     if (canvas.width !== W) canvas.width = W;
     if (canvas.height !== H) canvas.height = H;
-    const src = story && !slide ? storyCrop(natural.w, natural.h, item.storyPanX, item.storyPanY) : place?.src || null;
+    // Story view is the reel: the cover at her framing, each carousel photo centered, all filling 9:16 with no bars (part 44).
+    const src = story ? storyCrop(natural.w, natural.h, slide ? 50 : item.storyPanX, slide ? 50 : item.storyPanY) : place?.src || null;
     const bars = !story && place?.bars ? place.bars : null;
     const edit = (!slide && item.imageEdit) || {}; // contrast and mosaics belong to the cover photo
     // The photo with its contrast and mosaic is drawn once per change; text redraws on top of it.

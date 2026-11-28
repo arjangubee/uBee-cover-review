@@ -3515,6 +3515,14 @@ try {
     const r = await postJson("/api/photos/aspects", { ids: [it.id, 999999] });
     assert(r.aspects[it.id] === "1:1" && r.aspects[999999] === null, `a 1 px PNG is square, a missing cover unknown: ${JSON.stringify(r)}`);
   });
+  await check("v1.40 part44 New Reel's Match ranks photos by the cover's words, best first (Arjang #1846)", async () => {
+    const cover = await newItem("kestrel.png");
+    await postJson(`/api/items/${cover.id}/description`, { text: "golden hour beach sunset" });
+    const a = await newItem("alpha.png"), b = await newItem("bravo.png");
+    await postJson(`/api/items/${b.id}/description`, { text: "sunset on the beach" });
+    const r = await postJson(`/api/items/${cover.id}/match`, { ids: [a.id, b.id, cover.id] });
+    assert(r.ranked.length === 2 && r.ranked[0].id === b.id && r.ranked[0].score > r.ranked[1].score, `the one sharing words leads, the cover itself is left out: ${JSON.stringify(r)}`);
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

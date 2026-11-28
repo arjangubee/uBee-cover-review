@@ -645,6 +645,16 @@ export function registerFull(app, upload) {
     res.json({ item });
   });
 
+  // New Reel's Match (1.40.0 part 44, Arjang #1846): the photos ranked by how well their words fit this cover's text (its
+  // quote while it's on, its description and title), the same match Generate uses. Answers ids, best first, with scores.
+  app.post("/api/items/:id/match", (req, res) => {
+    const item = mustItem(req, res); if (!item) return;
+    const ids = new Set(Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 2000).map(Number) : []);
+    const cands = store.db.items.filter((i) => i.id !== item.id && ids.has(i.id));
+    const text = [overlayTextOf(item), item.description, item.title].filter(Boolean).join(" ");
+    res.json({ ranked: rankPhotos(text, cands, item.id * 31).map((p) => ({ id: p.id, score: p.score })) });
+  });
+
   // Pick's filter by shape (1.40.0 part 42, Arjang's call 18): each photo's ratio, read from its file's first bytes.
   // { ids: [...] } answers { aspects: { id: "3:4" | ... | null } }; null is a photo whose size can't be read here.
   app.post("/api/photos/aspects", (req, res) => {

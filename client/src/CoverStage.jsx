@@ -36,7 +36,7 @@ export default function CoverStage({
   const canvasRef = useRef(null);
   const [stageW, setStageW] = useState(390);
   const total = 1 + slides.length;
-  const single = editing || story || total === 1;
+  const single = editing || total === 1; // Story view steps through the carousel too, as the reel (1.40.0 part 44)
   // The deck holds each text box inside the safe rectangle until she drags it (1.13.8); the story view never does.
   const safe = !story;
 
@@ -708,7 +708,7 @@ export default function CoverStage({
 
   // slideAt null is the cover; a number is that carousel photo, drawn with the text she put on it (1.20.0).
   const cover = (maxW, maxH, slideAt = null) => (
-    <CoverCanvas item={item} quoteOn={quoteOn} maxW={maxW} maxH={maxH} story={story && slideAt === null} safe={safe} free={free} slideAt={slideAt}
+    <CoverCanvas item={item} quoteOn={quoteOn} maxW={maxW} maxH={maxH} story={story} safe={safe} free={free} slideAt={slideAt}
       canvasRef={single || slideAt === null ? canvasRef : undefined} onDrawn={slideAt === null ? drawn : undefined}
       className={[editing && "editing", pickMode && "picking"].filter(Boolean).join(" ")}>
       {({ cssW, cssH }) => (
@@ -723,7 +723,7 @@ export default function CoverStage({
             const b = boxesAt(cssW, cssH, slideAt).find((x) => x.index === lift.index);
             return b ? <div className="liftRing" aria-hidden="true" style={{ left: b.left - 8, top: b.top - 8, width: b.right - b.left + 16, height: b.bottom - b.top + 16 }} /> : null;
           })()}
-          {story && slideAt === null && reelSafe != null && <ReelSafeZone opacity={reelSafe} />}
+          {story && reelSafe != null && <ReelSafeZone opacity={reelSafe} />}
           {editing && slideAt === null && (item.imageEdit?.mosaics || []).map((m, i) => (
             <MosaicBox key={i} m={m} cssW={cssW} cssH={cssH}
               onChange={(next) => onMosaicsChange((item.imageEdit.mosaics || []).map((x, j) => (j === i ? next : x)))}

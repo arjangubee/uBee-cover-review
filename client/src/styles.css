@@ -863,3 +863,12 @@ input[type="range"].glassRange::-moz-range-progress { height: 8px; border-radius
 input[type="range"].glassRange::-webkit-slider-thumb { -webkit-appearance: none; width: 26px; height: 26px; margin-top: -9px; border-radius: 50%; background: rgba(255, 255, 255, 0.7); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9), 0 2px 8px rgba(0, 0, 0, 0.4); -webkit-backdrop-filter: blur(6px); backdrop-filter: blur(6px); }
 input[type="range"].glassRange::-moz-range-thumb { width: 26px; height: 26px; border: 0; border-radius: 50%; background: rgba(255, 255, 255, 0.7); box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.9), 0 2px 8px rgba(0, 0, 0, 0.4); }
 @media (prefers-reduced-motion: reduce) { .reelSafe { animation: none; transition: none; } }
+/* New Reel (1.40.0 part 44): where photos come from, then Search, Shuffle and Match, all in the picker's padding. */
+.reelSources, .reelTools { display: flex; gap: 8px; margin: 0 16px 10px; }
+.reelSources .reelSrc { flex: 1; min-height: 44px; border: 1px solid var(--line-strong); border-radius: 12px; background: none; color: var(--text-2); font-size: 15px; font-weight: 600; }
+.reelSources .reelSrc.on { border-color: #fff; color: #fff; }
+.reelSources .reelSrc:disabled { color: var(--off); border-style: dashed; }
+.reelSearch { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 12px; color: var(--muted); }
+.reelSearch input { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font-size: 16px; outline: none; }
+.reelTool { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 12px; background: none; color: var(--text-2); font-size: 15px; font-weight: 600; }
+.reelTool.on { border-color: #fff; color: #fff; }

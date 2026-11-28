@@ -126,6 +126,16 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: New Reel (part 44, Arjang #1846, #1860)
+
+| Piece | What a port needs |
+| --- | --- |
+| Plus menu | A New Reel option ("Photos for the reel, no bars"). |
+| picker | Choose From Queue in reel mode (`QueuePicker` with `reel`): title New Reel, one Library list (queue and approved), its shape pills set to the cover's own shape at first (her own pick, not the shared one from part 42). Sources: uBee photos, Camera roll (the phone's picker; the photo joins and Story view opens), and uBee videos, disabled until the Drive folders exist. Tools: Search (every word found in a photo's title, description or quote), Shuffle (a truly random order from `crypto.getRandomValues`, new on every tap) and Match. |
+| `POST /api/items/:id/match` (new) | Body `{ ids }`. Answers `{ ranked: [{ id, score }] }`, best first: `rankPhotos` on the cover's overlay text, description and title, the cover itself left out. |
+| Add | The picks join the carousel (`slides/from`, as Pick does), since the reel is made from the cover and its photos, then Story view opens on the cover. |
+| Story view is the reel editor | It now steps through the carousel like the deck. Every photo fills 9:16 with no bars: the cover at her Story framing, each carousel photo centered (part 39's frame and bars apply to the deck, not here). The safe zone (part 43) shows on every photo. |
+
 ### Covers: the reel's safe zone in Story view (part 43, Arjang #1860)
 
 Page only (`client/src/ReelSafeZone.jsx`, `StoryControls`). Story view gets a Safe zone switch; while it's on, a glass

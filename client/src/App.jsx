@@ -94,6 +94,7 @@ export default function App() {
   const [dlMenu, setDlMenu] = useState(false); // the carousel's Download menu (1.40.0 part 27)
   const [coverMinus, setCoverMinus] = useState(false); // the minus on the cover asks: remove or reorder (1.40.0 part 38)
   const [reorder, setReorder] = useState(false); // the hold-and-drag reorder (1.40.0 part 38)
+  const [reelPick, setReelPick] = useState(false); // New Reel's picker (1.40.0 part 44)
   // The reel's safe zone in Story view (1.40.0 part 43): on or off, and how strong, kept on this device.
   const [reelSafe, setReelSafeNow] = useState(() => {
     try { const v = JSON.parse(localStorage.getItem("cr-reel-safe") || "null"); if (v && typeof v === "object") return { on: Boolean(v.on), opacity: Number(v.opacity) || 0.6 }; } catch { /* fine */ }
@@ -657,7 +658,7 @@ export default function App() {
   }, [enterFrom]);
   const flyCard = (dir) => { stageApi.current?.fly(dir); };
   // Something open over the cover: the arrow keys and a trackpad's swipe (1.39.0) leave the deck alone.
-  const overlayOpen = Boolean(draft || zoom || infoOpen || sheet || remixOpen || addMenu || queuePick || theater || dlMenu || postSheet);
+  const overlayOpen = Boolean(draft || zoom || infoOpen || sheet || remixOpen || addMenu || queuePick || theater || dlMenu || postSheet || reelPick || reorder || coverMinus);
   const swipe = view === "cover" && current ? {
     onSwipe: commitSwipe, canSend: canSwipe, onIntent: setIntent, enterFrom, onEntered: () => setEnterFrom(null), wheelOff: overlayOpen,
   } : null;
@@ -1009,6 +1010,12 @@ export default function App() {
   const backToPlus = () => requestAnimationFrame(() => document.querySelector('button[aria-label="Add a slide"]')?.focus({ preventScroll: true }));
   const closeAddMenu = () => { setAddMenu(false); backToPlus(); };
   const closeQueuePick = () => { setQueuePick(false); backToPlus(); };
+  // New Reel (1.40.0 part 44, Arjang #1846): the photos she picks join the cover's carousel, which is what the reel is
+  // made of, and Story view opens as the reel editor, where every photo fills 9:16 with no bars.
+  const toReel = () => { setReelPick(false); setSlide(0); setStory(true); };
+  const addReelPhotos = async (ids) => { const why = await addFromQueue(ids); if (!why) toReel(); return why; };
+  const addReelFile = async (file) => { setReelPick(false); await addSlide(file); toReel(); };
+  const matchFor = async (ids) => (await post(`/api/items/${current.id}/match`, { ids })).ranked || [];
   const closeTheater = () => { setTheater(false); backToPlus(); };
   // Choose From Queue: the photos she picked join this carousel, in the order she tapped them, as one step for Undo. They
   // land after its last photo, and the screen goes to the first of them. Answers why they didn't join, for the picker.
@@ -1432,7 +1439,7 @@ export default function App() {
           onSchedule={(ids, stop) => setSheet({ items: items.filter((i) => ids.includes(i.id)), stop })} loadError={loadErrorBar} listFailed={Boolean(loadError?.items)} />
       ) : (
         <>
-        <main className="review" inert={zoom || remixOpen || addMenu || queuePick || theater || postSheet ? true : undefined}>
+        <main className="review" inert={zoom || remixOpen || addMenu || queuePick || theater || postSheet || reelPick || reorder ? true : undefined}>
           <CoverHeader list={list} count={counts?.[list] ?? items.length} position={index + 1} total={items.length}
             canUndo={history.current.canUndo()} canRedo={history.current.canRedo()} locked={Boolean(draft)} away={playerUp}
             onBack={showLibrary} onInfo={() => setInfoOpen(true)} onSearch={() => setSearchOpen(true)} onUndo={() => step("undo")} onRedo={() => step("redo")} />
@@ -1555,11 +1562,16 @@ export default function App() {
 
       {addMenu && current && view === "cover" && (
         <AddSlideMenu room={CAROUSEL_MAX - 1 - activeSlides.length} onFile={addSlide} onClose={closeAddMenu} onGenerate={generateSlides}
-          onQueue={() => { setAddMenu(false); setQueuePick(true); }} onShuffle={() => { setAddMenu(false); setTheater(true); }} onUploadOwn={uploadOwn} />
+          onQueue={() => { setAddMenu(false); setQueuePick(true); }} onShuffle={() => { setAddMenu(false); setTheater(true); }} onUploadOwn={uploadOwn}
+          onNewReel={() => { setAddMenu(false); setReelPick(true); }} />
       )}
       {queuePick && current && view === "cover" && (
         <QueuePicker currentId={current.id} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addFromQueue} onClose={closeQueuePick}
           shapes={pickShapes} onShapes={setPickShapes} />
+      )}
+      {reelPick && current && view === "cover" && (
+        <QueuePicker currentId={current.id} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addReelPhotos} onClose={() => { setReelPick(false); backToPlus(); }}
+          reel={{ cover: current, onMatch: matchFor, onFile: addReelFile }} />
       )}
       {theater && current && view === "cover" && (
         <ShuffleTheater cover={current} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addFromQueue} onClose={closeTheater}

@@ -11,7 +11,7 @@ const PEEK_MS = 350; // a press this long shows the photo whole; a shorter one i
 // Pick from shuffle. Generate takes as many photos as she sets, the ones that best match the text on the cover. Pick is
 // Choose From Queue. Add is her phone's own picker (Photo Library, Take Photo or Video, Choose File, and Google Drive under
 // Browse when its app is on the phone). Pick from shuffle swipes through the queue one photo at a time.
-export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onUploadOwn, onClose }) {
+export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onUploadOwn, onNewReel, onClose }) {
   const fileRef = useRef(null);
   const ownRef = useRef(null);
   const [wantQuote, setWantQuote] = useState(true);
@@ -65,6 +65,12 @@ export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onU
         <button type="button" className="addSlideOption" disabled={full || generating} onClick={onShuffle}>
           <Icon name="shuffle" size={22} /> Pick from shuffle
         </button>
+        {onNewReel && (
+          <button type="button" className="addSlideOption" disabled={full || generating} onClick={onNewReel}>
+            <Icon name="play" size={22} /> New Reel
+            <span className="optionHint">Photos for the reel, no bars</span>
+          </button>
+        )}
         <input ref={fileRef} type="file" accept="image/*,video/*" hidden
           onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) { onClose(); onFile(f); } }} />
         {/* Upload your own (1.40.0 part 20, Arjang #1596): her photo becomes this cover's photo, with Get quote on by default. */}
@@ -95,7 +101,11 @@ export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onU
 // differently from the queue: a tap picks a photo, with a thin white border, and a second tap lets it go. Holding a
 // photo shows it whole until she lets go, and never picks it. She can pick as many as the carousel has room for, and
 // they join in the order she tapped them. onAdd answers why they didn't join, or nothing once they did.
-export default function QueuePicker({ currentId, room, onAdd, onClose, shapes = [], onShapes }) {
+// New Reel (1.40.0 part 44, Arjang #1846 and #1860) is this picker in reel mode (reel = { cover, onMatch, onFile }): one
+// Library list, its shapes set to the cover's own at first, with Search (words in a photo's title, description and quote),
+// Shuffle (a truly random order, again on every tap) and Match (best fit to the cover's text first). Camera roll adds from
+// the phone; uBee videos waits for the Drive folders. What she adds opens in Story view, the reel editor, with no bars.
+export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: sharedShapes = [], onShapes: setSharedShapes, reel = null }) {
   const [lists, setLists] = useState(null);
   const [failed, setFailed] = useState(null);
   const [picked, setPicked] = useState([]);
@@ -189,16 +199,73 @@ export default function QueuePicker({ currentId, room, onAdd, onClose, shapes = 
     </div>
   );
   const all = lists ? [...lists.queue, ...lists.approved] : [];
-  const aspects = useAspects(all);
-  const sections = lists ? [["queue", "Queue", byShape(lists.queue, aspects, shapes)], ["approved", "Approved", byShape(lists.approved, aspects, shapes)]] : [];
+  const aspects = useAspects(reel ? [...all, reel.cover] : all);
+  // In reel mode the shapes are its own, starting at the cover's shape once it's known.
+  const [reelShapes, setReelShapes] = useState(null);
+  const coverShape = reel ? aspects[reel.cover.id] : null;
+  useEffect(() => { if (reel && reelShapes === null && coverShape !== undefined) setReelShapes(coverShape ? [coverShape] : []); }, [coverShape]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shapes = reel ? reelShapes || [] : sharedShapes;
+  const onShapes = reel ? setReelShapes : setSharedShapes;
+  const [query, setQuery] = useState("");
+  const [order, setOrder] = useState(null); // { kind: "shuffle" | "match", ids, scores? }
+  const [matching, setMatching] = useState(false);
+  const fileRef = useRef(null);
+  const reshuffle = () => {
+    const ids = all.map((it) => it.id);
+    const r = new Uint32Array(ids.length);
+    crypto.getRandomValues(r);
+    for (let i = ids.length - 1; i > 0; i--) { const j = r[i] % (i + 1); [ids[i], ids[j]] = [ids[j], ids[i]]; }
+    setOrder({ kind: "shuffle", ids });
+    setNote("Shuffled. Tap Shuffle again for another order.");
+  };
+  const match = async () => {
+    if (matching) return;
+    setMatching(true);
+    try {
+      const ranked = await reel.onMatch(all.map((it) => it.id));
+      const hits = ranked.filter((r) => r.score > 0).length;
+      setOrder({ kind: "match", ids: ranked.map((r) => r.id) });
+      setNote(hits ? `${hits} ${hits === 1 ? "photo shares" : "photos share"} words with this cover. They're first.` : "None share a word with this cover's text yet.");
+    } catch (e) { setNote(e.message); } finally { setMatching(false); }
+  };
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  const found = (it) => !words.length || words.every((w) => [it.title, it.description, it.quote].join(" ").toLowerCase().includes(w));
+  const ordered = (items) => {
+    if (!order) return items;
+    const at = new Map(order.ids.map((id, i) => [id, i]));
+    return [...items].sort((a, b) => (at.get(a.id) ?? 1e9) - (at.get(b.id) ?? 1e9));
+  };
+  const sections = !lists ? [] : reel
+    ? [["library", "Library", ordered(byShape(all, aspects, shapes).filter(found))]]
+    : [["queue", "Queue", byShape(lists.queue, aspects, shapes)], ["approved", "Approved", byShape(lists.approved, aspects, shapes)]];
   return (
     <div className="sheetBackdrop" onClick={(e) => { if (e.target === e.currentTarget && !adding) onClose(); }}>
       <div className="sheet qpSheet" role="dialog" aria-modal="true" aria-labelledby="pickTitle" aria-describedby="qpHint">
         <div className="qpHead">
-          <h2 id="pickTitle">Choose From Queue</h2>
+          <h2 id="pickTitle">{reel ? "New Reel" : "Choose From Queue"}</h2>
           <button ref={closeRef} type="button" className="iconBtn" onClick={onClose} disabled={adding} aria-label="Close"><Icon name="close" /></button>
         </div>
-        <p className="hint qpHint" id="qpHint">Tap a photo to pick it, and tap again to let it go. Hold one to see it whole. They join in the order you tap them.</p>
+        <p className="hint qpHint" id="qpHint">{reel
+          ? "Tap photos for the reel, in the order you want them. Each fills the reel's 9:16 frame, with no bars."
+          : "Tap a photo to pick it, and tap again to let it go. Hold one to see it whole. They join in the order you tap them."}</p>
+        {reel && (
+          <>
+            <div className="reelSources" role="group" aria-label="Where the photos come from">
+              <button type="button" className="reelSrc on" aria-pressed="true">uBee photos</button>
+              <button type="button" className="reelSrc" onClick={() => fileRef.current?.click()} disabled={adding}>Camera roll</button>
+              <button type="button" className="reelSrc" disabled title="The uBee video library fills from Google Drive folders, which aren't set up yet.">uBee videos</button>
+              <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files[0]; e.target.value = ""; if (f) reel.onFile(f); }} />
+            </div>
+            <div className="reelTools">
+              <label className="reelSearch">
+                <Icon name="search" size={18} />
+                <input type="search" value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" aria-label="Search photos" />
+              </label>
+              <button type="button" className={order?.kind === "shuffle" ? "reelTool on" : "reelTool"} onClick={reshuffle} disabled={!lists}><Icon name="shuffle" size={18} /> Shuffle</button>
+              <button type="button" className={order?.kind === "match" ? "reelTool on" : "reelTool"} onClick={match} disabled={!lists || matching}><Icon name="sparkle" size={18} /> {matching ? "Matching" : "Match"}</button>
+            </div>
+          </>
+        )}
         {lists && onShapes && <ShapeFilter items={all} aspects={aspects} value={shapes} onChange={onShapes} />}
         <div className="qpBody">
           {failed && <p className="problem" role="alert">{failed}</p>}

@@ -1,7 +1,7 @@
 // Client logic checked without a browser: the layout math that puts the quote on the posted cover where
 // the review deck shows it, the words the Approved grid uses, and the new-version check for hosted copies.
 // Run: node scripts/render-test.mjs
-import { strokeColorFor, textBlurOf, textStrokeOf, LANDSCAPE_MIN_WIDTH, autoLines, rewrapWidth, FONT_CSS, FONT_LABELS, HALF_PRESETS, PREVIEW_WIDTH, STYLE_DEFAULTS, autoLineCount, balanceLines, colorPatch, contrastPixel, coverLayout, drawCover, estimatedLineCount, insideSafeZone, lookOf, mosaicRects, normalizePlacement, presetOn, randomizeLayout, registerFonts, safeZoneFor, textBoxes, textHitBoxes, withLook } from "../client/src/renderCover.js";
+import { REEL_KEYS, reelView, strokeColorFor, textBlurOf, textStrokeOf, LANDSCAPE_MIN_WIDTH, autoLines, rewrapWidth, FONT_CSS, FONT_LABELS, HALF_PRESETS, PREVIEW_WIDTH, STYLE_DEFAULTS, autoLineCount, balanceLines, colorPatch, contrastPixel, coverLayout, drawCover, estimatedLineCount, insideSafeZone, lookOf, mosaicRects, normalizePlacement, presetOn, randomizeLayout, registerFonts, safeZoneFor, textBoxes, textHitBoxes, withLook } from "../client/src/renderCover.js";
 import { createHistory } from "../client/src/undo.js";
 import { globalHide, overlayOf, ownQuote, quoteShown } from "../client/src/quoteOverlay.js";
 import { aspectLabel, RANDOM_LAYOUTS, ZOOM_REST, changedFields, displayTitle, parseSong, randomEditorialLayout, spotifyEmbedUrl, starsFor, storyCrop, valueForStars, zoomPan, zoomSettle, zoomTo } from "../client/src/reviewMath.js";
@@ -946,6 +946,15 @@ check("v1.40 part59 blur and stroke start at 1 px on an exact box, 0 on an older
   assert(textBlurOf({}) === 0 && textStrokeOf({ layoutV: 1, textStroke: -1 }) === 0, "decided covers draw as before");
   assert(textBlurOf({ layoutV: 2, textBlur: 0 }) === 0 && textStrokeOf({ layoutV: 1, textStroke: 6 }) === 6, "her own value wins");
   assert(strokeColorFor("#FFFFFF").startsWith("rgba(0") && strokeColorFor("#000000").startsWith("rgba(255") && strokeColorFor("#3D2BE6").startsWith("rgba(255"), "the stroke contrasts with the text");
+});
+
+check("v1.40 part60 an unlinked reel draws with its own text; a linked one draws the post (Arjang Nov 29 item 27)", () => {
+  const post = { id: 1, quote: "post words", textColor: "#FAFFB4", fontSize: 90, extraTexts: [{ quote: "box" }], showQuote: true, imageUrl: "x.jpg" };
+  assert(reelView(post) === post && reelView({ ...post, reel: { unlinked: false, quote: "no" } }).quote === "post words", "a linked reel is the post");
+  const own = reelView({ ...post, reel: { unlinked: true, quote: "reel words", showQuote: false, textColor: "#3D2BE6", extraTexts: [] } });
+  assert(own.quote === "reel words" && own.showQuote === false && own.showQuoteSet === true && own.textColor === "#3D2BE6" && own.extraTexts.length === 0, JSON.stringify(own));
+  assert(own.fontSize === 90 && own.imageUrl === "x.jpg", "fields the reel never set come from the post, and the photo is the same");
+  assert(REEL_KEYS.includes("textBlur") && REEL_KEYS.includes("layoutV") && !REEL_KEYS.includes("quote"), "the reel keeps every text style");
 });
 
 console.log(failed ? "RENDER TEST FAILED" : "RENDER TEST OK");

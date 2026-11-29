@@ -126,6 +126,17 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the Reel's own size and its own text (part 60, Arjang Nov 29 items 26, 27)
+
+| Piece | What a port needs |
+| --- | --- |
+| 26: the Reel's stage | In the Reel the stage is 9:16 at the full width (`stageH = stageW * 16 / 9`), with no side bars. The Post keeps 4:5. |
+| 27: when it unlinks | The moment a Reel has more than one photo (a carousel picked in the Post and then Reel, or a photo added in the Reel, or Join carousel while in the Reel), the page calls `POST /api/items/:id/reel-unlink`. It copies the post's text once into `item.reel`: `{ unlinked: true, unlinkedAt, quote, showQuote, extraTexts, ...REEL_KEYS }`. A second call keeps what's there. |
+| `REEL_KEYS` | `textColor textFont textAlign fontSize fontWeight opacity horizontalPosition verticalPosition lineCount textWidth textHeight widthScale heightScale layoutV textBlur textStroke`, the same list on the server (`server/full.js`) and the page (`renderCover.js`). |
+| `POST /api/items/:id/reel-style` | Changes only `item.reel`: `textColor` (hex, also saved to her colors), `textFont`, `textAlign`, the numbers (same clamps as `/style`), `extraTexts` (same cleaning), `quote` (500 chars), `showQuote`. Answers `{ item }`. The post's `/style` and `/edit` never touch `item.reel`. |
+| drawing | `reelView(item)` answers the item unchanged unless `item.reel.unlinked`; then it lays the reel's fields over it (`showQuoteSet: true`). In the Reel tab the stage, the editor, the drag, Randomize layout and the T tap all read and write the reel's side. A note and photo edits stay the post's. Undo takes back a reel change as a reel change. |
+| posting | Schedule Post draws the cover and each carousel photo twice when the reel is unlinked: the post's drawings as before, and the reel's at `POST /api/items/:id/render?kind=reel` and `/render-slide/:at?kind=reel` (kept as `pollenReelRender` and `pollenReelSlides`, files `ID-reel.jpg` and `ID-reel-slide-AT.jpg`). The reel's request to Pollen goes with the reel's drawings; until they're there it answers 409 "The reel wasn't drawn yet." |
+
 ### Covers: text blur and stroke (part 59, Arjang Nov 29 item 20)
 
 | Piece | What a port needs |

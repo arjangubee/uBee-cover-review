@@ -48,7 +48,8 @@ export default function CoverStage({
     ro.observe(el);
     return () => ro.disconnect();
   }, []);
-  const stageH = Math.round((stageW * 5) / 4);
+  // The Reel fills the width at 9:16, with no bars down the sides (1.40.0 part 60, Arjang Nov 29 item 26). Post stays 4:5.
+  const stageH = Math.round(story ? (stageW * 16) / 9 : (stageW * 5) / 4);
   const slideW = stageW; // every slide pages full width, like a carousel post
   // A tap shows the next photo or the one before (1.34.0, like Tinder: a sideways drag is a swipe now). The steppers
   // under the cover and Shift+arrow keys move it too.

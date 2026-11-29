@@ -1552,6 +1552,58 @@ try {
       await (await fetch(`${base}/api/pollen/channels?refresh=1`)).json();
     }
   });
+  await check("v1.40 part60 a reel with its own text: Post edits never touch it, and Pollen gets the reel's own drawings (Arjang Nov 29 items 26, 27)", async () => {
+    hive.scheduleAt = true;
+    hive.songs = true;
+    await postJson(`/api/songs/folder`, { folder: SONGS });
+    try {
+      await (await fetch(`${base}/api/pollen/channels?refresh=1`)).json();
+      const form = new FormData();
+      form.append("photos", new Blob([PNG_1PX], { type: "image/png" }), "reel60.png");
+      const item = (await (await fetch(`${base}/api/items/upload`, { method: "POST", body: form })).json()).created[0];
+      await postJson(`/api/items/${item.id}/edit`, { caption: "two places", song: "Artist A - Song A", quote: "the post's words" });
+      await postJson(`/api/items/${item.id}/style`, { textColor: "#FAFFB4", fontSize: 90, extraTexts: [{ quote: "a box" }] });
+      const u = await postJson(`/api/items/${item.id}/reel-unlink`, {});
+      assert(u.unlinked === true && u.item.reel.unlinked && u.item.reel.quote === "the post's words" && u.item.reel.textColor === "#FAFFB4" && u.item.reel.fontSize === 90
+        && u.item.reel.extraTexts.length === 1 && u.item.reel.extraTexts[0].quote === "a box", `the reel starts as a copy of the post: ${JSON.stringify(u.item.reel)}`);
+      const s = await postJson(`/api/items/${item.id}/reel-style`, { textColor: "#3d2be6", fontSize: 140, quote: "the reel's words", extraTexts: [] });
+      assert(s.item.reel.textColor === "#3D2BE6" && s.item.reel.fontSize === 140 && s.item.reel.quote === "the reel's words" && s.item.reel.extraTexts.length === 0,
+        `the reel changes: ${JSON.stringify(s.item.reel)}`);
+      assert(s.item.textColor === "#FAFFB4" && s.item.fontSize === 90 && s.item.quote === "the post's words" && s.item.extraTexts.length === 1, "the post doesn't");
+      await postJson(`/api/items/${item.id}/style`, { textColor: "#E94151" });
+      await postJson(`/api/items/${item.id}/edit`, { quote: "the post changed" });
+      const again = await postJson(`/api/items/${item.id}/reel-unlink`, {});
+      assert(again.unlinked === false && again.item.reel.textColor === "#3D2BE6" && again.item.reel.quote === "the reel's words", "Post edits never reach the reel, and a second unlink keeps it");
+      const slideForm = new FormData();
+      slideForm.append("slide", new Blob([PNG_1PX], { type: "image/png" }), "reel60-slide.png");
+      await fetch(`${base}/api/items/${item.id}/slides`, { method: "POST", body: slideForm });
+      const REEL_JPEG = Buffer.concat([TINY_JPEG, Buffer.from("reel")]);
+      const up = (path, buf) => { const f = new FormData(); f.append("image", new Blob([buf], { type: "image/jpeg" }), "x.jpg"); return fetch(`${base}${path}`, { method: "POST", body: f }).then((r) => r.json()); };
+      await up(`/api/items/${item.id}/render`, TINY_JPEG);
+      await up(`/api/items/${item.id}/render-slide/0`, TINY_JPEG);
+      const at = (h) => new Date(Date.now() + h * 3600000).toISOString();
+      const send = () => post("/api/pollen/schedule-post", { itemId: item.id, channelIds: [CH_IG], post: { at: at(40) }, reel: { at: at(41), trial: false } });
+      const before = hive.submits;
+      const notDrawn = await send();
+      assert(notDrawn.status === 409 && /reel wasn't drawn/.test((await notDrawn.json()).error) && hive.submits === before, "the reel's own drawing comes first");
+      const rr0 = await up(`/api/items/${item.id}/render?kind=reel`, REEL_JPEG);
+      assert(rr0.ok && /-reel\.jpg$/.test(rr0.render.file), JSON.stringify(rr0));
+      const noSlides = await send();
+      assert(noSlides.status === 409 && /reel's photos weren't drawn/.test((await noSlides.json()).error) && hive.submits === before, "and its photos too");
+      await up(`/api/items/${item.id}/render-slide/0?kind=reel`, REEL_JPEG);
+      const out = await (await send()).json();
+      assert(out.ok && out.results.post.status === "waiting" && out.results.reel.status === "waiting" && hive.submits === before + 2, JSON.stringify(out).slice(0, 300));
+      const rp = hive.requests.find((x) => x.client_key === out.item.pollen.clientKey), rr = hive.requests.find((x) => x.client_key === out.item.pollenReel.clientKey);
+      const cover = (r) => hive.uploads[`cr-1/${r.client_key}.jpg`];
+      assert(cover(rp)?.equals(TINY_JPEG) && hive.uploads[rp.slides[0].path]?.equals(TINY_JPEG), "the post goes with the post's drawings");
+      assert(cover(rr)?.equals(REEL_JPEG) && hive.uploads[rr.slides[0].path]?.equals(REEL_JPEG), "the reel goes with its own");
+    } finally {
+      hive.scheduleAt = false;
+      hive.songs = false;
+      await postJson(`/api/songs/folder`, { folder: null });
+      await (await fetch(`${base}/api/pollen/channels?refresh=1`)).json();
+    }
+  });
   await check("v1.21 Post now waits until the Bee Hive says Pollen can post right away, and Schedule goes as before", async () => {
     // Big Edit item 28: the sheet's Schedule switch is on by default; off, the button posts now. Like songs in 1.11, a
     // cover goes out right away only once the Bee Hive's hello says Pollen takes it (features.post_now).

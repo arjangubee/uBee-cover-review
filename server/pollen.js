@@ -164,16 +164,18 @@ export function jpegSize(buf) {
   return null;
 }
 
-function saveRender(item, buf) {
+// kind "reel" (1.40.0 part 60): the reel's own drawing, with the reel's own text, once the reel is unlinked from the post.
+function saveRender(item, buf, kind = "post") {
   const size = jpegSize(buf);
   if (!size || !size.width || !size.height) throw new HiveError("The cover has to be a JPEG.", 400);
   const RENDER_DIR = rendersDir(); // the signed-in account's own renders (1.15.0)
-  const file = `${item.id}.jpg`;
+  const reel = kind === "reel", field = reel ? "pollenReelRender" : "pollenRender";
+  const file = reel ? `${item.id}-reel.jpg` : `${item.id}.jpg`;
   writeFileSync(join(RENDER_DIR, `${file}.tmp`), buf);
   renameSync(join(RENDER_DIR, `${file}.tmp`), join(RENDER_DIR, file));
-  item.pollenRender = { file, width: size.width, height: size.height, bytes: buf.length, at: Date.now() };
+  item[field] = { file, width: size.width, height: size.height, bytes: buf.length, at: Date.now() };
   store.saveDb();
-  return item.pollenRender;
+  return item[field];
 }
 
 async function scheduleOne(id, picked, now = false) {
@@ -256,19 +258,20 @@ export async function schedule(itemIds, channelIds, { now = false } = {}) {
 // A photo post can't carry a song: no posting API takes one.
 
 /** A carousel photo, drawn as it shows (its own text included), kept for Pollen like the cover's render. */
-function saveSlideRender(item, at, buf) {
+function saveSlideRender(item, at, buf, kind = "post") {
   const size = jpegSize(buf);
   if (!size || !size.width || !size.height) throw new HiveError("The photo has to be a JPEG.", 400);
   const slide = (item.slides || [])[at];
   if (!slide || slide.deletedAt) throw new HiveError("That photo isn't in this carousel.", 404);
   if (slide.mediaType === "video") throw new HiveError("A video in a carousel goes as it is, not drawn.", 400);
   const RENDER_DIR = rendersDir();
-  const file = `${item.id}-slide-${at}.jpg`;
+  const reel = kind === "reel", field = reel ? "pollenReelSlides" : "pollenSlides";
+  const file = reel ? `${item.id}-reel-slide-${at}.jpg` : `${item.id}-slide-${at}.jpg`;
   writeFileSync(join(RENDER_DIR, `${file}.tmp`), buf);
   renameSync(join(RENDER_DIR, `${file}.tmp`), join(RENDER_DIR, file));
-  item.pollenSlides = { ...(item.pollenSlides || {}), [at]: { file, width: size.width, height: size.height, bytes: buf.length, mediaUrl: slide.mediaUrl, at: Date.now() } };
+  item[field] = { ...(item[field] || {}), [at]: { file, width: size.width, height: size.height, bytes: buf.length, mediaUrl: slide.mediaUrl, at: Date.now() } };
   store.saveDb();
-  return item.pollenSlides[at];
+  return item[field][at];
 }
 
 function timeProblem(at) {
@@ -290,10 +293,9 @@ async function putFile(clientKey, extra, body, type) {
 }
 
 /** Sends one format of one cover to the Bee Hive. Everything was checked first. Answers { status, error? }. */
-async function submitFormat(item, format, { at, trial, picked, slides, song }) {
+async function submitFormat(item, format, { at, trial, picked, slides, song, render = item.pollenRender }) {
   const field = FORMATS[format];
   const RENDER_DIR = rendersDir();
-  const render = item.pollenRender;
   const caption = postedCaption(item, store.settings.captionCtas);
   // A request that never made it keeps its key, so a retry can't land twice. One Pollen refused gets a new key.
   const prev = item[field];
@@ -376,6 +378,17 @@ export async function schedulePost(itemId, body = {}) {
       if (!sc.symphony && !sc.clip) throw new HiveError(`The reel: ${isSymphonyFile(item.songFile) ? MISSING_ONLINE_CLIP : MISSING_CLIP}`, 400);
       if (sc.problem) throw new HiveError(`The reel: ${sc.problem}`, 400);
       song = sc;
+    }
+    // A reel with its own text (part 60) goes with its own drawings: the cover and each photo drawn with the reel's text.
+    if (format === "reel" && item.reel?.unlinked) {
+      const rr = item.pollenReelRender;
+      if (!rr || !existsSync(join(rendersDir(), rr.file))) throw new HiveError("The reel wasn't drawn yet. Try again.", 409);
+      const reelDrawn = photos.map((s) => item.pollenReelSlides?.[s.at]);
+      if (sendSlides && !reelDrawn.every((d, i) => d && d.mediaUrl === photos[i].mediaUrl && existsSync(join(rendersDir(), d.file)))) {
+        throw new HiveError("The reel's photos weren't drawn yet. Try again.", 409);
+      }
+      plan[format] = { at: w.at, trial: w.trial, picked, slides: sendSlides ? reelDrawn : [], song, render: rr };
+      continue;
     }
     plan[format] = { at: w.at, trial: w.trial, picked, slides: sendSlides ? drawn : [], song };
   }
@@ -481,7 +494,7 @@ export function registerPollen(app) {
     const item = store.getItem(req.params.id);
     if (!item) return res.status(404).json({ ok: false, error: "item not found" });
     if (!req.file) return res.status(400).json({ ok: false, error: "send the cover as the image field" });
-    try { res.json({ ok: true, render: saveRender(item, req.file.buffer) }); } catch (e) { fail(res, e); }
+    try { res.json({ ok: true, render: saveRender(item, req.file.buffer, req.query.kind === "reel" ? "reel" : "post") }); } catch (e) { fail(res, e); }
   });
   app.post("/api/pollen/check", (req, res) => {
     const ids = Array.isArray(req.body?.itemIds) ? req.body.itemIds.map(Number) : [];
@@ -505,7 +518,7 @@ export function registerPollen(app) {
     const item = store.getItem(req.params.id);
     if (!item) return res.status(404).json({ ok: false, error: "item not found" });
     if (!req.file) return res.status(400).json({ ok: false, error: "send the photo as the image field" });
-    try { res.json({ ok: true, render: saveSlideRender(item, Number(req.params.at), req.file.buffer) }); } catch (e) { fail(res, e); }
+    try { res.json({ ok: true, render: saveSlideRender(item, Number(req.params.at), req.file.buffer, req.query.kind === "reel" ? "reel" : "post") }); } catch (e) { fail(res, e); }
   });
   app.post("/api/pollen/schedule-post", async (req, res) => {
     try { res.json(await schedulePost(Number(req.body?.itemId), req.body || {})); } catch (e) { fail(res, e); }

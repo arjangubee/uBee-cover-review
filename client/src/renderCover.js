@@ -102,6 +102,19 @@ export function strokeColorFor(hex) {
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const num = (v, fallback) => (v == null || v === "" || !Number.isFinite(Number(v)) ? fallback : Number(v));
 
+/**
+ * The reel's view of a cover (1.40.0 part 60, Arjang Nov 29 item 27): once its reel has its own text (item.reel.unlinked),
+ * the Reel tab draws and edits that text, never the post's. Before that, the reel shows the post's text.
+ */
+export const REEL_KEYS = ["textColor", "textFont", "textAlign", "fontSize", "fontWeight", "opacity", "horizontalPosition", "verticalPosition", "lineCount",
+  "textWidth", "textHeight", "widthScale", "heightScale", "layoutV", "textBlur", "textStroke"];
+export function reelView(item) {
+  const r = item?.reel;
+  if (!r?.unlinked) return item;
+  return { ...item, ...Object.fromEntries(REEL_KEYS.filter((k) => r[k] !== undefined).map((k) => [k, r[k]])),
+    quote: String(r.quote ?? ""), showQuote: Boolean(r.showQuote), showQuoteSet: true, extraTexts: Array.isArray(r.extraTexts) ? r.extraTexts : [] };
+}
+
 /** A text box with every style field filled in. */
 export function withDefaults(box) {
   const out = { ...STYLE_DEFAULTS, ...box };

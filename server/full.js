@@ -470,6 +470,38 @@ export function registerFull(app, upload) {
     res.json({ item });
   });
 
+  // The reel's own text (1.40.0 part 60, Arjang Nov 29 item 27). Once a reel has more than one photo, its text is its own:
+  // a copy of the post's text at that moment, in item.reel, that changes only from the Reel tab. The post never changes
+  // with it, and it never changes with the post. { unlinked, quote, showQuote, extraTexts, and the style fields }.
+  const REEL_KEYS = ["textColor", "textFont", "textAlign", "fontSize", "fontWeight", "opacity", "horizontalPosition", "verticalPosition", "lineCount",
+    "textWidth", "textHeight", "widthScale", "heightScale", "layoutV", "textBlur", "textStroke"];
+  const reelOf = (item) => {
+    if (item.reel?.unlinked) return item.reel;
+    item.reel = { unlinked: true, unlinkedAt: Date.now(), quote: String(item.quote || ""), showQuote: item.showQuoteSet ? Boolean(item.showQuote) : true,
+      extraTexts: structuredClone(item.extraTexts || []), ...Object.fromEntries(REEL_KEYS.filter((k) => item[k] !== undefined).map((k) => [k, item[k]])) };
+    return item.reel;
+  };
+  app.post("/api/items/:id/reel-unlink", (req, res) => {
+    const item = mustItem(req, res); if (!item) return;
+    const was = Boolean(item.reel?.unlinked);
+    reelOf(item);
+    if (!was) store.saveDb();
+    res.json({ item, unlinked: !was });
+  });
+  app.post("/api/items/:id/reel-style", (req, res) => {
+    const item = mustItem(req, res); if (!item) return;
+    const b = req.body || {}, r = reelOf(item);
+    if (typeof b.textColor === "string" && HEX.test(b.textColor)) { r.textColor = b.textColor.toUpperCase(); rememberCustomColor(r.textColor); }
+    if (b.textFont && fontOk(b.textFont)) r.textFont = b.textFont;
+    if (ALIGNS.includes(b.textAlign)) r.textAlign = b.textAlign;
+    setNumbers(r, b);
+    if (b.extraTexts !== undefined) r.extraTexts = cleanTextBoxes(b.extraTexts, r.extraTexts, (item.slides || []).length);
+    if (typeof b.quote === "string") r.quote = b.quote.slice(0, 500);
+    if (typeof b.showQuote === "boolean") r.showQuote = b.showQuote;
+    store.saveDb();
+    res.json({ item });
+  });
+
   // Per-part ratings: ratecover in the original (quality / song / quote separately).
   app.post("/api/items/:id/rate", (req, res) => {
     const item = mustItem(req, res); if (!item) return;

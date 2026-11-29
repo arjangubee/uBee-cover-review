@@ -18,7 +18,7 @@ import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu, 
 import ReorderTheater from "./ReorderTheater.jsx";
 import FolderSheet from "./FolderSheet.jsx";
 import ShuffleTheater from "./ShuffleTheater.jsx";
-import { STYLE_DEFAULTS, canvasMeasureAt, carouselPlace, colorPatch, ensureFonts, hasCarousel, lookOf, registerFonts, renderCover, textBoxes, withDefaults, withLook } from "./renderCover.js";
+import { STYLE_DEFAULTS, canvasMeasureAt, carouselPlace, colorPatch, ensureFonts, hasCarousel, lookOf, reelView, registerFonts, renderCover, textBoxes, withDefaults, withLook } from "./renderCover.js";
 import { changedFields, displayTitle, valueForStars } from "./reviewMath.js";
 import ScheduleSheet from "./ScheduleSheet.jsx";
 import SchedulePostSheet, { SchedulePostButton } from "./SchedulePostSheet.jsx";
@@ -62,6 +62,8 @@ export default function App() {
   const [index, setIndex] = useState(0);
   const [view, setView] = useState("cover");
   const [story, setStory] = useState(false);
+  // What the editor saves to (1.40.0 part 60): the post, or the reel's own text once the reel is unlinked.
+  const draftTarget = useRef("post");
   const [slide, setSlide] = useState(0);
   const [draft, setDraft] = useState(null);
   const [zoom, setZoom] = useState(null); // the magnifier (1.7): { source, slideUrl } while the photo is flown up
@@ -346,8 +348,11 @@ export default function App() {
   const [moving, setMoving] = useState(null);
   const movingNow = useRef(null);
   const drawnNow = withLook(current, look);
+  // The Reel tab draws the reel's own text once it's unlinked (1.40.0 part 60, Arjang Nov 29 item 27).
+  const reelOwn = Boolean(story && current?.reel?.unlinked);
+  const viewNow = reelOwn ? reelView(drawnNow) : drawnNow;
   const shown = draft && current && draft.id === current.id ? draft
-    : moving && current && moving.id === current.id ? placeBox(drawnNow, moving) : drawnNow;
+    : moving && current && moving.id === current.id ? placeBox(viewNow, moving) : viewNow;
   const quoteOn = Boolean(quoteShown(shown, quotesStatus?.quoteOverlay) && quotesStatus?.unlocked) && !theater; // 1.13.9: global hide, else the post's own (on by default); off in theater mode (1.40.0 part 19)
   const activeSlides = useMemo(() => (shown?.slides || []).map((s, at) => ({ ...s, at }))
     .filter((s) => !s.deletedAt).sort((a, b) => (a.position ?? 0) - (b.position ?? 0)), [shown]);
@@ -465,6 +470,7 @@ export default function App() {
     let item = null;
     if (ch.lock) applyPalette(await post("/api/text-lock", ch.lock)); // the queue's font and color (1.20.0)
     if (ch.style) item = (await post(`/api/items/${itemId}/style`, ch.style)).item;
+    if (ch.reelStyle) item = (await post(`/api/items/${itemId}/reel-style`, ch.reelStyle)).item; // the reel's own text (part 60)
     if (ch.style?.textColor) applyPalette(await api("/api/palette")); // a new color shows in her recent colors (1.26.0)
     if (ch.edit) item = (await post(`/api/items/${itemId}/edit`, ch.edit)).item;
     if (ch.photo) item = (await post(`/api/items/${itemId}/photo`, ch.photo)).item; // Replace Photo, undo and redo (1.36.0)
@@ -956,11 +962,18 @@ export default function App() {
       form.append("image", blob, "image.jpg");
       await api(path, { method: "POST", body: form });
     };
+    // A reel with its own text (1.40.0 part 60) is drawn a second time with that text, for the reel's own request.
+    const reel = current.reel?.unlinked ? reelView(cover) : null, reelOn = reel ? quoteOnFor(reel) : false;
     setPostSheet({
       item: current, slides: activeSlides,
-      drawCover: async () => keep(`/api/items/${id}/render`, ahead.current.key === key && ahead.current.blob ? ahead.current.blob
-        : await renderCover(cover, { quoteOn: on, free: held })),
-      drawSlide: async (s) => keep(`/api/items/${id}/render-slide/${s.at}`, await renderCover(cover, { quoteOn: on, free: held, slideAt: s.at })),
+      drawCover: async () => {
+        await keep(`/api/items/${id}/render`, ahead.current.key === key && ahead.current.blob ? ahead.current.blob : await renderCover(cover, { quoteOn: on, free: held }));
+        if (reel) await keep(`/api/items/${id}/render?kind=reel`, await renderCover(reel, { quoteOn: reelOn, free: held }));
+      },
+      drawSlide: async (s) => {
+        await keep(`/api/items/${id}/render-slide/${s.at}`, await renderCover(cover, { quoteOn: on, free: held, slideAt: s.at }));
+        if (reel) await keep(`/api/items/${id}/render-slide/${s.at}?kind=reel`, await renderCover(reel, { quoteOn: reelOn, free: held, slideAt: s.at }));
+      },
     });
   };
   const closePostSheet = () => {
@@ -977,6 +990,12 @@ export default function App() {
   const holding = useRef(false);
   const tapQuote = () => attempt(async () => {
     const c = current;
+    if (story && c.reel?.unlinked) { // a reel with its own text turns its own quote off or on (part 60)
+      const was = ownQuote(reelView(c));
+      await record(was ? "Quote off" : "Quote on", c.id, { reelStyle: { showQuote: was } }, { reelStyle: { showQuote: !was } });
+      if (hidden) say(`This reel's quote is ${was ? "off" : "on"}. Quotes stay hidden on every cover until you hold the T again.`);
+      return;
+    }
     const own = ownQuote(c);
     await record(own ? "Quote off" : "Quote on", c.id, { showQuote: Boolean(c.showQuote), set: Boolean(c.showQuoteSet) }, { showQuote: !own, set: true });
     if (hidden) say(`This cover's quote is ${own ? "off" : "on"}. Quotes stay hidden on every cover until you hold the T again.`);
@@ -1007,16 +1026,18 @@ export default function App() {
     // Lines (any count the words allow), size and place, inside the margins, on the frame the cover shows in (a
     // carousel's frame when it has one, so the text never lands on a carousel's bars). With Color lock off it also
     // draws a genuinely random color, pastel or saturated, rarely darker (item 13).
+    // In the Reel with its own text (part 60), the reel's text is the one that moves.
+    const own = Boolean(story && current.reel?.unlinked), src = own ? reelView(current) : current;
     const img = await loadImage(imageUrlFor(current));
-    const drawn = withLook(current, look);
+    const drawn = withLook(src, look);
     const box = effectiveStyle(drawn);
     const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
     const aspect = coverFrameAspect(img.naturalWidth / img.naturalHeight, hasCarousel(current));
-    const patch = editorialLayout(current.quote || "", aspect, measure, Math.random);
+    const patch = editorialLayout(src.quote || "", aspect, measure, Math.random);
     if (!patch) return;
     if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(imageUrlFor(current), box).catch(() => null));
     const before = { style: pickStyle(drawn, Object.keys(patch)) }, after = { style: patch };
-    await record("Randomize", current.id, before, after);
+    await record("Randomize", current.id, own ? toReelSide(before) : before, own ? toReelSide(after) : after);
   }).finally(refocusRandomize);
   // Save Color (1.35.0): the wheel's color joins her Custom colors. Remove takes one off; covers that use it keep it.
   const saveColor = (hex) => attempt(async () => {
@@ -1065,6 +1086,7 @@ export default function App() {
   const addSlide = (file) => attempt(async () => {
     const { item } = await upload(`/api/items/${current.id}/slides`, "slide", file);
     patchItem(item);
+    if (story) unlinkReel(item.id); // a photo added in the Reel tab makes the reel its own (part 60)
     const at = item.slides.length - 1;
     history.current.push({ label: "Add slide", itemId: item.id, before: { slide: { at, state: "removed" } }, after: { slide: { at, state: "active" } } });
     bumpHistory();
@@ -1077,7 +1099,7 @@ export default function App() {
   const closeQueuePick = () => { setQueuePick(false); backToPlus(); };
   // New Reel (1.40.0 part 44, Arjang #1846): the photos she picks join the cover's carousel, which is what the reel is
   // made of, and Story view opens as the reel editor, where every photo fills 9:16 with no bars.
-  const toReel = () => { setReelPick(false); setSlide(0); setStory(true); };
+  const toReel = () => { setReelPick(false); setSlide(0); setStory(true); if (current) unlinkReel(current.id); };
   const addReelPhotos = async (ids) => { const why = await addFromQueue(ids); if (!why) toReel(); return why; };
   const addReelFile = async (file) => { setReelPick(false); await addSlide(file); toReel(); };
   const matchFor = async (ids) => (await post(`/api/items/${current.id}/match`, { ids })).ranked || [];
@@ -1087,6 +1109,7 @@ export default function App() {
   // The photos that just joined, as one step for Undo, and the screen on the first of them (Pick, Generate, Pick from shuffle).
   const joinedCarousel = (item, n) => {
     patchItem(item);
+    if (story) unlinkReel(item.id); // photos added in the Reel tab make the reel its own (part 60)
     const first = item.slides.length - n;
     const ats = Array.from({ length: n }, (_, i) => first + i);
     history.current.push({ label: n === 1 ? "Add slide" : `Add ${n} slides`, itemId: item.id,
@@ -1249,17 +1272,36 @@ export default function App() {
   }
   const searchPhotos = async (q) => (await api(`/api/photos/search?q=${encodeURIComponent(q)}`)).results;
   // Hold and drag (1.20.0, Big Edit item 9): the lifted box follows her thumb, and letting go saves the spot as one step.
+  // A change to the reel's own text (1.40.0 part 60): the style, the quote and the quote's on and off go to the reel; a note
+  // and the photo's own edits stay the post's.
+  const toReelSide = (side) => {
+    if (!side) return side;
+    const { style, edit, showQuote, lock, ...rest } = side;
+    const reelStyle = { ...(style || {}), ...(edit && edit.quote !== undefined ? { quote: edit.quote } : {}), ...(showQuote != null ? { showQuote } : {}) };
+    const note = edit && edit.note !== undefined ? { edit: { note: edit.note } } : {};
+    return { ...rest, ...note, ...(Object.keys(reelStyle).length ? { reelStyle } : {}) };
+  };
+  // A reel of more than one photo gets its own text (Arjang Nov 29 item 27): the post's text is copied once, and from then
+  // on the two never change each other.
+  const unlinkReel = async (itemId) => {
+    try { const r = await post(`/api/items/${itemId}/reel-unlink`, {}); if (r?.item) patchItem(r.item); } catch { /* the reel shows the post's text until it can */ }
+  };
+  // A cover with a carousel shown in the Reel is a reel of more than one photo, so it gets its own text there too.
+  const reelMany = Boolean(story && current && !current.reel?.unlinked && activeSlides.length > 0);
+  useEffect(() => { if (reelMany) unlinkReel(current.id); }, [reelMany, current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   const moveText = (index, h, v, _at, w = null, s = null) => { if (!current) return; movingNow.current = { id: current.id, index, h, v, w, s }; setMoving(movingNow.current); };
   const dropText = () => {
     const m = movingNow.current;
     movingNow.current = null;
     const item = current;
     if (!m || !item || m.id !== item.id) { setMoving(null); return; }
-    const was = effectiveStyle(item);
-    const change = m.index === -1
+    const own = Boolean(story && item.reel?.unlinked), view = own ? reelView(item) : item; // the reel's own text (part 60)
+    const was = effectiveStyle(view);
+    let change = m.index === -1
       ? [{ style: { horizontalPosition: was.horizontalPosition, verticalPosition: was.verticalPosition, ...(m.w != null ? { textWidth: was.textWidth } : {}),
         ...(m.s != null ? { fontSize: was.fontSize } : {}) } }, { style: placed(m) }]
-      : [{ style: { extraTexts: item.extraTexts || [] } }, { style: { extraTexts: placeBox(item, m).extraTexts } }];
+      : [{ style: { extraTexts: view.extraTexts || [] } }, { style: { extraTexts: placeBox(view, m).extraTexts } }];
+    if (own) change = change.map(toReelSide);
     attempt(() => record(m.s != null ? "Resize text" : "Move text", item.id, ...change)).finally(() => setMoving(null));
   };
   const pan = (key, value) => patchItem({ ...current, [key]: value });
@@ -1277,7 +1319,7 @@ export default function App() {
   };
   // An undo or redo inside the editor (1.13.5): the editor shows the cover as it now is, with nothing waiting to save.
   function refreshDraft(item) {
-    const fresh = editorCopy(item);
+    const fresh = editorCopy(draftTarget.current === "reel" ? reelView(item) : item);
     draftSaved.current = JSON.parse(JSON.stringify(fresh));
     draftNow.current = fresh;
     setDraft(fresh);
@@ -1294,8 +1336,22 @@ export default function App() {
       if (s?.mediaType === "video") { say("Text goes on photos. This one is a video."); return; }
       photo = s ? s.at : null;
     }
-    setStory(false);
-    const opened = editorCopy(current);
+    // In the Reel tab, once the reel has its own text, the editor opens on it and stays in the Reel (part 60). A reel of
+    // more than one photo that's still linked gets its own text first (Arjang Nov 29 item 27).
+    if (story && !current.reel?.unlinked && activeSlides.length > 0) {
+      const id = current.id;
+      attempt(async () => {
+        const r = await post(`/api/items/${id}/reel-unlink`, {});
+        if (r?.item) { patchItem(r.item); openEditor(r.item, box, photo, true); }
+      });
+      return;
+    }
+    openEditor(current, box, photo, Boolean(story && current.reel?.unlinked));
+  }
+  function openEditor(item, box, photo, reelEdit) {
+    draftTarget.current = reelEdit ? "reel" : "post";
+    if (!reelEdit) setStory(false);
+    const opened = editorCopy(reelEdit ? reelView(item) : item);
     draftSaved.current = JSON.parse(JSON.stringify(opened));
     draftNow.current = opened;
     setSaveState("idle");
@@ -1314,6 +1370,7 @@ export default function App() {
     });
   }
   function closeEditor() {
+    draftTarget.current = "post";
     draftSaved.current = null;
     draftNow.current = null;
     setDraft(null);
@@ -1404,8 +1461,9 @@ export default function App() {
     saveChain.current = saveChain.current.then(async () => {
       const base = draftSaved.current, now = draftNow.current;
       if (!base || !now || base.id !== now.id) return true;
-      const ch = draftChange(base, now);
+      let ch = draftChange(base, now);
       if (!ch) return true;
+      if (draftTarget.current === "reel") ch = { ...ch, before: toReelSide(ch.before), after: toReelSide(ch.after) }; // part 60
       setSaveState("saving");
       try {
         await applyChange(now.id, ch.after);
@@ -1575,7 +1633,7 @@ export default function App() {
                 <SongRow item={current} onShuffle={() => regenerate("song")} onSetSong={setSong} onDraft={(v) => setPending(current.id, "song", v)}
                   onSongs={symphony?.connected ? () => showSongs("cover") : null} onPlayer={setPlayerUp} />
               </div>
-              <CoverStage item={shown} quoteOn={quoteOn} slides={activeSlides} slide={slide} setSlide={setSlide} story={story && !draft}
+              <CoverStage item={shown} quoteOn={quoteOn} slides={activeSlides} slide={slide} setSlide={setSlide} story={story && (!draft || draftTarget.current === "reel")}
                 reelSafe={story && reelSafe.on ? reelSafe.opacity : null}
                 editing={Boolean(draft)} editSlide={editSlide} activeBox={activeBox} onStartEdit={(box, at) => startEdit(box, at)} onSelectBox={setActiveBox} onMoveBox={moveBox}
                 pickMode={pickMode} onPick={onPick} onMosaicsChange={(mosaics) => setImageEdit({ mosaics })} onDrawn={setDrawnId}

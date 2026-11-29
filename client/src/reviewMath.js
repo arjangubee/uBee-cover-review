@@ -158,10 +158,24 @@ export function hookRange(item) {
 // that fired from its 10-reason rubric, each checkable by hand, and the score is how many fired. Like the why badge, it
 // counts only while the cover still has the song it judged. With no scored pick, an older Symphony why still shows.
 export const SYMPHONY_REASONS = ["Meaning", "Shared words", "Hook lines", "Photo mood", "Setting", "Genre", "Energy", "Hook strength", "Moment", "Season"];
+// Rubric v2 (1.40.0 part 56, Arjang's call 31, Symphony #2102): weighted points, meaning counts most. Each reason has
+// points up to its max; the score is their sum, out of 10, to one decimal. Reasons 5 to 9 are notes worth 0 points.
+// A pick with no rubric_version is v1: the score is how many reasons fired.
+export const SYMPHONY_REASONS_V2 = [
+  { label: "Underlying meaning", max: 4 }, { label: "Meaning", max: 3 }, { label: "Shared words", max: 2 }, { label: "Mood", max: 1 },
+  { label: "Hook lines", max: 0 }, { label: "Audience", max: 0 }, { label: "Hook strength", max: 0 }, { label: "Moment", max: 0 }, { label: "Season", max: 0 },
+];
+const oneDecimal = (x) => Math.round(x * 10) / 10;
+/** A pick's score: the sum of its points (v2), or how many reasons fired (v1). */
+export function pickScore(p) {
+  if (!p || !Array.isArray(p.reasons)) return 0;
+  if (p.rubric_version === "v2") return oneDecimal(p.reasons.reduce((t, r) => t + (Number(r.points) || 0), 0));
+  return p.reasons.length;
+}
 export function symphonyPick(item) {
   // The ranked picks (part 32): whichever one the cover has now is the one the shield speaks for.
   const p = rankedPicks(item).find((x) => songKey(x.song) === songKey(item?.song));
-  if (p) return { score: p.reasons.length, max: SYMPHONY_REASONS.length, reasons: p.reasons, text: null, song: p.song, clipWhy: p.clipWhy ?? null, recordedAt: item.symphony.pickedAt ?? null };
+  if (p) return { score: pickScore(p), max: 10, reasons: p.reasons, rubric: p.rubric_version === "v2" ? "v2" : "v1", text: null, song: p.song, clipWhy: p.clipWhy ?? null, recordedAt: item.symphony.pickedAt ?? null };
   const w = symphonyWhy(item);
   return w ? { score: null, max: SYMPHONY_REASONS.length, reasons: null, text: w.text, song: w.song, recordedAt: w.recordedAt ?? null } : null;
 }
@@ -170,8 +184,10 @@ export function rankedPicks(item) {
   const p = item?.symphony;
   if (!p || !Array.isArray(p.reasons) || !p.reasons.length || !p.song) return [];
   const { backups = [], ...top } = p;
-  return [top, ...(Array.isArray(backups) ? backups : [])].filter((x) => x && x.song && Array.isArray(x.reasons) && x.reasons.length)
-    .map((x, i) => ({ ...x, i })).sort((a, b) => b.reasons.length - a.reasons.length || a.i - b.i).map(({ i, ...x }) => x);
+  // A backup scores on its top pick's rubric (part 56).
+  const v = top.rubric_version === "v2" ? { rubric_version: "v2" } : {};
+  return [top, ...(Array.isArray(backups) ? backups.map((b) => ({ ...v, ...b })) : [])].filter((x) => x && x.song && Array.isArray(x.reasons) && x.reasons.length)
+    .map((x, i) => ({ ...x, i })).sort((a, b) => pickScore(b) - pickScore(a) || a.i - b.i).map(({ i, ...x }) => x);
 }
 /** Shuffle with Symphony's picks (part 32): the next one down from the song the cover has, back to the top after the last. */
 export function nextRankedPick(item) {
@@ -181,7 +197,8 @@ export function nextRankedPick(item) {
   return ranked[(at + 1) % ranked.length];
 }
 /** One pick as Symphony sends it, checked: { pick } or { error }. Labels come from the rubric, never the sender. */
-function cleanOnePick(body, defaultSong, what) {
+function cleanOnePick(body, defaultSong, what, v2 = false) {
+  if (v2) return cleanOnePickV2(body, defaultSong, what);
   const raw = Array.isArray(body?.reasons) ? body.reasons : null;
   if (!raw || !raw.length || raw.length > SYMPHONY_REASONS.length) return { error: `${what}: send reasons, one to ten, each { n, detail }.` };
   const seen = new Set(), reasons = [];
@@ -196,23 +213,51 @@ function cleanOnePick(body, defaultSong, what) {
   if (body.score != null && Number(body.score) !== reasons.length) return { error: `${what}: the score is how many reasons fired, ${reasons.length}, not ${body.score}.` };
   const song = String(body.song ?? defaultSong ?? "").trim();
   if (!song) return { error: `${what}: send the song this pick is for.` };
+  return { pick: { score: reasons.length, max: SYMPHONY_REASONS.length, reasons, song, ...pickExtras(body) } };
+}
+/** The song, hook, clip, link and clip note a pick carries, checked, in either rubric. */
+function pickExtras(body) {
   const h = body.hook, start = Number(h?.start), end = Number(h?.end);
   const hook = h && Number.isFinite(start) && Number.isFinite(end) && start >= 0 && end > start ? { start, end } : null;
   const clip = typeof body.clip === "string" && body.clip.trim() ? body.clip.trim().slice(0, 200) : null;
   const spotifyUrl = typeof body.spotifyUrl === "string" && /^https:\/\/open\.spotify\.com\//.test(body.spotifyUrl.trim()) ? body.spotifyUrl.trim() : null;
   // Why this part of the song (part 34, Symphony #1759): one sentence, shown under the reasons.
   const clipWhy = typeof body.clipWhy === "string" && body.clipWhy.trim() ? body.clipWhy.trim().slice(0, 300) : null;
-  return { pick: { score: reasons.length, max: SYMPHONY_REASONS.length, reasons, song, hook, clip, spotifyUrl, clipWhy } };
+  return { hook, clip, spotifyUrl, clipWhy };
+}
+/** A v2 pick (part 56): reasons 1 to 9, each { n, detail, points } with points from 0 to that reason's max, and a score
+ * that is their sum, out of 10. Labels and maxes come from the rubric, never the sender. */
+function cleanOnePickV2(body, defaultSong, what) {
+  const R = SYMPHONY_REASONS_V2;
+  const raw = Array.isArray(body?.reasons) ? body.reasons : null;
+  if (!raw || !raw.length || raw.length > R.length) return { error: `${what}: send reasons, one to ${R.length}, each { n, detail, points }.` };
+  const seen = new Set(), reasons = [];
+  for (const r of raw) {
+    const n = Number(r?.n), detail = String(r?.detail ?? "").trim(), points = r?.points == null ? 0 : Number(r.points);
+    if (!Number.isInteger(n) || n < 1 || n > R.length || seen.has(n)) return { error: `${what}: each reason needs its own n, 1 to ${R.length}.` };
+    if (!detail || detail.length > 300) return { error: `${what}: reason ${n} needs a detail, at most 300 characters.` };
+    const max = R[n - 1].max;
+    if (!Number.isFinite(points) || points < 0 || points > max) return { error: `${what}: reason ${n} (${R[n - 1].label}) takes 0 to ${max} points, not ${r.points}.` };
+    seen.add(n);
+    reasons.push({ n, label: R[n - 1].label, detail, points: oneDecimal(points), max });
+  }
+  reasons.sort((a, b) => a.n - b.n);
+  const score = pickScore({ rubric_version: "v2", reasons });
+  if (body.score != null && Math.abs(Number(body.score) - score) > 0.05) return { error: `${what}: the score is the sum of the points, ${score}, not ${body.score}.` };
+  const song = String(body.song ?? defaultSong ?? "").trim();
+  if (!song) return { error: `${what}: send the song this pick is for.` };
+  return { pick: { rubric_version: "v2", score, max: 10, reasons, song, ...pickExtras(body) } };
 }
 /** A scored pick and up to 3 backups (part 32), checked: { pick } or { error }. */
 export function cleanSymphonyPick(body, currentSong) {
-  const top = cleanOnePick(body, currentSong, "The pick");
+  const v2 = body?.rubric_version === "v2" || body?.rubric === "v2";
+  const top = cleanOnePick(body, currentSong, "The pick", v2);
   if (top.error) return top;
   const raw = body?.backups == null ? [] : Array.isArray(body.backups) ? body.backups : null;
   if (!raw || raw.length > 3) return { error: "Send backups as a list of at most 3 picks." };
   const backups = [];
   for (let i = 0; i < raw.length; i += 1) {
-    const b = cleanOnePick(raw[i], null, `Backup ${i + 1}`);
+    const b = cleanOnePick(raw[i], null, `Backup ${i + 1}`, v2);
     if (b.error) return b;
     if ([top.pick, ...backups].some((x) => songKey(x.song) === songKey(b.pick.song))) return { error: `Backup ${i + 1} is a song already in the picks.` };
     backups.push(b.pick);

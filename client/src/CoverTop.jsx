@@ -171,7 +171,9 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
         {verified.reasons ? (
           <>
             <ul className="symReasons">
-              {verified.reasons.map((r) => <li key={r.n}><strong>{r.label}.</strong> {r.detail}</li>)}
+              {verified.reasons.map((r) => (
+                <li key={r.n}><strong>{r.label}{verified.rubric === "v2" ? (r.max ? ` ${r.points}/${r.max}` : " (note)") : ""}.</strong> {r.detail}</li>
+              ))}
             </ul>
             {verified.clipWhy && <p className="symClipWhy"><strong>Why this part.</strong> {verified.clipWhy}</p>}
           </>
@@ -204,7 +206,7 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
           {verified && (
             <button type="button" className={whyOpen ? "symBadge open" : "symBadge"} onClick={() => setWhyOpen((o) => !o)}
               aria-expanded={whyOpen} aria-controls={`symwhy-${item.id}`}
-              aria-label={verified.score != null ? `Symphony picked this song, ${verified.score} of ${verified.max} reasons. Show why` : "Symphony picked this song. Show why"}>
+              aria-label={verified.score != null ? `Symphony picked this song, ${verified.score} of ${verified.max} ${verified.rubric === "v2" ? "points" : "reasons"}. Show why` : "Symphony picked this song. Show why"}>
               <Icon name="shieldCheck" size={18} />
               {verified.score != null && <span className="symBadgeScore" aria-hidden="true">{verified.score}/{verified.max}</span>}
             </button>

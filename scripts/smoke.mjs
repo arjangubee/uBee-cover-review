@@ -3688,6 +3688,30 @@ try {
       assert(s.ok, "Symphony scores the copy by its own id");
     }, { COVER_REVIEW_NO_RETURNS: "" });
   });
+  await check("v1.40 part56 Symphony rubric v2: points per reason up to its max, score is their sum out of 10, backups rank by points, v1 picks unchanged (Arjang's call 31, Symphony #2102)", async () => {
+    const it = await newItem("v2.png");
+    const send = (body) => fetch(`${base}/api/items/${it.id}/symphony`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const top = { rubric_version: "v2", song: "Bill Withers - Lovely Day", score: 6.1, reasons: [
+      { n: 1, detail: "another day to try again", points: 3.6 }, { n: 2, detail: "the words", points: 2 }, { n: 4, detail: "sunny", points: 0.5 }, { n: 6, detail: "her audience knows it" }] };
+    const bad1 = await send({ ...top, score: 7 });
+    assert(bad1.status === 400 && /sum of the points, 6.1/.test((await bad1.json()).error), "a score that isn't the sum is refused");
+    const bad2 = await send({ ...top, score: 3.1, reasons: [{ n: 1, detail: "x", points: 5 }] });
+    assert(bad2.status === 400 && /0 to 4 points/.test((await bad2.json()).error), "points over a reason's max are refused");
+    const bad3 = await send({ ...top, score: 1, reasons: [{ n: 5, detail: "x", points: 1 }] });
+    assert(bad3.status === 400, "a note reason takes no points");
+    const ok = await send({ ...top, backups: [{ song: "Van Morrison - Into the Mystic", score: 8.5, reasons: [{ n: 1, detail: "m", points: 4 }, { n: 2, detail: "w", points: 3 }, { n: 3, detail: "s", points: 1.5 }] }] });
+    assert(ok.ok, `a v2 pick lands: ${ok.status}`);
+    const p = (await ok.json()).item.symphony;
+    assert(p.rubric_version === "v2" && p.score === 6.1 && p.max === 10 && p.reasons[0].label === "Underlying meaning" && p.reasons[0].max === 4 && p.reasons.find((r) => r.n === 6).points === 0,
+      `labels and maxes come from the rubric: ${JSON.stringify(p.reasons[0])}`);
+    assert(p.backups[0].rubric_version === "v2" && p.backups[0].score === 8.5, "the backup is v2 too");
+    await postJson(`/api/items/${it.id}/edit`, { song: "Bill Withers - Lovely Day" });
+    const sh = await postJson(`/api/items/${it.id}/edit`, { shuffleSong: true });
+    assert(sh.item.song === "Van Morrison - Into the Mystic", `ranked by points, 8.5 before 6.1, so shuffle wraps to it: ${sh.item.song}`);
+    const v1 = await send({ song: "Bill Withers - Lovely Day", score: 2, reasons: [{ n: 1, detail: "a" }, { n: 2, detail: "b" }] });
+    const q = (await v1.json()).item.symphony;
+    assert(v1.ok && !q.rubric_version && q.score === 2, "a v1 pick still scores by count");
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

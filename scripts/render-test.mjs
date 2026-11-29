@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { LOCK_BREAK, LOCK_START, lockAxis, startAxis } from "../client/src/safeLock.js";
 import { SNAP_PX, guidesFor, snap } from "../client/src/snapGuides.js";
 import { HOUSE, contrastOf, pickHouseColor, randomWheelColor, seeded as coverSeed } from "../client/src/houseColor.js";
-import { composePasses, driveLinkFor, whyProblem } from "../client/src/reviewMath.js";
+import { composePasses, driveLinkFor, pickScore, rankedPicks, symphonyPick, whyProblem } from "../client/src/reviewMath.js";
 import { searchCovers } from "../client/src/searchCovers.js";
 import { SWIPE, WHEEL, flyFor, progressFor, releaseFor, stampFor, tiltFor, velocityOf, wheelStep } from "../client/src/swipe.js";
 
@@ -852,6 +852,18 @@ check("v1.34 Rewind takes back a swipe still in the history, and puts it back wh
   h.redo();
   assert(h.remove(b) === -1 && h.peek("redo") === c && h.peek("undo") === a, "an entry waiting on redo is taken out of redo too");
   assert(h.remove({ label: "never" }) === -1, "one that isn't there changes nothing");
+});
+
+check("v1.40 part56 rubric v2 picks rank by points, not by how many reasons fired, and v1 picks still rank by count", () => {
+  const r = (n, points) => ({ n, label: "x", detail: "d", points });
+  const item = { song: "B", symphony: { rubric_version: "v2", song: "A", reasons: [r(1, 1), r(2, 1), r(3, 1), r(4, 1)],
+    backups: [{ song: "B", reasons: [r(1, 4), r(2, 3)] }] } };
+  assert(pickScore(item.symphony) === 4 && pickScore({ rubric_version: "v2", ...item.symphony.backups[0] }) === 7, "sums the points");
+  assert(rankedPicks(item).map((p) => p.song).join() === "B,A", `7 points before 4, though B has fewer reasons: ${rankedPicks(item).map((p) => p.song)}`);
+  const v = symphonyPick(item);
+  assert(v.score === 7 && v.max === 10 && v.rubric === "v2", `the shield says 7/10: ${JSON.stringify({ s: v.score, m: v.max })}`);
+  const old = { song: "A", symphony: { song: "A", reasons: [r(1), r(2), r(3)], backups: [{ song: "B", reasons: [r(1)] }] } };
+  assert(rankedPicks(old)[0].song === "A" && symphonyPick(old).score === 3 && symphonyPick(old).rubric === "v1", "v1 still counts reasons");
 });
 
 console.log(failed ? "RENDER TEST FAILED" : "RENDER TEST OK");

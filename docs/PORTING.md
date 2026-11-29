@@ -126,6 +126,16 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: Symphony rubric v2, weighted points (part 56, Arjang's call 31, Symphony #2102 and #2104)
+
+| Piece | What a port needs |
+| --- | --- |
+| a v2 pick (`POST /api/items/:id/symphony`) | Marked by `rubric_version: "v2"` on the pick (or `rubric: "v2"` on the body). Reasons are `{ n, detail, points }`, n from 1 to 9: 1 Underlying meaning (up to 4 points), 2 Meaning (3), 3 Shared words (2), 4 Mood (1), and 5 Hook lines, 6 Audience, 7 Hook strength, 8 Moment, 9 Season as notes worth 0. Points over a reason's max are refused. `score` is the sum, one decimal, out of 10, and a score that isn't the sum is refused. Labels and maxes come from `SYMPHONY_REASONS_V2`, never the sender. Backups take the top pick's rubric. Stored as `{ rubric_version, score, max: 10, reasons: [{ n, label, detail, points, max }], ... }`. |
+| v1 picks | Unchanged: no `rubric_version`, the score is how many reasons fired. v1 and v2 picks show side by side until Symphony's v2 batches replace them. |
+| ranking (`client/src/reviewMath.js`) | `pickScore(p)` gives either score. `rankedPicks` sorts by it (top pick wins a tie), so shuffle steps through v2 picks by points. `symphonyPick` answers `rubric`. |
+| the why panel | v2 reasons show their points, for example "Underlying meaning 3.6/4."; notes show "(note)". The shield shows the score, for example 6.1/10. |
+| a port's batch check | For a batch with `"rubric": "v2"` at the top: each score equals the sum of its points, top is the highest score, no reason over its max. |
+
 ### Covers: until a clip exists, play opens the Spotify card (part 55, Arjang's call 30)
 
 | Piece | What a port needs |

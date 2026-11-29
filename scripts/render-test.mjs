@@ -10,6 +10,7 @@ import { RELEASE_URL, newer, releaseBanner } from "../client/src/release.js";
 import { canUse, clipAddress, coverSongEdit, hotList, librarySorted, moveText, onCover, partLabel, partsOf, replayPath, searchSongs, sourceFor, statusLine, symphonyIdOf, topGenres } from "../client/src/songs/songsData.js";
 import { clipNow, clipSource } from "../client/src/songs/clipSource.js";
 import { readFileSync } from "node:fs";
+import { imageKind, pressureWash, washedName } from "../server/pressureWash.js";
 import { LOCK_BREAK, LOCK_START, lockAxis, startAxis } from "../client/src/safeLock.js";
 import { SNAP_PX, guidesFor, snap } from "../client/src/snapGuides.js";
 import { HOUSE, contrastOf, hexToHsv, pickHouseColor, randomTextColor, randomWheelColor, seeded as coverSeed } from "../client/src/houseColor.js";
@@ -988,6 +989,23 @@ check("v1.40 part62 the photo editor's numbers: a clean edit, frame sizes, crop 
   assert(warm[0] > warm[2] && warm[3] === 255, `Warm leans red, alpha kept: ${[...warm]}`);
   const none = applyFilter(new Uint8ClampedArray([1, 2, 3, 4]), "none");
   assert([...none].join() === "1,2,3,4", "Original changes nothing");
+});
+
+check("v1.40 part64 the Pressure-Wash keeps only what draws the picture, in PNG and WebP too", () => {
+  const crcless = (type, data) => { const len = Buffer.alloc(4); len.writeUInt32BE(data.length); return Buffer.concat([len, Buffer.from(type, "latin1"), data, Buffer.alloc(4)]); };
+  const png = Buffer.concat([Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]), crcless("IHDR", Buffer.alloc(13)), crcless("tEXt", Buffer.from("Software\0Higgsfield")),
+    crcless("caBX", Buffer.from("c2pa manifest")), crcless("IDAT", Buffer.from([1, 2, 3])), crcless("IEND", Buffer.alloc(0))]);
+  const w = pressureWash(png);
+  const t = w.buf.toString("latin1");
+  assert(w.ext === "png" && t.includes("IHDR") && t.includes("IDAT") && t.includes("IEND") && !t.includes("Higgsfield") && !t.includes("c2pa") && !t.includes("caBX"), "PNG: text and C2PA off");
+  const chunk = (type, data) => { const h = Buffer.alloc(8); h.write(type, 0, "latin1"); h.writeUInt32LE(data.length, 4); return Buffer.concat([h, data, Buffer.alloc(data.length % 2)]); };
+  const vp8x = Buffer.alloc(10); vp8x[0] = 0x2c; // ICC, EXIF and XMP flags on
+  const body = Buffer.concat([chunk("VP8X", vp8x), chunk("VP8 ", Buffer.from([9, 9, 9])), chunk("EXIF", Buffer.from("made-by")), chunk("XMP ", Buffer.from("<x:xmpmeta/>"))]);
+  const head = Buffer.alloc(12); head.write("RIFF", 0, "latin1"); head.writeUInt32LE(4 + body.length, 4); head.write("WEBP", 8, "latin1");
+  const ww = pressureWash(Buffer.concat([head, body]));
+  const wt = ww.buf.toString("latin1");
+  assert(ww.ext === "webp" && wt.includes("VP8 ") && !wt.includes("made-by") && !wt.includes("xmpmeta") && ww.buf[20] === 0 && ww.buf.readUInt32LE(4) === ww.buf.length - 8, "WebP: EXIF and XMP off, their flags cleared, the size right");
+  assert(imageKind(Buffer.from("hello there!")) === null && /^[0-9a-f]{18}\.jpg$/.test(washedName("jpg")), "only images, and names that say nothing");
 });
 
 console.log(failed ? "RENDER TEST FAILED" : "RENDER TEST OK");

@@ -16,6 +16,7 @@ import { searchCovers } from "../client/src/searchCovers.js";
 import { cleanCtaLine, ctaFor } from "./captionCtas.js";
 import { pollenStatus, registerPollen, startPollenSync } from "./pollen.js";
 import { registerRemix } from "./remix.js";
+import { registerRegenerate } from "./regenerate.js";
 import { folderItems, foldersOf, registerFolders, skippedItems } from "./folders.js";
 import { shuffleSong } from "./songPick.js";
 import { registerBrand } from "./brand.js";
@@ -458,6 +459,7 @@ app.get("/api/voice/profile", (_req, res) => res.json({ voiceProfile: store.sett
 registerBrand(app); // her colors, the queue's text lock and her fonts (1.20.0)
 registerFull(app, upload);
 registerRemix(app); // the remix menu (1.17.0)
+registerRegenerate(app); // Regenerate in the photo editor (1.40.0 part 64): Higgsfield Soul 2, 8 at a time
 registerFolders(app); // Skipped, her own folders and saved keywords (1.40.0 part 50)
 
 // ---------- Downloaded songs: Symphony's folder of hook clips (1.11) ----------

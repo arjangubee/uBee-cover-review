@@ -5,6 +5,7 @@ import CoverEditor from "./CoverEditor.jsx";
 import EditorSheet from "./EditorSheet.jsx";
 import ZoomView from "./ZoomView.jsx";
 import PhotoEditor from "./PhotoEditor.jsx";
+import { RegenBeacon, RegenPicker, WashAsk } from "./RegenParts.jsx";
 import { imageUrlFor, loadImage } from "./CoverCanvas.jsx";
 import { photoTone, pickHouseColor, randomTextColor, seeded } from "./houseColor.js";
 import { coverFrameAspect, editorialLayout, seededRand } from "./editorialLayout.js";
@@ -70,6 +71,9 @@ export default function App() {
   const [zoom, setZoom] = useState(null); // the magnifier (1.7): { source, slideUrl } while the photo is flown up
   const [photoEditor, setPhotoEditor] = useState(null); // the photo editor (1.40.0 part 62): the photo it's on, while open
   const [replacePick, setReplacePick] = useState(null); // Replace from the queue (part 63): the photo it replaces
+  const [regenInfo, setRegenInfo] = useState(null); // Regenerate (part 64): whether it can run here, and about how long it takes
+  const [regenPick, setRegenPick] = useState(false); // the 8 new photos' picker
+  const [washAsk, setWashAsk] = useState(null); // a download while a new photo is still being washed: { list, fn, waiting }
   const [activeBox, setActiveBox] = useState(-1);
   const [editSlide, setEditSlide] = useState(null); // the photo the editor is on: null is the cover, a number a carousel photo (1.20.0)
   const [pickMode, setPickMode] = useState(false);
@@ -718,7 +722,7 @@ export default function App() {
   }, [enterFrom]);
   const flyCard = (dir) => { stageApi.current?.fly(dir); };
   // Something open over the cover: the arrow keys and a trackpad's swipe (1.39.0) leave the deck alone.
-  const overlayOpen = Boolean(draft || zoom || infoOpen || sheet || remixOpen || addMenu || queuePick || theater || dlMenu || postSheet || reelPick || reorder || coverMinus || formatAsk || photoEditor || replacePick);
+  const overlayOpen = Boolean(draft || zoom || infoOpen || sheet || remixOpen || addMenu || queuePick || theater || dlMenu || postSheet || reelPick || reorder || coverMinus || formatAsk || photoEditor || replacePick || regenPick || washAsk);
   const swipe = view === "cover" && current ? {
     onSwipe: commitSwipe, canSend: canSwipe, onIntent: setIntent, enterFrom, onEntered: () => setEnterFrom(null), wheelOff: overlayOpen,
   } : null;
@@ -908,7 +912,8 @@ export default function App() {
     const t = setTimeout(() => { slideFile(s).then((file) => { if (alive) slideAhead.current = { key, file }; }).catch(() => {}); }, 400);
     return () => { alive = false; clearTimeout(t); };
   }, [slideKey, draft]); // eslint-disable-line react-hooks/exhaustive-deps
-  const download = () => {
+  const download = () => guardWash(onSlide ? [onSlide] : [], downloadNow);
+  const downloadNow = () => {
     if (!onSlide) { downloadCover(); return; }
     const n = activeSlides.indexOf(onSlide) + 2, key = slideKey;
     if (slideAhead.current.key === key && slideAhead.current.file) { saveFiles([slideAhead.current.file]).then((h) => saved(h, `Slide ${n}`)); return; }
@@ -921,7 +926,8 @@ export default function App() {
   };
   // Download photo in the magnifier (part 29, room #1686 item 6): the photo alone, without its text, as stored, for
   // Apple's clean-up tool. The magnifier stays open and zoomed.
-  const downloadPhoto = (z) => attempt(async () => {
+  const downloadPhoto = (z) => guardWash(z?.slideAt != null ? [(current.slides || [])[z.slideAt]] : [], () => downloadPhotoNow(z));
+  const downloadPhotoNow = (z) => attempt(async () => {
     const s = z?.slideAt != null ? (current.slides || [])[z.slideAt] : null;
     const url = s ? s.mediaUrl : z?.slideUrl || `/api/items/${current.id}/image?v=${encodeURIComponent(String(current.imageUrl || "").slice(-80))}`;
     let res;
@@ -936,7 +942,8 @@ export default function App() {
     for (const s of activeSlides) files.push(await slideFile(s)); // in order; one that fails stops it and says which
     return files;
   };
-  const downloadAll = () => {
+  const downloadAll = () => guardWash(activeSlides, downloadAllNow);
+  const downloadAllNow = () => {
     const key = allKey();
     const count = activeSlides.length + 1;
     if (slidesAhead.current.key === key && slidesAhead.current.files) { saveFiles(slidesAhead.current.files).then((h) => saved(h, `All ${count} photos`)); return; }
@@ -948,7 +955,8 @@ export default function App() {
   };
   // The carousel's Download (part 27, room #1686 item 5): a small menu, this photo or the whole carousel in order. The
   // whole set is drawn the moment it opens, so the share sheet opens inside her tap.
-  const openDlMenu = () => {
+  const openDlMenu = () => guardWash(activeSlides, openDlMenuNow);
+  const openDlMenuNow = () => {
     setDlMenu(true);
     const key = allKey();
     if (slidesAhead.current.key === key && slidesAhead.current.files) { setAllReady(true); return; }
@@ -1268,6 +1276,7 @@ export default function App() {
     if (s?.mediaType === "video") { say("The photo editor works on photos. This one is a video."); return; }
     const pe = s ? s.photoEdit : current.photoEdit;
     const v = encodeURIComponent(String(pe?.source || (s ? s.mediaUrl : current.imageUrl) || "").slice(-80));
+    api("/api/regen/status").then(setRegenInfo).catch(() => setRegenInfo({ ready: false, problem: "Regenerate isn't answering. Try again." }));
     setPhotoEditor({ itemId: current.id, at: s ? s.at : null, initial: pe || null,
       sourceUrl: `/api/items/${current.id}/photo-source?${s ? `slide=${s.at}&` : ""}v=${v}`,
       label: s ? `photo ${slide + 1}` : activeSlides.length ? "the cover photo" : "the photo" });
@@ -1350,6 +1359,74 @@ export default function App() {
       closePhotoEditor();
       say(mosaics.length ? "Photo saved. The text stayed, and the face mosaics came off with the old framing." : plain ? "The original photo is back." : "Photo saved. The text stayed the same.");
     });
+  };
+  // Regenerate (1.40.0 part 64, Arjang Nov 29 item 29): 8 new photos of her from her prompt, made while she keeps working.
+  // The slide stepper glows until they're ready; she picks any, and each joins the carousel, Pressure-Washed a moment later.
+  const startRegen = async (prompt, aspect) => {
+    const pe = photoEditor;
+    if (!pe) return null;
+    try {
+      const r = await post(`/api/items/${pe.itemId}/regen`, { prompt, aspect });
+      patchItem(r.item);
+      closePhotoEditor();
+      say(`Your images will be ready in about ${r.regen.eta} seconds.`);
+      return null;
+    } catch (e) { return e.message; }
+  };
+  const regenRunning = current?.regen?.status === "running";
+  useEffect(() => {
+    if (!regenRunning) return undefined;
+    const id = current.id;
+    const t = setInterval(() => {
+      api(`/api/items/${id}/regen`).then((r) => {
+        if (r.regen?.status === "running") return;
+        setItems((prev) => prev.map((i) => (i.id === id ? { ...i, regen: r.regen } : i)));
+        if (r.regen?.status === "ready") say(`${r.regen.images.length} new photos are ready. Tap the glowing note to pick.`);
+      }).catch(() => {});
+    }, 3000);
+    return () => clearInterval(t);
+  }, [regenRunning, current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
+  // After a pick, the washed copies take the temporary ones' place without a step for Undo.
+  const followWash = (id) => {
+    let n = 0;
+    const tick = () => api(`/api/items/${id}/regen`).then((r) => {
+      setItems((prev) => prev.map((i) => (i.id === id ? { ...i, slides: r.slides, regen: r.regen } : i)));
+      if (r.slides.some((x) => x.washing) && n++ < 40) setTimeout(tick, 400);
+    }).catch(() => {});
+    setTimeout(tick, 300);
+  };
+  const pickRegen = async (ns) => {
+    const src = current;
+    if (!src) return "The cover moved on.";
+    try {
+      const r = await post(`/api/items/${src.id}/regen/pick`, { picks: ns });
+      patchItem(r.item);
+      history.current.push({ label: ns.length === 1 ? "Add a new photo" : `Add ${ns.length} new photos`, itemId: src.id,
+        before: { slides: r.ats.map((at) => ({ at, state: "removed" })) }, after: { slides: r.ats.map((at) => ({ at, state: "active" })) } });
+      bumpHistory();
+      setRegenPick(false);
+      setSlide(r.item.slides.filter((x) => !x.deletedAt).length - r.ats.length + 1);
+      followWash(src.id);
+      say(ns.length === 1 ? "The new photo joined the carousel." : `${ns.length} new photos joined the carousel.`);
+      return null;
+    } catch (e) { return e.message; }
+  };
+  const clearRegen = () => attempt(async () => { patchItem((await post(`/api/items/${current.id}/regen/clear`, {})).item); setRegenPick(false); });
+  // A download while a new photo is being washed asks first: wait for the clean copy, or take it as it is (part 64).
+  const guardWash = (list, fn) => { if ((list || []).some((x) => x?.washing)) setWashAsk({ list: list.map((x) => x.at), fn, waiting: "ask" }); else fn(); };
+  const waitWash = () => {
+    const w = washAsk;
+    if (!w || !current) return;
+    if (w.waiting === "clean") { setWashAsk(null); w.fn(); return; } // her tap, so the share sheet can open
+    setWashAsk({ ...w, waiting: "waiting" });
+    const id = current.id;
+    let n = 0;
+    const tick = () => api(`/api/items/${id}/regen`).then((r) => {
+      setItems((prev) => prev.map((i) => (i.id === id ? { ...i, slides: r.slides } : i)));
+      if (r.slides.some((x) => x.washing) && n++ < 40) { setTimeout(tick, 400); return; }
+      setWashAsk((x) => (x ? { ...x, waiting: "clean" } : x));
+    }).catch(() => setWashAsk((x) => (x ? { ...x, waiting: "clean" } : x)));
+    tick();
   };
   // Upload your own (1.40.0 part 20, room #1582, Arjang #1596): her photo goes in as this cover's photo, and with Get quote
   // on, a quote from her list for it follows, each its own step for Undo. A short note stays up while the quote is found.
@@ -1706,7 +1783,7 @@ export default function App() {
           onSchedule={(ids, stop) => setSheet({ items: items.filter((i) => ids.includes(i.id)), stop })} loadError={loadErrorBar} listFailed={Boolean(loadError?.items)} />
       ) : (
         <>
-        <main className="review" inert={zoom || remixOpen || addMenu || queuePick || theater || postSheet || reelPick || reorder || photoEditor || replacePick ? true : undefined}>
+        <main className="review" inert={zoom || remixOpen || addMenu || queuePick || theater || postSheet || reelPick || reorder || photoEditor || replacePick || regenPick || washAsk ? true : undefined}>
           <CoverHeader list={list} count={counts?.[list] ?? items.length} position={index + 1} total={items.length}
             canUndo={history.current.canUndo()} canRedo={history.current.canRedo()} locked={Boolean(draft)} away={playerUp}
             onBack={showLibrary} onInfo={() => setInfoOpen(true)} onSearch={() => setSearchOpen(true)} onUndo={() => step("undo")} onRedo={() => step("redo")} />
@@ -1757,7 +1834,9 @@ export default function App() {
                 {current.lastRemix?.status === "failed" && <p className="problem remixNote">This cover's last remix didn't land. {current.lastRemix.error}</p>}
                 {story && <StoryControls item={current} onPan={pan} onPanDone={panDone} safe={reelSafe} onSafe={setReelSafe} />}
                 <Steppers slide={slide} total={activeSlides.length + 1} onSlide={setSlide} onAddSlide={() => setAddMenu(true)} onRemoveSlide={() => (slide > 0 ? removeSlide() : setCoverMinus(true))}
-                  canPrevPost={index > 0} canNextPost={index < items.length - 1} onPrevPost={() => goTo(index - 1)} onNextPost={() => goTo(index + 1)} />
+                  canPrevPost={index > 0} canNextPost={index < items.length - 1} onPrevPost={() => goTo(index - 1)} onNextPost={() => goTo(index + 1)}
+                  glowing={Boolean(current.regen && current.regen.status !== "failed")} />
+                <RegenBeacon regen={current.regen} onOpen={() => setRegenPick(true)} onClear={clearRegen} />
                 <div className="randomizeBar">
                   <button type="button" ref={randomizeBtn} className="randomizeMain" onClick={randomize}><Icon name="sparkle" size={20} /> Randomize layout</button>
                   <button type="button" className="colorLock" aria-pressed={colorLock} onClick={() => setColorLock((on) => !on)}>
@@ -1790,10 +1869,17 @@ export default function App() {
         </main>
         {photoEditor && (
           <PhotoEditor key={`${photoEditor.itemId}-${photoEditor.at}`} sourceUrl={photoEditor.sourceUrl} initial={photoEditor.initial} label={photoEditor.label}
-            onCancel={closePhotoEditor} onSave={savePhotoEdit} onMedia={photoMedia}
+            onCancel={closePhotoEditor} onSave={savePhotoEdit} onMedia={photoMedia} onRegen={startRegen}
+            regen={regenInfo && { ...regenInfo, running: current?.regen?.status === "running", prompt: current?.regen?.prompt || current?.description || "" }}
             carousel={{ count: activeSlides.length,
               canRemove: photoEditor.at !== null || (activeSlides.length > 0 && activeSlides[0].mediaType !== "video"),
               removeNote: activeSlides.length ? "The next photo is a video, and a video can't be the cover. Reorder first." : "A cover needs its photo. Use Replace instead." }} />
+        )}
+        {regenPick && current?.regen?.status === "ready" && (
+          <RegenPicker regen={current.regen} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={pickRegen} onClose={() => setRegenPick(false)} />
+        )}
+        {washAsk && (
+          <WashAsk waiting={washAsk.waiting} onWait={waitWash} onAnyway={() => { const f = washAsk.fn; setWashAsk(null); f(); }} onClose={() => setWashAsk(null)} />
         )}
         {replacePick && current && (
           <QueuePicker currentId={current.id} room={1} replace onAdd={replaceFromQueue} onClose={() => setReplacePick(null)} />

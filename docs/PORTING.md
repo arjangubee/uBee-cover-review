@@ -126,6 +126,18 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: Regenerate, and the Pressure-Wash for new photos (part 64, Arjang Nov 29 item 29, call 46)
+
+| Piece | What a port needs |
+| --- | --- |
+| secrets | `HF_API_KEY_ID` and `HF_API_KEY_SECRET` (a console.higgsfield.ai API key, its own prepaid balance; a website plan doesn't cover the API) and `HIGGSFIELD_SOUL_ID` (the creator's Soul 2 ID, trained on that same API account; a Soul ID from the website can't be used there). In the space's secrets only, never in a file, a log or a message. `GET /api/regen/status` says `ready`, `keySet`, `soulSet`, `etaSeconds` and what's missing, never the values. |
+| the editor | A Regenerate tool: a box for her prompt (it starts with the photo's description), and Make 8. Without the secrets it says which one is missing. |
+| `POST /api/items/:id/regen` | `{ prompt, aspect }`. Two requests of 4 to `https://api.higgsfield.ai/higgsfield-ai/soul/v2/standard` with `Authorization: Key ID:SECRET` and `{ prompt, custom_reference_id: SOUL_ID, custom_reference_strength: 1, batch_size: 4, resolution: "720p" (the cheapest), aspect_ratio: nearest of 9:16, 3:4, 2:3, 1:1, 4:3, 3:2, 16:9, enhance_prompt: false }`. One at a time per cover. The server polls each `status_url` every 3 s until completed (images in `images[].url`), failed or nsfw, and gives up after 10 minutes. The cover keeps `regen: { status: running/ready/failed, prompt, ratio, startedAt, eta, images: [{ n, url }], picked, error }`. The last 10 run times set the estimate. `GET /api/items/:id/regen` answers `{ regen, slides }` and picks the watching up again after a restart. |
+| the beacon | While running, the slide stepper glows and pulses, and a line under it says "Your images will be ready in about N seconds." Ready, it holds a steady glow and a button, "8 new photos are ready. Tap to pick.", with an X for Done with these (`POST /regen/clear`). |
+| picking | A sheet of the 8 (multiple picks, ones already added say Added). `POST /api/items/:id/regen/pick { picks: [n] }` downloads each, adds it at the end of the carousel at once as a temporary copy (`washing: true`, `generated: true`), and answers `{ item, ats }` (one step for Undo). A moment later each is Pressure-Washed and swapped in under a random name, with no step for Undo; the page follows the swap. |
+| the Pressure-Wash (`server/pressureWash.js`) | Byte work, no image library: JPEG keeps its picture markers and drops every APPn (EXIF, XMP, ICC, IPTC, C2PA in APP11) and comment; PNG keeps IHDR, PLTE, IDAT, IEND, tRNS and drops the rest (text, eXIf, iCCP, caBX); WebP keeps its picture chunks, drops EXIF, XMP and ICCP, and clears VP8X's flags for them. Names are 18 random hex characters. |
+| a download meanwhile | Download, Download all, the carousel's Download menu and the magnifier's Download photo ask first while a photo in them is being washed: Wait (then "Download the clean copy", her own tap so the share sheet opens) or Download anyway. |
+
 ### Covers: the photo editor's Photos and Reorder, and removed photos back to the queue (part 63, Arjang Nov 29 item 29)
 
 | Piece | What a port needs |

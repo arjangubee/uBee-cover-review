@@ -3863,6 +3863,70 @@ try {
       assert((await queue()).some((i) => i.id === b.id), "the cover it came from stays");
     }, { COVER_REVIEW_RETURN_MS: "150" });
   });
+  await check("v1.40 part64 Regenerate: 8 new photos from Higgsfield Soul 2 with her Soul ID, picked ones join the carousel and are Pressure-Washed (Arjang Nov 29 item 29, call 46)", async () => {
+    // A stand-in for Higgsfield's API: two requests of 4, each in progress once, then done. Its photos carry EXIF, a
+    // C2PA block and a comment, so the wash has something to take off.
+    const seg = (m, body) => { const b = Buffer.from(body, "latin1"); const h = Buffer.alloc(4); h[0] = 0xff; h[1] = m; h.writeUInt16BE(b.length + 2, 2); return Buffer.concat([h, b]); };
+    const dirty = Buffer.concat([TINY_JPEG.subarray(0, 2), seg(0xe1, "Exif\0\0made-by-higgsfield"), seg(0xeb, "JP\0\0c2pa-claim"), seg(0xfe, "ai generated"), TINY_JPEG.subarray(2)]);
+    const hf = { posts: [], polls: 0, auth: null };
+    const hfServer = http.createServer((req, res) => {
+      const send = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
+      if (req.url.startsWith("/img/")) { res.writeHead(200, { "Content-Type": "image/jpeg" }); res.end(dirty); return; }
+      hf.auth = req.headers.authorization;
+      if (req.method === "POST" && req.url === "/higgsfield-ai/soul/v2/standard") {
+        let body = ""; req.on("data", (c) => { body += c; }); req.on("end", () => {
+          const b = JSON.parse(body); hf.posts.push(b);
+          const id = `req-${hf.posts.length}`;
+          send(200, { status: "queued", request_id: id, status_url: `${hfBase}/requests/${id}/status` });
+        });
+        return;
+      }
+      const m = req.url.match(/^\/requests\/(req-\d)\/status$/);
+      if (m) { hf.polls += 1; const n = Number(m[1].slice(4)); return hf.polls <= 2 ? send(200, { status: "in_progress", request_id: m[1] })
+        : send(200, { status: "completed", request_id: m[1], images: [1, 2, 3, 4].map((k) => ({ url: `${hfBase}/img/${n}-${k}.jpg` })) }); }
+      send(404, { detail: "not found" });
+    }).listen(0);
+    await new Promise((r) => hfServer.once("listening", r));
+    const hfBase = `http://127.0.0.1:${hfServer.address().port}`;
+    try {
+      await withCopy(4312, () => {}, async (c) => {
+        const at = "http://localhost:4312";
+        const st = await c.get("/api/regen/status");
+        assert(st.ready === true && st.etaSeconds >= 15 && !JSON.stringify(st).includes("hf-secret-xyz") && !JSON.stringify(st).includes("soul-on-api"), `ready, and it never says the key: ${JSON.stringify(st)}`);
+        const f = new FormData(); f.append("photos", new Blob([PNG_1PX], { type: "image/png" }), "p64.png");
+        const a = (await (await fetch(`${at}/api/items/upload`, { method: "POST", body: f })).json()).created[0];
+        const short = await fetch(`${at}/api/items/${a.id}/regen`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: "x" }) });
+        assert(short.status === 400, "a prompt is needed");
+        const r = await c.post(`/api/items/${a.id}/regen`, { prompt: "golden hour on a rooftop, film grain", aspect: 0.8 });
+        assert(r.regen.status === "running" && r.regen.ratio === "3:4" && hf.posts.length === 2, `two requests of 4, at the photo's nearest shape: ${JSON.stringify(r.regen)}`);
+        const p0 = hf.posts[0];
+        assert(p0.custom_reference_id === "soul-on-api" && p0.batch_size === 4 && p0.resolution === "720p" && p0.aspect_ratio === "3:4" && hf.auth === "Key hf-id-abc:hf-secret-xyz",
+          `Soul 2 with her Soul ID, at the cheapest size: ${JSON.stringify(p0)}`);
+        const twice = await fetch(`${at}/api/items/${a.id}/regen`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: "again please" }) });
+        assert(twice.status === 409, "one at a time per cover");
+        let g;
+        for (let i = 0; i < 40; i++) { await wait(100); g = await c.get(`/api/items/${a.id}/regen`); if (g.regen.status !== "running") break; }
+        assert(g.regen.status === "ready" && g.regen.images.length === 8 && g.regen.images[7].n === 8, `8 ready: ${JSON.stringify(g.regen).slice(0, 300)}`);
+        const pick = await c.post(`/api/items/${a.id}/regen/pick`, { picks: [2, 5] });
+        assert(pick.ats.length === 2 && pick.item.slides.length === 2 && pick.item.slides.every((x) => x.generated && x.washing && /^\/uploads\/wash-/.test(x.mediaUrl)), `they join at once, as temporary copies: ${JSON.stringify(pick.item.slides)}`);
+        for (let i = 0; i < 20; i++) { await wait(100); g = await c.get(`/api/items/${a.id}/regen`); if (!g.slides.some((x) => x.washing)) break; }
+        const washed = g.slides[0];
+        assert(!washed.washing && /^\/uploads\/[0-9a-f]{18}\.jpg$/.test(washed.mediaUrl) && g.regen.picked.join() === "2,5", `washed and swapped in under a random name: ${JSON.stringify(g.slides)}`);
+        const bytes = Buffer.from(await (await fetch(`${at}${washed.mediaUrl}`)).arrayBuffer());
+        const text = bytes.toString("latin1");
+        assert(bytes[0] === 0xff && bytes[1] === 0xd8 && !text.includes("made-by-higgsfield") && !text.includes("c2pa") && !text.includes("ai generated"), "every trace is off");
+        const again = await fetch(`${at}/api/items/${a.id}/regen/pick`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ picks: [99] }) });
+        assert(again.status === 400, "only the 8 can be picked");
+        const cleared = await c.post(`/api/items/${a.id}/regen/clear`);
+        assert(!cleared.item.regen && cleared.item.slides.length === 2, "Done with these: the beacon goes, the photos stay");
+      }, { HF_API_KEY_ID: "hf-id-abc", HF_API_KEY_SECRET: "hf-secret-xyz", HIGGSFIELD_SOUL_ID: "soul-on-api", HIGGSFIELD_API_URL: hfBase,
+        COVER_REVIEW_REGEN_POLL_MS: "50", COVER_REVIEW_PHOTO_ORIGINS: hfBase });
+      await withCopy(4313, () => {}, async (c) => {
+        const st = await c.get("/api/regen/status");
+        assert(st.ready === false && /HF_API_KEY_ID/.test(st.problem), `without the key it says what's missing: ${JSON.stringify(st)}`);
+      });
+    } finally { hfServer.close(); }
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

@@ -15,6 +15,7 @@ const TOOLS = [
   { id: "mirror", label: "Mirror", icon: "mirror", action: true },
   { id: "resize", label: "Resize", icon: "resize" },
   { id: "filter", label: "Filter", icon: "filter" },
+  { id: "regen", label: "Regenerate", icon: "sparkle" }, // part 64: new photos of her from Higgsfield
   { id: "photos", label: "Photos", icon: "photoAdd" }, // part 63: Add, Remove, Replace
   { id: "reorder", label: "Reorder", icon: "reorder", action: true }, // part 63: the hold-and-drag reorder
 ];
@@ -23,7 +24,8 @@ const PREVIEW_SIDE = 1600;
 
 // carousel (part 63): { count, canRemove, removeNote } for the Photos tool. onMedia(kind, file) runs Add, Remove, Replace
 // (from the queue, or a file) and Reorder; they act on the carousel, so they wait until her photo edit is saved or reset.
-export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSave, carousel = null, onMedia = null }) {
+// regen (part 64): { ready, problem, etaSeconds, running, prompt } and onRegen(prompt, aspect) start 8 new photos.
+export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSave, carousel = null, onMedia = null, regen = null, onRegen = null }) {
   const [img, setImg] = useState(null);
   const [failed, setFailed] = useState(false);
   const [edit, setEdit] = useState(() => cleanEdit({ ...DEFAULT_EDIT, ...(initial || {}) }));
@@ -36,6 +38,8 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
   const doneRef = useRef(null);
   const fileRef = useRef(null);
   const [replacing, setReplacing] = useState(false);
+  const [prompt, setPrompt] = useState(() => regen?.prompt || "");
+  const [sending, setSending] = useState(false);
   const [note, setNote] = useState("");
 
   useEffect(() => {
@@ -213,6 +217,22 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
             <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) media("replace-file", f); }} />
           </div>
         )}
+        {tool === "regen" && (
+          <form className="peRegen" onSubmit={async (e) => {
+            e.preventDefault();
+            if (!onRegen || sending || !regen?.ready || regen.running || prompt.trim().length < 3) return;
+            setSending(true);
+            try { const why = await onRegen(prompt.trim(), t.w / t.h); if (why) setNote(why); } finally { setSending(false); }
+          }}>
+            <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={1500} aria-label="What the new photos should show"
+              placeholder="What the new photos should show" disabled={!regen?.ready} />
+            <div className="peRegenRow">
+              <p className="hint">{!regen ? "Checking Regenerate." : !regen.ready ? regen.problem : regen.running ? "New photos for this cover are already on their way."
+                : `8 new photos of her, ready in about ${regen.etaSeconds} seconds. Pick any to add.`}</p>
+              <button type="submit" className="peRegenGo" disabled={!regen?.ready || regen.running || sending || prompt.trim().length < 3}>{sending ? "Sending" : "Make 8"}</button>
+            </div>
+          </form>
+        )}
         {tool === "filter" && (
           <div className="peRow peScroll peFilters" role="radiogroup" aria-label="Filter">
             {(swatches || FILTERS).map((f) => (
@@ -227,7 +247,7 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
       </div>
       {note && <p className="hint peHint" role="status" aria-live="polite">{note}</p>}
       <nav className="peTools" role="toolbar" aria-label="Photo tools">
-        {TOOLS.filter((x) => onMedia || !["photos", "reorder"].includes(x.id)).map((x) => (
+        {TOOLS.filter((x) => (onMedia || !["photos", "reorder"].includes(x.id)) && (onRegen || x.id !== "regen")).map((x) => (
           <button key={x.id} type="button" className={!x.action && tool === x.id ? "peTool on" : "peTool"} onClick={() => act(x.id)}
             aria-pressed={x.action ? undefined : tool === x.id}>
             <Icon name={x.icon} size={24} /><span>{x.label}</span>

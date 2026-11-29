@@ -6,7 +6,8 @@ import { aspectLabel, displayTitle, hookRange, parseSong, rankedPicks, spotifyEm
 import { clipNow, clipSource, isSilent, unlockAudio } from "./songs/clipSource.js";
 import { symphonyIdOf } from "./songs/songsData.js";
 
-// The top of the review screen: the header row that stays put, the Review deck | Story view switch,
+// The top of the review screen: the header row that stays put, the Post | Reel switch (named Review deck | Story view
+// until 1.40.0 part 59),
 // and the song row.
 
 const LIST_WORDS = { queue: "in queue", approved: "approved", rejected: "passed" };
@@ -54,8 +55,8 @@ export function CoverHeader({ list, count, position, total, canUndo, canRedo, on
 export function ModeSwitch({ story, setStory, disabled, away = false }) {
   return (
     <div className={away ? "modeSwitch away" : "modeSwitch"} role="tablist" aria-label="View" inert={away ? true : undefined}>
-      <button type="button" role="tab" aria-selected={!story} className={!story ? "on" : ""} onClick={() => setStory(false)}>Review deck</button>
-      <button type="button" role="tab" aria-selected={story} className={story ? "on" : ""} disabled={disabled} onClick={() => setStory(true)}>Story view</button>
+      <button type="button" role="tab" aria-selected={!story} className={!story ? "on" : ""} onClick={() => setStory(false)}>Post</button>
+      <button type="button" role="tab" aria-selected={story} className={story ? "on" : ""} disabled={disabled} onClick={() => setStory(true)}>Reel</button>
     </div>
   );
 }

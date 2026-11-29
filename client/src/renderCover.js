@@ -455,7 +455,12 @@ export function drawCover(ctx, item, img, width, height, { quoteOn = Boolean(ite
     ctx.fillRect(0, 0, width, height);
     ctx.drawImage(img, bars.x * width, bars.y * height, bars.w * width, bars.h * height);
   } else if (img) {
-    if (src) ctx.drawImage(img, src.x, src.y, src.w, src.h, 0, 0, width, height);
+    // A crop is kept inside the photo (1.40.0 part 58): Safari draws nothing for a source rect that reaches past it.
+    if (src) {
+      const iw = img.naturalWidth || img.width, ih = img.naturalHeight || img.height;
+      const x = Math.max(0, Math.min(src.x, iw - 1)), y = Math.max(0, Math.min(src.y, ih - 1));
+      ctx.drawImage(img, x, y, Math.max(1, Math.min(src.w, iw - x)), Math.max(1, Math.min(src.h, ih - y)), 0, 0, width, height);
+    }
     else ctx.drawImage(img, 0, 0, width, height);
   }
   const edit = (slideAt === null && item.imageEdit) || {}; // contrast and mosaics belong to the cover photo

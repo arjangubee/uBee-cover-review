@@ -10,7 +10,7 @@ import { inSpace } from "./accounts.js";
 // The 11-color palette, Arjang's finalized names and hex values. No other colors. (Moved here from full.js in 1.20.0.)
 export const PALETTE = [
   { name: "Cream", hex: "#FAFFB4" },
-  { name: "Lemon Lime", hex: "#D7E310" },
+  { name: "Electric Purple", hex: "#3D2BE6" }, // 1.40.0 part 59 (Arjang Nov 29 item 17): replaces Lemon Lime #D7E310
   { name: "White", hex: "#FFFFFF" },
   { name: "Spotify Green", hex: "#1ED760" },
   { name: "Yellow", hex: "#FBFA38" },
@@ -19,7 +19,7 @@ export const PALETTE = [
   { name: "Black", hex: "#000000" },
   { name: "Cherry Blossom", hex: "#FFB8CF" },
   { name: "Baby Blue Ice", hex: "#92AFFF" },
-  { name: "Hot Fuchsia", hex: "#FE0956" },
+  { name: "Fuchsia", hex: "#E94151" }, // 1.40.0 part 59 (Arjang Nov 29 item 16): replaces Hot Fuchsia #FE0956
 ];
 export const FONTS = ["tiktok", "avenir", "serif", "condensed", "papyrus", "papyrus_condensed"];
 export const HEX = /^#[0-9A-Fa-f]{6}$/;

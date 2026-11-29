@@ -28,7 +28,7 @@ export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLi
         <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" /></svg>
       </button>
       {onBurn ? ( /* 1.40.0 part 45 (Arjang #1915): Burn sends it to the rejected pile */
-        <button type="button" className="swipeBtn skip burn" onClick={onBurn} disabled={busy} aria-label="Burn: send this cover to the rejected pile"><Icon name="flame" size={22} /></button>
+        <button type="button" className="swipeBtn skip burn" onClick={onBurn} disabled={busy} aria-label="Trash: send this cover to the rejected pile"><Icon name="trash" size={22} /></button>
       ) : onSkip && ( /* 1.32.0 (room #1248, Quill #1249): the whole cover to the end of the queue, nothing else changes */
         <button type="button" className="swipeBtn skip" onClick={onSkip} disabled={busy} aria-label="Skip: move this cover to the end of the queue"><Icon name="skip" size={22} /></button>
       )}
@@ -162,7 +162,7 @@ export function NoteComposer({ item, onPost, onDraft, inputRef }) {
     <form className="noteRow" onSubmit={(e) => { e.preventDefault(); if (changed) onPost(text.trim()); }}>
       <input ref={inputRef} className="noteInput" value={text} onChange={(e) => { setText(e.target.value); onDraft?.(e.target.value); }}
         placeholder="Add a note for the next revision" aria-label="Note for the next revision" />
-      <button type="submit" className="linkBtn" disabled={!changed}>Post</button>
+      <button type="submit" className="linkBtn" disabled={!changed}>Save</button>{/* "Post" is the tab now (part 59) */}
     </form>
   );
 }
@@ -290,12 +290,14 @@ export function ComposeCheck({ item, lines, onRecheck, busy }) {
     WHY_WRITTEN: whyProblem(item.why) || (item.why.source ? `Source: ${item.why.source}` : "Written"),
   };
   return (
-    <>
+    <details className="composeFold">
+      {/* Collapsible (1.40.0 part 59, Arjang Nov 29 item 24): closed, it shows its name and verdict only. */}
+      <summary className="composeHead composeSummary">
+        <h3>Compose check</h3>
+        <span className={`verdict ${verdict.tone}`}>{verdict.word}</span>
+        <Icon name="chevronDown" size={18} className="foldChevron" />
+      </summary>
       <section className={`composeCard ${verdict.tone}`} aria-label="Compose check">
-        <div className="composeHead">
-          <h3>Compose check</h3>
-          <span className={`verdict ${verdict.tone}`}>{verdict.word}</span>
-        </div>
         <p className="composeFlow">Image first → quote from stock → song from pool</p>
         <ul className="checks">
           {CHECKS.map(([key, name, what]) => {
@@ -324,7 +326,7 @@ export function ComposeCheck({ item, lines, onRecheck, busy }) {
         ) : null}
       </section>
       <button type="button" className="chipBtn" onClick={onRecheck} disabled={busy}>{b ? "Re-check" : "Check it"}</button>
-    </>
+    </details>
   );
 }
 
@@ -418,14 +420,7 @@ export function StoryControls({ item, onPan, onPanDone, safe = null, onSafe }) {
           )}
         </div>
       )}
-      {[["storyPanX", "Story frame, left to right"], ["storyPanY", "Story frame, top to bottom"]].map(([key, label]) => (
-        <div className="slider" key={key}>
-          <label htmlFor={key}>{label}</label>
-          <output htmlFor={key}>{item[key] ?? 50}%</output>
-          <input id={key} type="range" min="0" max="100" value={item[key] ?? 50} style={{ "--pct": `${item[key] ?? 50}%` }}
-            onChange={(e) => onPan(key, Number(e.target.value))} onPointerUp={onPanDone} onKeyUp={onPanDone} />
-        </div>
-      ))}
+      {/* The framing sliders are gone (1.40.0 part 59, Arjang Nov 29 item 28). */}
     </div>
   );
 }

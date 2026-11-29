@@ -126,6 +126,22 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: carousel fixes and the editor and deck batch (part 58, Arjang Nov 29, 9:34 AM, items 15 to 19, 21 to 25, 28, 31 to 33)
+
+| Piece | What a port needs |
+| --- | --- |
+| 31, 32: carousel photos as solid colors | Upstream draws Generate and Pick carousels correctly; the solid colors are in the space's port (see the room, #2154). Upstream adds a guard in `drawCover`: a crop's source rect is kept inside the photo, since Safari draws nothing for a rect that reaches past it. Generate's match (`rankPhotos`) also counts each candidate's own quote (1.5) and why text and tags (1), and with no shared words the toast says "Added N photos from your queue." |
+| 15: text height | The editorial layout draws `heightScale` 30 to 40 (and `widthScale` 30), and the block's height counts the stretch, so it stays inside the margins. |
+| 16, 17: palette | `PALETTE` in `server/brand.js`: Lemon Lime `#D7E310` becomes Electric Purple `#3D2BE6`, Hot Fuchsia `#FE0956` becomes Fuchsia `#E94151` (same places). `HOUSE` in `houseColor.js` the same. Covers that use the old colors keep them. |
+| 18: colors | The row under the palette (her 5 recent wheel colors and the two 50% colors) moved into the Custom colors fold, as "Recents", above "Custom" (her saved colors). |
+| 19 | Image contrast is gone from the editor. A cover that has one keeps drawing it. |
+| 21 | The flame between X and the heart is a trash bin (`trash` icon), same action: to the rejected pile. |
+| 22, 23 | In the editor, the Lines row comes before Font and Align, and has Randomize on its left (`.randomizeInline`). It runs the editorial layout on the box she's on, into the draft (`randomizeDraft`), with Color lock as on the deck. On a carousel photo with bars it lays out inside the photo's rect, never on the bars. |
+| 24 | Rate Quality comes before the Compose check, and the Compose check folds (`details.composeFold`, closed: name, verdict, chevron). |
+| 25 | The tabs say Post and Reel (were Review deck and Story view). The note's submit says Save (it said Post). |
+| 28 | The two Story frame sliders are gone from the Reel controls; the safe zone switch stays. |
+| 33 | The + menu has Solid color: her palette, one tap adds a PNG slide in that color at the carousel's frame, 1080 across (`addSolidSlide`). |
+
 ### Covers: editorial text layout, the quote as the hero (part 57, Arjang Nov 29, 8:24 AM)
 
 | Piece | What a port needs |

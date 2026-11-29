@@ -18,7 +18,7 @@ import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu, 
 import ReorderTheater from "./ReorderTheater.jsx";
 import FolderSheet from "./FolderSheet.jsx";
 import ShuffleTheater from "./ShuffleTheater.jsx";
-import { STYLE_DEFAULTS, canvasMeasureAt, colorPatch, ensureFonts, hasCarousel, lookOf, registerFonts, renderCover, textBoxes, withDefaults, withLook } from "./renderCover.js";
+import { STYLE_DEFAULTS, canvasMeasureAt, carouselPlace, colorPatch, ensureFonts, hasCarousel, lookOf, registerFonts, renderCover, textBoxes, withDefaults, withLook } from "./renderCover.js";
 import { changedFields, displayTitle, valueForStars } from "./reviewMath.js";
 import ScheduleSheet from "./ScheduleSheet.jsx";
 import SchedulePostSheet, { SchedulePostButton } from "./SchedulePostSheet.jsx";
@@ -1118,10 +1118,22 @@ export default function App() {
       const what = r.added === 1 ? "1 photo" : `${r.added} photos`;
       say(!text.trim() ? `Added ${what}. There's no text on the cover to match, so they're from your queue.`
         : r.matched === r.added ? `Added ${what} that match your text.`
-        : r.matched ? `Added ${what}. ${r.matched} match your text.` : `Added ${what}. None shared a word with your text.`);
+        : r.matched ? `Added ${what}. ${r.matched} match your text.` : `Added ${what} from your queue.`);
       return null;
     } catch (e) { return e.message; }
   };
+  // A solid color slide (1.40.0 part 59, Arjang Nov 29 item 33): a PNG in that color at the carousel's frame, 1080 across,
+  // added like a photo she picked.
+  const addSolidSlide = (hex) => attempt(async () => {
+    const img = await loadImage(imageUrlFor(current));
+    const a = coverFrameAspect(img.naturalWidth / img.naturalHeight, true);
+    const c = document.createElement("canvas");
+    c.width = 1080; c.height = Math.round(1080 / a);
+    const g = c.getContext("2d"); g.fillStyle = hex; g.fillRect(0, 0, c.width, c.height);
+    const blob = await new Promise((done) => c.toBlob(done, "image/png"));
+    if (!blob) throw new Error("The color slide couldn't be made.");
+    await addSlide(new File([blob], `color-${hex.slice(1).toLowerCase()}.png`, { type: "image/png" }));
+  });
   const removeSlide = () => attempt(async () => {
     const s = activeSlides[slide - 1];
     if (!s) return;
@@ -1315,6 +1327,30 @@ export default function App() {
   const setBox = (patch) => setDraft((d) => {
     // 1.26.0 (Arjang #1092): a font or color changes this text on this cover only. There's no queue lock any more.
     return activeBox === -1 ? { ...d, ...patch } : { ...d, extraTexts: d.extraTexts.map((b, i) => (i === activeBox ? { ...b, ...patch } : b)) };
+  });
+  // Randomize in the editor's Lines row (1.40.0 part 59, Arjang Nov 29 item 23): the same editorial draw as the Randomize
+  // layout button, on the box she's on, into the draft. On a carousel photo with bars it lays out on the photo inside them
+  // (item 12), so the text never lands on the bars. Color lock works the same way.
+  const randomizeDraft = () => attempt(async () => {
+    if (!draft) return;
+    const isMain = activeBox === -1;
+    const box = withDefaults(isMain ? draft : draft.extraTexts[activeBox] || {});
+    const text = isMain ? String(draft.quote || "") : String(box.quote || "");
+    const coverImg = await loadImage(imageUrlFor(draft));
+    const aspect = coverFrameAspect(coverImg.naturalWidth / coverImg.naturalHeight, hasCarousel(draft));
+    const sl = editSlide !== null ? (draft.slides || [])[editSlide] : null;
+    let photo = null, toneUrl = imageUrlFor(draft);
+    if (sl && sl.mediaType !== "video") {
+      const img = await loadImage(sl.mediaUrl);
+      const place = carouselPlace(draft, sl, { w: coverImg.naturalWidth, h: coverImg.naturalHeight }, { w: img.naturalWidth, h: img.naturalHeight });
+      if (place?.bars) photo = { x: place.bars.x, y: place.bars.y, w: place.bars.w, h: place.bars.h };
+      toneUrl = sl.mediaUrl;
+    }
+    const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
+    const patch = editorialLayout(text, aspect, measure, Math.random, { photo });
+    if (!patch) return;
+    if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(toneUrl, box).catch(() => null));
+    setBox(patch);
   });
   const setImageEdit = (patch) => setDraft((d) => ({ ...d, imageEdit: { ...(d.imageEdit || {}), ...patch } }));
   const moveBox = (box, h, v, w = null, s = null) => setDraft((d) => (box === -1 ? { ...d, ...placed({ h, v, w, s }) }
@@ -1572,8 +1608,9 @@ export default function App() {
                 <CaptionRow item={current} ctas={ctas} onCta={setCta} onCtaLine={setCtaLine} onSave={saveCaption} onRedo={() => regenerate("caption")} onDraft={(v) => setPending(current.id, "caption", v)} />
                 <SchedulePostButton item={current} onOpen={openPostSheet} />
                 <NoteComposer item={current} onPost={postNote} onDraft={(v) => setPending(current.id, "note", v)} inputRef={noteRef} />
-                <ComposeCheck item={current} lines={linesFor(current)} onRecheck={recheck} busy={busy} />
+                {/* Rate Quality first, then the Compose check, folded (1.40.0 part 59, Arjang Nov 29 item 24). */}
                 <RateQuality item={current} onRate={rate} onSwap={swapPhoto} onRestore={restorePhoto} searchPhotos={searchPhotos} />
+                <ComposeCheck item={current} lines={linesFor(current)} onRecheck={recheck} busy={busy} />
               </div>
               {draft && (
                 <EditorSheet onDismiss={finishEdit} status={saveState} dismissRef={sheetDismiss}
@@ -1583,7 +1620,7 @@ export default function App() {
                     pickMode={pickMode} setPickMode={setPickMode} onRemoveBox={removeBox} photo={editSlide}
                     onNewBox={newBox} onAddMosaic={addMosaic} canAddBox={boxesHere(draft) < MAX_BOXES}
                     savedColors={palette.savedColors} onSaveColor={saveColor} onRemoveSavedColor={removeSavedColor}
-                    onBarColor={pickBarColor} onSlideFit={pickSlideFit} />
+                    onBarColor={pickBarColor} onSlideFit={pickSlideFit} onRandomize={randomizeDraft} />
                 </EditorSheet>
               )}
             </>
@@ -1633,7 +1670,8 @@ export default function App() {
       {addMenu && current && view === "cover" && (
         <AddSlideMenu room={CAROUSEL_MAX - 1 - activeSlides.length} onFile={addSlide} onClose={closeAddMenu} onGenerate={generateSlides}
           onQueue={() => { setAddMenu(false); setQueuePick(true); }} onShuffle={() => { setAddMenu(false); setTheater(true); }} onUploadOwn={uploadOwn}
-          onNewReel={() => { setAddMenu(false); setReelPick(true); }} />
+          onNewReel={() => { setAddMenu(false); setReelPick(true); }} onSolid={addSolidSlide}
+          colors={[...palette.brandColors, ...palette.palette.filter((c) => !palette.brandColors.some((b) => b.hex.toUpperCase() === c.hex.toUpperCase()))]} />
       )}
       {queuePick && current && view === "cover" && (
         <QueuePicker currentId={current.id} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addFromQueue} onClose={closeQueuePick}

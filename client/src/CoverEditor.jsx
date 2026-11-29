@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { imageUrlFor, loadImage } from "./CoverCanvas.jsx";
 import { hexToHsv, hsvToHex, photoTone, randomWheelColor } from "./houseColor.js";
 import Icon from "./icons.jsx";
-import { CONTRAST_MODES, FONT_LABELS, HALF_PRESETS, STYLE_DEFAULTS, autoLineCount, canvasMeasureAt, carouselPlace, colorPatch, estimatedLineCount, hasCarousel, hasFace, presetOn } from "./renderCover.js";
+import { FONT_LABELS, HALF_PRESETS, STYLE_DEFAULTS, autoLineCount, canvasMeasureAt, carouselPlace, colorPatch, estimatedLineCount, hasCarousel, hasFace, presetOn } from "./renderCover.js";
 
 // The text editor that opens on the cover. Every change shows on the cover right away and saves as she goes (1.8):
 // there is no Save or Cancel. Undo, after the editor closes, steps back one saved change at a time.
@@ -16,10 +16,11 @@ const ALIGNS = [["left", "L", "Left"], ["center", "C", "Center"], ["right", "R",
 export default function CoverEditor({
   draft, activeBox, setActiveBox, setBox, setItem, setImageEdit, palette, brandColors = [], locked = false, fonts, customColors, quotesUnlocked,
   pickMode, setPickMode, onRemoveBox, onNewBox, onAddMosaic, canAddBox, savedColors = [], onSaveColor, onRemoveSavedColor, photo = null,
-  onBarColor, onSlideFit,
+  onBarColor, onSlideFit, onRandomize = null,
 }) {
   // Custom colors (1.35.0, Arjang Nov 26) are the ones she saves on purpose with Save Color, as many as she likes. Remove
-  // colors turns each one into a remove button until Done (1.9.1). Her recent colors stay in the color row, unlabeled.
+  // colors turns each one into a remove button until Done (1.9.1). Her recent colors sit in the fold too, as Recents, since
+  // 1.40.0 part 59.
   const [removing, setRemoving] = useState(false);
   useEffect(() => { if (!savedColors.length) setRemoving(false); }, [savedColors.length]);
   const extras = draft.extraTexts || [];
@@ -115,25 +116,34 @@ export default function CoverEditor({
           <button type="button" key={c.hex} className={current === c.hex ? "swatch on" : "swatch"} style={{ background: c.hex }}
             aria-label={c.name} aria-pressed={current === c.hex} onClick={() => pickColor(c.hex)} />
         ))}
-        {/* Her 5 newest colors from the wheel, then the two 50% colors last, in the same rows (1.26.0, Arjang #1092). */}
-        {customColors.slice(0, 5).map((hex) => (
-          <button type="button" key={`c${hex}`} className={current === hex ? "swatch on" : "swatch"} style={{ background: hex }}
-            aria-label={`Recent ${hex}`} aria-pressed={current === hex} onClick={() => pickColor(hex)} />
-        ))}
-        {!bg && HALF_PRESETS.map((p) => {
-          const on = presetOn(box, p);
-          return (
-            <button type="button" key={p.name} className={on ? "swatch half on" : "swatch half"} aria-label={p.name} aria-pressed={on}
-              style={{ "--tone": `${p.patch.textColor}80`, "--ink": p.patch.textColor === "#000000" ? "#FFFFFF" : "#000000" }}
-              onClick={() => setBox(p.patch)}>
-              <span aria-hidden="true">50%</span>
-            </button>
-          );
-        })}
       </div>
       {wheelOpen && <ColorWheel value={current} onPick={pickColor} onDone={() => setWheelOpen(false)} saved={savedColors} onSave={onSaveColor} />}
       <details className="customColors">
         <summary><span>Custom colors</span><span className="countBadge">{savedColors.length}</span></summary>
+        {/* Recents (1.40.0 part 59, Arjang Nov 29 item 18): her 5 newest colors from the wheel and the two 50% colors, the
+            row that sat under the palette, now inside the fold. */}
+        <div className="colorGroup">
+          <span className="colorGroupLabel">Recents</span>
+          <div className="swatches">
+            {customColors.slice(0, 5).map((hex) => (
+              <button type="button" key={`c${hex}`} className={current === hex ? "swatch on" : "swatch"} style={{ background: hex }}
+                aria-label={`Recent ${hex}`} aria-pressed={current === hex} onClick={() => pickColor(hex)} />
+            ))}
+            {!bg && HALF_PRESETS.map((p) => {
+              const on = presetOn(box, p);
+              return (
+                <button type="button" key={p.name} className={on ? "swatch half on" : "swatch half"} aria-label={p.name} aria-pressed={on}
+                  style={{ "--tone": `${p.patch.textColor}80`, "--ink": p.patch.textColor === "#000000" ? "#FFFFFF" : "#000000" }}
+                  onClick={() => setBox(p.patch)}>
+                  <span aria-hidden="true">50%</span>
+                </button>
+              );
+            })}
+          </div>
+          {!customColors.length && bg && <p className="hint">Colors you pick on the wheel show here.</p>}
+        </div>
+        <div className="colorGroup">
+          <span className="colorGroupLabel">Custom</span>
         {savedColors.length ? (
           <>
             <div className="swatches">
@@ -154,6 +164,7 @@ export default function CoverEditor({
             </div>
           </>
         ) : <p className="hint">Pick a color on the wheel and tap Save Color. It stays here until you remove it.</p>}
+        </div>
       </details>
     </>
   );
@@ -192,6 +203,17 @@ export default function CoverEditor({
       {/* The quote's on and off moved to the T icon by the pencil (1.13.9). */}
       {isMain && !quotesUnlocked && <p className="hint">Quotes are locked until they're yours. Take the quote quiz behind the info button.</p>}
 
+      {/* Lines comes before Font and Align (1.40.0 part 59, Arjang Nov 29 item 22), with Randomize on its left (item 23):
+          the same editorial draw as the Randomize layout button, on the text box she's on. */}
+      <div className="rowBetween linesRow">
+        {onRandomize && <button type="button" className="randomizeInline" onClick={onRandomize}><Icon name="sparkle" size={18} /> Randomize</button>}
+        <div className="linesPicker" role="group" aria-label="Lines">
+          <button type="button" aria-label="Fewer lines" disabled={!words || lines <= 1} onClick={() => setBox({ lineCount: Math.max(1, lines - 1) })}><Icon name="arrowLeft" /></button>
+          <span aria-live="polite">{words ? lineWords(lines) : "No text"}{box.lineCount > 0 || !words ? "" : " \u00b7 auto"}</span>
+          <button type="button" aria-label="More lines" disabled={!words || lines >= words} onClick={() => setBox({ lineCount: Math.min(words, lines + 1) })}><Icon name="arrowRight" /></button>
+        </div>
+      </div>
+
       {/* Font and Align sit right under the quote (1.35.0, Arjang Nov 26). */}
       <div className="fontAlign">
         <div>
@@ -219,15 +241,6 @@ export default function CoverEditor({
       )}
 
 
-      <div className="rowBetween">
-        <span className="fieldLabel inline">Lines</span>
-        <div className="linesPicker" role="group" aria-label="Lines">
-          <button type="button" aria-label="Fewer lines" disabled={!words || lines <= 1} onClick={() => setBox({ lineCount: Math.max(1, lines - 1) })}><Icon name="arrowLeft" /></button>
-          <span aria-live="polite">{words ? lineWords(lines) : "No text"}{box.lineCount > 0 || !words ? "" : " \u00b7 auto"}</span>
-          <button type="button" aria-label="More lines" disabled={!words || lines >= words} onClick={() => setBox({ lineCount: Math.min(words, lines + 1) })}><Icon name="arrowRight" /></button>
-        </div>
-      </div>
-
       {colorSection}
 
       <span className="fieldLabel">Font weight</span>
@@ -239,15 +252,7 @@ export default function CoverEditor({
       </div>
       {noLight && <p className="hint weightHint">This font has no Light, so Light would look like Regular.</p>}
 
-      {photo === null && <div className="rowBetween">
-        <label className="fieldLabel inline" htmlFor="contrastField">Image contrast</label>
-        <div className="selectWrap pill">
-          <select id="contrastField" className="field" value={draft.imageEdit?.contrast || "normal"} onChange={(e) => setImageEdit({ contrast: e.target.value })}>
-            {CONTRAST_MODES.map((m) => <option key={m.id} value={m.id}>{m.label}</option>)}
-          </select>
-          <Icon name="chevronDown" size={16} className="selectChevron" />
-        </div>
-      </div>}
+      {/* Image contrast left the editor (1.40.0 part 59, Arjang Nov 29 item 19). A cover that has it keeps drawing it. */}
 
       {/* The space between lines (1.20.0, Big Edit item 7): the box's line height, 60 to 200% of the text size. */}
       <Slider label="Line spacing" value={box.textHeight} min={60} max={200} unit="%" inline def={STYLE_DEFAULTS.textHeight} onChange={(v) => setBox({ textHeight: v })} />

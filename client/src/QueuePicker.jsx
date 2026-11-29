@@ -11,7 +11,7 @@ const PEEK_MS = 350; // a press this long shows the photo whole; a shorter one i
 // Pick from shuffle. Generate takes as many photos as she sets, the ones that best match the text on the cover. Pick is
 // Choose From Queue. Add is her phone's own picker (Photo Library, Take Photo or Video, Choose File, and Google Drive under
 // Browse when its app is on the phone). Pick from shuffle swipes through the queue one photo at a time.
-export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onUploadOwn, onNewReel, onClose }) {
+export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onUploadOwn, onNewReel, onSolid = null, colors = [], onClose }) {
   const fileRef = useRef(null);
   const ownRef = useRef(null);
   const [wantQuote, setWantQuote] = useState(true);
@@ -20,6 +20,7 @@ export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onU
   const [count, setCount] = useState(Math.max(1, Math.min(3, room)));
   const [generating, setGenerating] = useState(false);
   const [note, setNote] = useState("");
+  const [solidOpen, setSolidOpen] = useState(false);
   useEffect(() => { first.current?.focus(); }, []);
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape" && !generating) { e.preventDefault(); onClose(); } };
@@ -65,6 +66,24 @@ export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onU
         <button type="button" className="addSlideOption" disabled={full || generating} onClick={onShuffle}>
           <Icon name="shuffle" size={22} /> Pick from shuffle
         </button>
+        {/* A solid color slide (1.40.0 part 59, Arjang Nov 29 item 33): her palette, one tap adds a slide in that color, at the
+            carousel's frame. */}
+        {onSolid && (
+          <>
+            <button type="button" className="addSlideOption" disabled={full || generating} aria-expanded={solidOpen} onClick={() => setSolidOpen((v) => !v)}>
+              <span className="solidDot" aria-hidden="true" /> Solid color
+              <span className="optionHint">A slide in one color</span>
+            </button>
+            {solidOpen && !full && (
+              <div className="swatches solidPick" role="group" aria-label="Solid color slide">
+                {colors.map((c) => (
+                  <button type="button" key={c.hex} className="swatch" style={{ background: c.hex }} aria-label={`${c.name} slide`}
+                    onClick={() => { onClose(); onSolid(c.hex); }} />
+                ))}
+              </div>
+            )}
+          </>
+        )}
         {onNewReel && (
           <button type="button" className="addSlideOption" disabled={full || generating} onClick={onNewReel}>
             <Icon name="play" size={22} /> New Reel

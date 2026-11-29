@@ -268,6 +268,16 @@ img { max-width: 100%; }
 .captionEdit { display: grid; gap: 4px; }
 .rowEnd { display: flex; justify-content: flex-end; gap: 12px; }
 
+/* The Compose check folds (1.40.0 part 59, Arjang Nov 29 item 24): closed, a row with its name and verdict. */
+.composeFold { margin-top: 20px; }
+.composeFold > summary { display: flex; align-items: center; gap: 12px; min-height: 56px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 18px; list-style: none; cursor: pointer; }
+.composeFold > summary::-webkit-details-marker { display: none; }
+.composeFold > summary h3 { flex: 1; }
+.composeFold .foldChevron { color: var(--muted); transition: transform 180ms ease-out; }
+.composeFold[open] .foldChevron { transform: rotate(180deg); }
+.composeFold > summary:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { .composeFold .foldChevron { transition: none; } }
+.composeFold .composeCard { margin-top: 8px; }
 .composeCard { margin-top: 20px; padding: 16px 16px 8px; border: 1px solid #1f6f3f; border-radius: 18px; }
 .composeCard.fail { border-color: #6b2a24; }
 .composeCard.idle { border-color: var(--line-strong); }
@@ -409,6 +419,11 @@ textarea.field { resize: vertical; }
 .detectBox p { margin: 0 0 8px; font-size: 15px; line-height: 1.45; }
 .rowBetween { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 18px 0 6px; }
 .linesPicker { display: flex; align-items: center; height: 50px; border: 1px solid var(--line-strong); border-radius: 14px; }
+/* Randomize on the left of the Lines row (1.40.0 part 59, Arjang Nov 29 item 23). The row keeps its gap so nothing jams. */
+.linesRow { gap: 10px; }
+.randomizeInline { display: inline-flex; flex: none; align-items: center; gap: 7px; height: 50px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 14px; background: none; color: #fff; font-size: 15px; font-weight: 600; white-space: nowrap; }
+.randomizeInline:active { transform: scale(0.98); }
+.linesRow .linesPicker { flex: 0 1 auto; min-width: 0; }
 .linesPicker button { display: grid; place-items: center; width: 54px; height: 48px; padding: 0; border: 0; background: none; color: #fff; }
 .linesPicker button:disabled { color: var(--off); }
 .linesPicker span { min-width: 92px; text-align: center; font-size: 17px; font-weight: 700; }
@@ -430,6 +445,10 @@ textarea.field { resize: vertical; }
 .customColors summary { display: flex; align-items: center; justify-content: space-between; min-height: 54px; font-size: 15px; font-weight: 700; list-style: none; cursor: pointer; }
 .customColors summary::-webkit-details-marker { display: none; }
 .customColors[open] { padding-bottom: 14px; }
+/* Recents and Custom inside the fold (1.40.0 part 59, Arjang Nov 29 item 18). */
+.customColors .colorGroupLabel { display: block; margin: 4px 0 8px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: 0.02em; }
+.customColors .colorGroupLabel + .hint { margin-top: 0; }
+.customColors .colorGroup + .colorGroup { margin-top: 14px; }
 .countBadge { display: grid; place-items: center; min-width: 32px; height: 28px; padding: 0 10px; border-radius: 999px; background: var(--surface-2); font-size: 14px; font-weight: 700; }
 .fontAlign { display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; align-items: end; }
 @media (max-width: 419px) { .fontAlign { grid-template-columns: 1fr; gap: 0; } }
@@ -910,3 +929,7 @@ input[type="range"].glassRange::-moz-range-thumb { width: 26px; height: 26px; bo
 .keyChip.on .keyChipWord { color: #000; font-weight: 600; }
 .keyChipX { display: grid; place-items: center; width: 36px; min-height: 44px; border: 0; background: none; color: var(--muted); }
 .keyChip.on .keyChipX { color: #555; }
+
+/* The + menu's Solid color option (1.40.0 part 59, Arjang Nov 29 item 33). */
+.solidDot { display: inline-block; width: 22px; height: 22px; border-radius: 6px; background: conic-gradient(#e94151, #fbfa38, #1ed760, #b8ffff, #3d2be6, #e94151); }
+.solidPick { margin: 2px 0 8px; }

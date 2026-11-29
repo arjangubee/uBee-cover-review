@@ -73,7 +73,7 @@ export function textArea(w, h, photo = null) {
  * that measures a string at that size, for the box's font. rand gives numbers in [0, 1): Math.random for Randomize,
  * a seeded one for a cover's own layout, so the same cover always gets the same one. photo: the photo's rect inside
  * its frame when it has bars. Answers the box fields: textAlign, fontSize, lineCount, horizontalPosition,
- * verticalPosition, textWidth, textHeight and layoutV. Null for an empty quote.
+ * verticalPosition, textWidth, textHeight, heightScale (30 to 40), widthScale (30) and layoutV. Null for an empty quote.
  */
 export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { photo = null } = {}) {
   const words = String(quote ?? "").split(/\s+/).filter(Boolean);
@@ -85,6 +85,9 @@ export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { 
   const type = pick(fits, rand());
   const width = iw * between(rand(), type.width);
   const target = between(rand(), type.cover);
+  // Text height (the vertical stretch, 30 is none) is drawn from 30 to 40 (1.40.0 part 59, Arjang Nov 29 item 15), and the
+  // block's height counts it, so a taller stretch still keeps inside the margins.
+  const heightScale = Math.round(30 + rand() * 10), sy = heightScale / 30;
   const ref = 100, m = measureAt(ref);
   const text = words.join(" ");
 
@@ -97,7 +100,7 @@ export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { 
     const widest = Math.max(...rows.map((r) => m(r)));
     if (!(widest > 0)) continue;
     let px = (width * ref) / widest;
-    let blockH = rows.length * px * LEADING;
+    let blockH = rows.length * px * LEADING * sy;
     if (blockH > ih) { px *= ih / blockH; blockH = ih; } // too tall for the photo: the block narrows to fit
     const blockW = (widest * px) / ref;
     const wpl = words.length / rows.length;
@@ -122,6 +125,8 @@ export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { 
     verticalPosition: round1((cy / H) * 100),
     textWidth: Math.min(100, Math.max(20, Math.round((best.blockW / W) * 100))),
     textHeight: Math.round(LEADING * 100),
+    heightScale,
+    widthScale: 30,
     layoutV: LAYOUT_V,
   };
 }

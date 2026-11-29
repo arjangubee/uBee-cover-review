@@ -3,7 +3,8 @@
 // original picks: luminance contrast first, hue contrast second, and about 70% of covers in yellow, cream or white, the
 // rest across the palette. The Random button picks a truly random hue from the wheel, lit to read on the photo.
 
-export const HOUSE = ["#FAFFB4", "#D7E310", "#FFFFFF", "#1ED760", "#FBFA38", "#B8FFFF", "#FB0909", "#000000", "#FFB8CF", "#92AFFF", "#FE0956"];
+// 1.40.0 part 59: Electric Purple #3D2BE6 and Fuchsia #E94151 replace Lemon Lime and Hot Fuchsia, as in the palette.
+export const HOUSE = ["#FAFFB4", "#3D2BE6", "#FFFFFF", "#1ED760", "#FBFA38", "#B8FFFF", "#FB0909", "#000000", "#FFB8CF", "#92AFFF", "#E94151"];
 const WARM_LIGHT = ["#FBFA38", "#FAFFB4", "#FFFFFF"]; // yellow, cream, white
 
 export function hexToRgb(hex) {

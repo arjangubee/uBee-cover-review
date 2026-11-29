@@ -126,6 +126,14 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: text blur and stroke (part 59, Arjang Nov 29 item 20)
+
+| Piece | What a port needs |
+| --- | --- |
+| fields | `textBlur` (-1 to 40) and `textStroke` (-1 to 30), on the cover and on each text box, in preview px (scaled like the size). -1 is the default: `textBlurOf` and `textStrokeOf` answer 1 for an exact box (`layoutV` 2) and 0 for an older one, so decided covers draw as before. |
+| drawing (`drawCover`) | The stroke goes under the fill, `strokeColorFor(textColor)`: black at 55% around light text, white at 55% around dark text, round joins. Blur is the text's own shadow cast from off the canvas (`shadowBlur` = 2 x blur, offset back onto the text), so it works in Safari, which has no canvas filter. Both go into the posted image. |
+| the editor | Two sliders at the bottom, after Vertical: Blur 0 to 20 px and Stroke 0 to 12 px. Holding either puts it back at 1. |
+
 ### Covers: carousel fixes and the editor and deck batch (part 58, Arjang Nov 29, 9:34 AM, items 15 to 19, 21 to 25, 28, 31 to 33)
 
 | Piece | What a port needs |

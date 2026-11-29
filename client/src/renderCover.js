@@ -86,7 +86,18 @@ export const STYLE_DEFAULTS = {
   horizontalPosition: 50, verticalPosition: 50, lineCount: 0,
   textWidth: 84, textHeight: 100, widthScale: 30, heightScale: 30,
   layoutV: 1, // 1.40.0 part 57: 2 draws the box at its exact size, set by the editorial layout (editorialLayout.js)
+  textBlur: -1, textStroke: -1, // 1.40.0 part 60: px; -1 is the default, 1 on an exact box and 0 on an older one
 };
+/** A box's blur and stroke in preview px (1.40.0 part 60, Arjang Nov 29 item 20): both start subtle at 1 px on a box at its
+ * exact size (layoutV 2). An older box starts at 0, so a cover already decided draws as it always did. */
+export const textBlurOf = (box) => { const v = Number(box?.textBlur); return Number.isFinite(v) && v >= 0 ? v : Number(box?.layoutV) >= 2 ? 1 : 0; };
+export const textStrokeOf = (box) => { const v = Number(box?.textStroke); return Number.isFinite(v) && v >= 0 ? v : Number(box?.layoutV) >= 2 ? 1 : 0; };
+/** The stroke's color: dark around light text, light around dark text, a little see-through so it stays subtle. */
+export function strokeColorFor(hex) {
+  const n = parseInt(String(hex || "#FFFFFF").replace("#", ""), 16);
+  const r = (n >> 16) & 255, g = (n >> 8) & 255, b = n & 255;
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150 ? "rgba(0, 0, 0, 0.55)" : "rgba(255, 255, 255, 0.55)";
+}
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const num = (v, fallback) => (v == null || v === "" || !Number.isFinite(Number(v)) ? fallback : Number(v));
@@ -497,15 +508,32 @@ export function drawCover(ctx, item, img, width, height, { quoteOn = Boolean(ite
     ctx.translate(L.anchorX, L.anchorY);
     ctx.scale(L.kx, L.ky);
     ctx.translate(-L.anchorX, -L.anchorY);
-    for (const row of L.rows) {
-      if (row.words) {
-        ctx.textAlign = "left";
-        for (const w of row.words) ctx.fillText(w.text, w.x, row.y);
-      } else {
-        ctx.textAlign = L.align;
-        ctx.fillText(row.text, row.x, row.y);
+    // Stroke and blur (1.40.0 part 60, Arjang Nov 29 item 20), in preview px scaled to this cover. The stroke goes under
+    // the fill, so it reads as an outline of its width. Blur is drawn with a shadow of the text cast from off the canvas,
+    // which every browser draws (Safari has no canvas filter), so the text itself shows only blurred.
+    const k = width / PREVIEW_WIDTH, blur = textBlurOf(box) * k, stroke = textStrokeOf(box) * k;
+    const rowsAt = (dx, draw) => {
+      for (const row of L.rows) {
+        if (row.words) { ctx.textAlign = "left"; for (const w of row.words) draw(w.text, w.x + dx, row.y); }
+        else { ctx.textAlign = L.align; draw(row.text, row.x + dx, row.y); }
       }
+    };
+    const pass = (color, draw) => {
+      if (blur > 0.01) {
+        const off = (width * 3) / L.kx;
+        ctx.shadowColor = color; ctx.shadowBlur = blur * 2; ctx.shadowOffsetX = width * 3; ctx.shadowOffsetY = 0;
+        rowsAt(-off, draw);
+        ctx.shadowColor = "transparent"; ctx.shadowBlur = 0; ctx.shadowOffsetX = 0;
+      } else rowsAt(0, draw);
+    };
+    if (stroke > 0.01) {
+      const sc = strokeColorFor(box.textColor);
+      ctx.strokeStyle = sc;
+      ctx.lineJoin = "round";
+      ctx.lineWidth = (2 * stroke) / ((L.kx + L.ky) / 2);
+      pass(sc, (t, x, y) => ctx.strokeText(t, x, y));
     }
+    pass(box.textColor || "#FFFFFF", (t, x, y) => ctx.fillText(t, x, y));
     ctx.restore();
     ctx.globalAlpha = 1;
   }

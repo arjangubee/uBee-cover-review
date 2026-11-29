@@ -1,7 +1,7 @@
 // Client logic checked without a browser: the layout math that puts the quote on the posted cover where
 // the review deck shows it, the words the Approved grid uses, and the new-version check for hosted copies.
 // Run: node scripts/render-test.mjs
-import { LANDSCAPE_MIN_WIDTH, autoLines, rewrapWidth, FONT_CSS, FONT_LABELS, HALF_PRESETS, PREVIEW_WIDTH, STYLE_DEFAULTS, autoLineCount, balanceLines, colorPatch, contrastPixel, coverLayout, drawCover, estimatedLineCount, insideSafeZone, lookOf, mosaicRects, normalizePlacement, presetOn, randomizeLayout, registerFonts, safeZoneFor, textBoxes, textHitBoxes, withLook } from "../client/src/renderCover.js";
+import { strokeColorFor, textBlurOf, textStrokeOf, LANDSCAPE_MIN_WIDTH, autoLines, rewrapWidth, FONT_CSS, FONT_LABELS, HALF_PRESETS, PREVIEW_WIDTH, STYLE_DEFAULTS, autoLineCount, balanceLines, colorPatch, contrastPixel, coverLayout, drawCover, estimatedLineCount, insideSafeZone, lookOf, mosaicRects, normalizePlacement, presetOn, randomizeLayout, registerFonts, safeZoneFor, textBoxes, textHitBoxes, withLook } from "../client/src/renderCover.js";
 import { createHistory } from "../client/src/undo.js";
 import { globalHide, overlayOf, ownQuote, quoteShown } from "../client/src/quoteOverlay.js";
 import { aspectLabel, RANDOM_LAYOUTS, ZOOM_REST, changedFields, displayTitle, parseSong, randomEditorialLayout, spotifyEmbedUrl, starsFor, storyCrop, valueForStars, zoomPan, zoomSettle, zoomTo } from "../client/src/reviewMath.js";
@@ -939,6 +939,13 @@ check("v1.40 part57 colors: text never starts black, and a random color is paste
   assert(pastel > 120 && vivid > 120 && dark > 5 && dark < 70, `pastel ${pastel}, saturated ${vivid}, darker ${dark} of 400`);
   assert(new Set(colors.map((c) => Math.round(c.h / 30))).size >= 11, "any hue");
   assert(colors.every((c) => c.v > 0.3), "never black");
+});
+
+check("v1.40 part59 blur and stroke start at 1 px on an exact box, 0 on an older one, and her value wins (Arjang Nov 29 item 20)", () => {
+  assert(textBlurOf({ layoutV: 2 }) === 1 && textStrokeOf({ layoutV: 2 }) === 1, "new and laid-out text starts subtle");
+  assert(textBlurOf({}) === 0 && textStrokeOf({ layoutV: 1, textStroke: -1 }) === 0, "decided covers draw as before");
+  assert(textBlurOf({ layoutV: 2, textBlur: 0 }) === 0 && textStrokeOf({ layoutV: 1, textStroke: 6 }) === 6, "her own value wins");
+  assert(strokeColorFor("#FFFFFF").startsWith("rgba(0") && strokeColorFor("#000000").startsWith("rgba(255") && strokeColorFor("#3D2BE6").startsWith("rgba(255"), "the stroke contrasts with the text");
 });
 
 console.log(failed ? "RENDER TEST FAILED" : "RENDER TEST OK");

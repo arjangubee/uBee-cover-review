@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { imageUrlFor, loadImage } from "./CoverCanvas.jsx";
 import { hexToHsv, hsvToHex, photoTone, randomWheelColor } from "./houseColor.js";
 import Icon from "./icons.jsx";
-import { FONT_LABELS, HALF_PRESETS, STYLE_DEFAULTS, autoLineCount, canvasMeasureAt, carouselPlace, colorPatch, estimatedLineCount, hasCarousel, hasFace, presetOn } from "./renderCover.js";
+import { FONT_LABELS, HALF_PRESETS, STYLE_DEFAULTS, textBlurOf, textStrokeOf, autoLineCount, canvasMeasureAt, carouselPlace, colorPatch, estimatedLineCount, hasCarousel, hasFace, presetOn } from "./renderCover.js";
 
 // The text editor that opens on the cover. Every change shows on the cover right away and saves as she goes (1.8):
 // there is no Save or Cancel. Undo, after the editor closes, steps back one saved change at a time.
@@ -259,6 +259,9 @@ export default function CoverEditor({
       <Slider label="Opacity" value={box.opacity} min={25} max={100} unit="%" inline def={STYLE_DEFAULTS.opacity} onChange={(v) => setBox({ opacity: v })} />
       <Slider label="Horizontal" value={box.horizontalPosition} min={0} max={100} unit="%" inline def={STYLE_DEFAULTS.horizontalPosition} onChange={(v) => setBox({ horizontalPosition: v })} />
       <Slider label="Vertical" value={box.verticalPosition} min={0} max={100} unit="%" inline def={STYLE_DEFAULTS.verticalPosition} onChange={(v) => setBox({ verticalPosition: v })} />
+      {/* Blur and Stroke (1.40.0 part 60, Arjang Nov 29 item 20): both start subtle at 1 px. Holding one puts it back at 1. */}
+      <Slider label="Blur" value={textBlurOf(box)} min={0} max={20} unit="px" inline def={1} onChange={(v) => setBox({ textBlur: v })} />
+      <Slider label="Stroke" value={textStrokeOf(box)} min={0} max={12} unit="px" inline def={1} onChange={(v) => setBox({ textStroke: v })} />
 
       {!isMain && <button type="button" className="dangerLink" onClick={onRemoveBox}>Remove this text box</button>}
       </>)}

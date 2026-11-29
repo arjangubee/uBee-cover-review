@@ -44,8 +44,9 @@ const isNum = (v) => v != null && v !== "" && Number.isFinite(Number(v));
 // v1.5: Lines has no real cap (99 is a sanity bound); widthScale and heightScale stretch the text, 30 is neutral.
 // 1.40.0 part 57: layoutV 2 is a box at its exact size (editorialLayout.js); fontSize has no upper limit (Arjang Nov 29
 // item 7), only a floor of 1 and a sanity bound.
-const BOX_RANGES = { lineCount: [0, 999], textWidth: [20, 100], textHeight: [60, 200], widthScale: [10, 50], heightScale: [10, 50], layoutV: [1, 2], fontSize: [1, 5000] };
-const BOX_NUMBERS = ["fontSize", "fontWeight", "opacity", "horizontalPosition", "verticalPosition", "lineCount", "textWidth", "textHeight", "widthScale", "heightScale", "layoutV"];
+// 1.40.0 part 60: textBlur and textStroke in preview px, -1 for the default (1 on an exact box, 0 on an older one).
+const BOX_RANGES = { lineCount: [0, 999], textWidth: [20, 100], textHeight: [60, 200], widthScale: [10, 50], heightScale: [10, 50], layoutV: [1, 2], fontSize: [1, 5000], textBlur: [-1, 40], textStroke: [-1, 30] };
+const BOX_NUMBERS = ["fontSize", "fontWeight", "opacity", "horizontalPosition", "verticalPosition", "lineCount", "textWidth", "textHeight", "widthScale", "heightScale", "layoutV", "textBlur", "textStroke"];
 
 // `stored` is the same text as saved now (the cover itself, or the text box in the same place), for the opacity rule.
 function setNumbers(target, src, stored = target) {

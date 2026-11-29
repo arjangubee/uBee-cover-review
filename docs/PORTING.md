@@ -126,6 +126,18 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: Regenerate in her own words, filled into her prompt template (part 74, Arjang Nov 29, 3:29 PM)
+
+| Piece | What a port needs |
+| --- | --- |
+| her words | The Regenerate box now takes her request in plain words ("me at the beach at sunset holding a coconut"). Make 8 posts it to `POST /api/items/:id/regen-fill { ask }` first ("Filling in" on the button), then sends the answer to `POST /api/items/:id/regen { prompt, ask, aspect, enhance, source }` ("Sending"). The box opens with her last words (`regen.ask`), not the filled prompt. |
+| her template | A prompt with blanks written as `[SLOT]` in capitals, and a bank of choices per blank. `GET /api/settings/regen-template` answers `{ template, slots, bank, custom }`; `POST` saves `{ template, bank }` (a template needs at least one blank, up to 3000 characters; the bank keeps up to 40 choices of up to 200 characters per blank) or `{ reset: true }`. Her Muse saves hers there. Until then the generic `DEFAULT_TEMPLATE` and `DEFAULT_BANK` in server/regenFill.js apply. Stored as `settings.regenTemplate` and `settings.regenBank`. |
+| who fills it | The space's model, when it has one: map `regen-fill` to the model call with `regenFillPrompt(ask, { template, bank, description })`, give it a few seconds, and answer `{ prompt, source: "model", enhance: false }` when `regenPromptProblems(prompt, template)` comes back empty (no blank left, 10 to 1500 characters, the template's own words kept). Otherwise, or when the model fails or is slow, answer the offline fill. `GET /api/items/:id/regen-prompt?ask=` gives a model outside the server the same ask. |
+| the offline fill | `templateFill(ask, { template, bank })`: drops filler ("make 8 photos of me"), splits her words at commas, "and", "while", sentence ends, and before a place, "wearing", "holding" or another -ing verb, puts each piece in the blank its words match (shot, light, face, outfit, place; anything else is the action), fills the other blanks from the bank, and drops a blank with neither, with its comma. It answers `{ prompt, slots, source: "template", enhance: true }`. |
+| prompt enhance | `POST /regen` sends Higgsfield `enhance_prompt: true` only when `enhance` is true, which the offline fill asks for (Arjang: the template, pattern matching and prompt enhance when no smart bot is found). A model's fill, or a prompt sent with no `enhance`, goes as written. |
+| what was sent | The regen record keeps `ask`, `prompt`, `promptSource` ("model" or "template") and `enhanced`. The New Photos picker shows the sent prompt under What was sent, and which way it was filled. |
+| new fields | `regen.ask`, `regen.promptSource`, `regen.enhanced`; `settings.regenTemplate`, `settings.regenBank`. All nullable, no backfill. |
+
 ### Covers: the T menu and the text composer (part 73, Arjang Nov 29, 3:26 PM item 2, with items 3.1 and 3.2)
 
 | Piece | What a port needs |

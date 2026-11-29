@@ -91,6 +91,13 @@ export function RegenPicker({ regen, room, onAdd, onClose }) {
             );
           })}
         </div>
+        {regen.ask && regen.prompt && (
+          <details className="regenSent">
+            <summary>What was sent</summary>
+            <p>{regen.prompt}</p>
+            <p className="hint">{regen.promptSource === "model" ? "Your template, filled in by your Muse." : "Your template, filled in from your words, with Higgsfield's prompt enhance on."}</p>
+          </details>
+        )}
         </div>
         <div className="qpFoot">
           <p className="hint" role="status" aria-live="polite">{note || (picked.length ? `${picked.length} picked.` : "Pick one or more.")}</p>

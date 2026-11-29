@@ -12,6 +12,7 @@ import { clipNow, clipSource } from "../client/src/songs/clipSource.js";
 import { readFileSync } from "node:fs";
 import { knobX, sideOfKnob } from "../client/src/sliderTap.js";
 import { BLURS, GLASS, HEIGHTS, SIZES, WEIGHTS, nextFont, nextOf } from "../client/src/composeMath.js";
+import { DEFAULT_TEMPLATE, piecesOf, regenFillPrompt, regenPromptProblems, slotFor, slotsOf, templateFill, templateProblem } from "../server/regenFill.js";
 import { imageKind, namesAiTool, pressureWash, washPlace, washReport, washedName } from "../server/pressureWash.js";
 import { LOCK_BREAK, LOCK_START, lockAxis, startAxis } from "../client/src/safeLock.js";
 import { SNAP_PX, guidesFor, snap } from "../client/src/snapGuides.js";
@@ -1019,6 +1020,24 @@ check("v1.40 part71 a reel's text is the cover's on every photo, in the same spo
   const reel = textBoxes({ ...item, reelText: true }, true, 0), cover = textBoxes(item, true, null);
   const spots = (boxes) => JSON.stringify(boxes.map((b) => [b.quote, b.horizontalPosition, b.verticalPosition, Boolean(b.main), b.extraIndex ?? null]));
   assert(reel.length === 2 && spots(reel) === spots(cover), `the reel's photo draws the cover's text in the same spots: ${spots(reel)}`);
+});
+
+check("v1.40 part74 her words fill her prompt template's blanks (Arjang Nov 29, 3:29 PM)", () => {
+  assert(slotsOf(DEFAULT_TEMPLATE).join() === "SHOT,SUBJECT,ACTION,EXPRESSION,OUTFIT,SETTING,LIGHTING", `the blanks: ${slotsOf(DEFAULT_TEMPLATE)}`);
+  assert(templateProblem("no blanks here") && templateProblem("") && !templateProblem("A photo, [ACTION]."), "a template needs a blank");
+  assert(JSON.stringify(piecesOf("Make 8 photos of me at the beach at sunset holding a coconut")) === JSON.stringify(["at the beach", "at sunset", "holding a coconut"]),
+    `the filler goes and the request splits: ${JSON.stringify(piecesOf("Make 8 photos of me at the beach at sunset holding a coconut"))}`);
+  const slots = slotsOf(DEFAULT_TEMPLATE);
+  assert(slotFor("at sunset", slots) === "LIGHTING" && slotFor("in a red dress", slots) === "OUTFIT" && slotFor("on the rooftop", slots) === "SETTING"
+    && slotFor("close-up", slots) === "SHOT" && slotFor("laughing", slots) === "EXPRESSION" && slotFor("holding a coconut", slots) === "ACTION", "each piece finds its blank");
+  const f = templateFill("in a red dress laughing on the rooftop, close-up", { seed: 1 });
+  assert(f.prompt.startsWith("Candid iPhone 17 Pro photo, close-up.") && f.prompt.includes("laughing") && f.prompt.includes("In a red dress.") && f.prompt.includes("On the rooftop.")
+    && f.prompt.endsWith("Natural skin texture. No text.") && !/\[/.test(f.prompt) && regenPromptProblems(f.prompt).length === 0, `filled, with no blank left: ${f.prompt}`);
+  const short = templateFill("dancing", { template: "[SHOT]. A person, [ACTION], [MOOD]. No text.", bank: { SHOT: ["wide shot"] }, seed: 0 });
+  assert(short.prompt === "Wide shot. A person, dancing. No text.", `a blank with no words and no choices goes, with its comma: ${short.prompt}`);
+  assert(regenPromptProblems("Candid photo, [SHOT].").includes("a blank is left") && regenPromptProblems("A dancing person at golden hour, no words").includes("the template's own words changed"), "a model's fill is checked");
+  const asked = regenFillPrompt("at the beach", { template: DEFAULT_TEMPLATE, bank: { SHOT: ["close-up"] } });
+  assert(asked.includes('"at the beach"') && asked.includes(DEFAULT_TEMPLATE) && asked.includes("SHOT: close-up"), "the model gets her words, the template and the choices");
 });
 
 check("v1.40 part73 the composer's buttons step through their values (Arjang Nov 29, 3:26 PM item 2)", () => {

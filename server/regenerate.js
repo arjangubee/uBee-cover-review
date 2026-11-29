@@ -8,6 +8,9 @@
 //   HF_API_KEY_ID, HF_API_KEY_SECRET  the API key
 //   HIGGSFIELD_SOUL_ID                the creator's Soul 2 ID on that API account
 // HIGGSFIELD_API_URL points somewhere else for tests. Images are made at 720p, the API's cheapest size.
+//
+// Her words, her template (part 74, Arjang Nov 29 3:29 PM): Make 8 sends her plain request to regen-fill first, which
+// fills her prompt template's blanks (regenFill.js), then sends the filled prompt here.
 
 import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -15,6 +18,7 @@ import { currentSpace, store, uploadsDir } from "./store.js";
 import { CAROUSEL_MAX } from "./full.js";
 import { fetchPhoto } from "./safety.js";
 import { pressureWash, washedName, imageKind } from "./pressureWash.js";
+import { DEFAULT_BANK, DEFAULT_TEMPLATE, cleanBank, regenFillPrompt, slotsOf, templateFill, templateProblem } from "./regenFill.js";
 
 const API = () => String(process.env.HIGGSFIELD_API_URL || "https://api.higgsfield.ai").replace(/\/+$/, "");
 const MODEL = "higgsfield-ai/soul/v2/standard";
@@ -68,21 +72,28 @@ async function hf(path, init = {}) {
 const statusUrl = (req) => req.status_url || `${API()}/requests/${req.request_id}/status`;
 const imagesOf = (body) => (Array.isArray(body?.images) ? body.images : []).map((x) => (typeof x === "string" ? x : x?.url)).filter((u) => /^https?:\/\//i.test(String(u || "")));
 
-/** Starts 8 photos for a cover. Answers the cover's regen record. */
-export async function startRegen(item, { prompt, aspect }) {
+// Her prompt template and its bank (part 74): her Muse saves them; until then the generic ones in regenFill.js.
+export const regenTemplate = () => String(store.settings.regenTemplate || "").trim() || DEFAULT_TEMPLATE;
+export const regenBank = () => ({ ...DEFAULT_BANK, ...cleanBank(store.settings.regenBank) });
+
+/** Starts 8 photos for a cover. Answers the cover's regen record. `ask` is her own words when the prompt was filled from
+ * her template (part 74), and `enhance` turns on Higgsfield's prompt enhance, which the offline fill asks for. */
+export async function startRegen(item, { prompt, aspect, ask, enhance, source }) {
   const st = regenStatus();
   if (!st.ready) { const e = new Error(st.problem); e.status = 409; throw e; }
   const text = String(prompt || "").trim().slice(0, 1500);
   if (text.length < 3) { const e = new Error("Write what the new photos should show."); e.status = 400; throw e; }
   if (item.regen?.status === "running") { const e = new Error("New photos for this cover are already on their way."); e.status = 409; throw e; }
   const ratio = nearestRatio(aspect);
-  const input = { prompt: text, custom_reference_id: soulId(), custom_reference_strength: 1, batch_size: BATCH, resolution: "720p", aspect_ratio: ratio, enhance_prompt: false };
+  const input = { prompt: text, custom_reference_id: soulId(), custom_reference_strength: 1, batch_size: BATCH, resolution: "720p", aspect_ratio: ratio, enhance_prompt: enhance === true };
   const requests = [];
   for (let n = 0; n < COUNT / BATCH; n += 1) {
     const body = await hf(MODEL, { method: "POST", body: JSON.stringify(input) });
     requests.push({ request_id: body.request_id, status_url: body.status_url || null, status: body.status || "queued", images: [] });
   }
-  item.regen = { id: `rg-${Date.now()}`, status: "running", prompt: text, ratio, startedAt: Date.now(), eta: st.etaSeconds, requests, images: [], picked: [], error: null };
+  const words = String(ask ?? "").trim().slice(0, 1500);
+  item.regen = { id: `rg-${Date.now()}`, status: "running", prompt: text, ask: words || null, promptSource: ["model", "template"].includes(source) ? source : null,
+    enhanced: enhance === true, ratio, startedAt: Date.now(), eta: st.etaSeconds, requests, images: [], picked: [], error: null };
   store.saveDb();
   watch(item.id);
   return item.regen;
@@ -197,6 +208,38 @@ export function registerRegenerate(app) {
     return item;
   };
   app.get("/api/regen/status", (_req, res) => res.json(regenStatus()));
+  // Her prompt template (part 74). Her Muse saves it with a bank of choices per blank: { template, bank } or { reset: true }.
+  const templateState = () => ({ template: regenTemplate(), slots: slotsOf(regenTemplate()), bank: regenBank(), custom: Boolean(String(store.settings.regenTemplate || "").trim()) });
+  app.get("/api/settings/regen-template", (_req, res) => res.json(templateState()));
+  app.post("/api/settings/regen-template", (req, res) => {
+    const b = req.body || {};
+    if (b.reset === true) { delete store.settings.regenTemplate; delete store.settings.regenBank; store.saveSettings(); return res.json(templateState()); }
+    if (b.template != null) {
+      const why = templateProblem(b.template);
+      if (why) return res.status(400).json({ error: why });
+      store.settings.regenTemplate = String(b.template).trim();
+    }
+    if (b.bank != null) store.settings.regenBank = cleanBank(b.bank);
+    store.saveSettings();
+    res.json(templateState());
+  });
+  // What a model outside the server is asked, to fill her template from her words.
+  app.get("/api/items/:id/regen-prompt", (req, res) => {
+    const item = itemOf(req, res); if (!item) return;
+    const ask = String(req.query.ask || "").slice(0, 1500);
+    res.json({ prompt: regenFillPrompt(ask, { template: regenTemplate(), bank: regenBank(), description: String(item.description ?? "") }), template: regenTemplate(), imageUrl: item.imageUrl });
+  });
+  // Make 8 asks here first with her words (part 74). This server has no model, so it fills her template by word match
+  // and asks Higgsfield to enhance the prompt. A space with a model maps regen-fill to its model call with regenFillPrompt,
+  // gives it a few seconds, and answers { prompt, source: "model", enhance: false } when regenPromptProblems finds nothing
+  // wrong, falling back to this fill otherwise. It saves nothing: the prompt goes to POST /regen next.
+  app.post("/api/items/:id/regen-fill", (req, res) => {
+    const item = itemOf(req, res); if (!item) return;
+    const ask = String(req.body?.ask ?? "").trim().slice(0, 1500);
+    if (ask.length < 3) return res.status(400).json({ error: "Write what the new photos should show." });
+    const { prompt, slots } = templateFill(ask, { template: regenTemplate(), bank: regenBank() });
+    res.json({ prompt, slots, source: "template", enhance: true });
+  });
   // Asked while they're on their way, it also makes sure they're being watched (after a restart, say).
   app.get("/api/items/:id/regen", (req, res) => {
     const item = itemOf(req, res); if (!item) return;

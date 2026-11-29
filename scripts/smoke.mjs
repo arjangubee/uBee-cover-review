@@ -3908,8 +3908,8 @@ try {
         const r = await c.post(`/api/items/${a.id}/regen`, { prompt: "golden hour on a rooftop, film grain", aspect: 0.8 });
         assert(r.regen.status === "running" && r.regen.ratio === "3:4" && hf.posts.length === 2, `two requests of 4, at the photo's nearest shape: ${JSON.stringify(r.regen)}`);
         const p0 = hf.posts[0];
-        assert(p0.custom_reference_id === "soul-on-api" && p0.batch_size === 4 && p0.resolution === "720p" && p0.aspect_ratio === "3:4" && hf.auth === "Key hf-id-abc:hf-secret-xyz",
-          `Soul 2 with her Soul ID, at the cheapest size: ${JSON.stringify(p0)}`);
+        assert(p0.custom_reference_id === "soul-on-api" && p0.batch_size === 4 && p0.resolution === "720p" && p0.aspect_ratio === "3:4" && hf.auth === "Key hf-id-abc:hf-secret-xyz"
+          && p0.enhance_prompt === false, `Soul 2 with her Soul ID, at the cheapest size, her own prompt left as it is: ${JSON.stringify(p0)}`);
         const twice = await fetch(`${at}/api/items/${a.id}/regen`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ prompt: "again please" }) });
         assert(twice.status === 409, "one at a time per cover");
         let g;
@@ -3927,6 +3927,23 @@ try {
         assert(again.status === 400, "only the 8 can be picked");
         const cleared = await c.post(`/api/items/${a.id}/regen/clear`);
         assert(!cleared.item.regen && cleared.item.slides.length === 2, "Done with these: the beacon goes, the photos stay");
+        // Part 74: her words fill her template, and the filled prompt goes with Higgsfield's prompt enhance on.
+        const tpl = await c.get("/api/settings/regen-template");
+        assert(tpl.custom === false && tpl.slots.includes("ACTION") && tpl.bank.SHOT.length > 0, `the generic template until her Muse saves hers: ${JSON.stringify(tpl).slice(0, 200)}`);
+        const badTpl = await fetch(`${at}/api/settings/regen-template`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ template: "no blanks" }) });
+        assert(badTpl.status === 400, "a template needs a blank");
+        const saved = await c.post("/api/settings/regen-template", { template: "Phone photo, [SHOT]. A person, [ACTION]. [SETTING]. No text.", bank: { SHOT: ["close-up"], bad: "x" } });
+        assert(saved.custom === true && saved.slots.join() === "SHOT,ACTION,SETTING" && saved.bank.SHOT.join() === "close-up" && !("BAD" in saved.bank), `hers is saved: ${JSON.stringify(saved)}`);
+        const fill = await c.post(`/api/items/${a.id}/regen-fill`, { ask: "make photos of me dancing at the beach" });
+        assert(fill.prompt === "Phone photo, close-up. A person, dancing. At the beach. No text." && fill.source === "template" && fill.enhance === true, `filled by word match: ${JSON.stringify(fill)}`);
+        const asks = await c.get(`/api/items/${a.id}/regen-prompt?ask=${encodeURIComponent("dancing at the beach")}`);
+        assert(asks.prompt.includes('"dancing at the beach"') && asks.template.includes("[ACTION]"), "a model outside the server can read the ask");
+        const before = hf.posts.length;
+        const r2 = await c.post(`/api/items/${a.id}/regen`, { prompt: fill.prompt, ask: "make photos of me dancing at the beach", aspect: 0.8, enhance: fill.enhance, source: fill.source });
+        assert(r2.regen.ask === "make photos of me dancing at the beach" && r2.regen.prompt === fill.prompt && r2.regen.promptSource === "template" && r2.regen.enhanced === true
+          && hf.posts[before].enhance_prompt === true && hf.posts[before].prompt === fill.prompt, `the filled prompt goes, enhanced: ${JSON.stringify(hf.posts[before])}`);
+        const reset = await c.post("/api/settings/regen-template", { reset: true });
+        assert(reset.custom === false, "reset goes back to the generic one");
       }, { HF_API_KEY_ID: "hf-id-abc", HF_API_KEY_SECRET: "hf-secret-xyz", HIGGSFIELD_SOUL_ID: "soul-on-api", HIGGSFIELD_API_URL: hfBase,
         COVER_REVIEW_REGEN_POLL_MS: "50", COVER_REVIEW_PHOTO_ORIGINS: hfBase });
       await withCopy(4313, () => {}, async (c) => {

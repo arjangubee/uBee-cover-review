@@ -25,7 +25,8 @@ const PREVIEW_SIDE = 1600;
 
 // carousel (part 63): { count, canRemove, removeNote } for the Photos tool. onMedia(kind, file) runs Add, Remove, Replace
 // (from the queue, or a file) and Reorder; they act on the carousel, so they wait until her photo edit is saved or reset.
-// regen (part 64): { ready, problem, etaSeconds, running, prompt } and onRegen(prompt, aspect) start 8 new photos.
+// regen (part 64): { ready, problem, etaSeconds, running, prompt } and onRegen(words, aspect, onStage) start 8 new photos.
+// Part 74: she writes it in her own words, and her prompt template fills in the blanks; onStage names the step.
 // onCollage(kind, file) (part 65): "queue" or "file", answers the new layer's photo address, or null.
 export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSave, carousel = null, onMedia = null, regen = null, onRegen = null, onCollage = null }) {
   const [img, setImg] = useState(null);
@@ -41,6 +42,7 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
   const fileRef = useRef(null);
   const [replacing, setReplacing] = useState(false);
   const [prompt, setPrompt] = useState(() => regen?.prompt || "");
+  const [regenStep, setRegenStep] = useState("");
   const [selected, setSelected] = useState(null); // the collage layer she's on
   const [layerCrop, setLayerCrop] = useState(null); // the collage layer being cropped
   const [layerImgs, setLayerImgs] = useState(() => new Map());
@@ -345,14 +347,14 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
             e.preventDefault();
             if (!onRegen || sending || !regen?.ready || regen.running || prompt.trim().length < 3) return;
             setSending(true);
-            try { const why = await onRegen(prompt.trim(), t.w / t.h); if (why) setNote(why); } finally { setSending(false); }
+            try { const why = await onRegen(prompt.trim(), t.w / t.h, setRegenStep); if (why) setNote(why); } finally { setSending(false); setRegenStep(""); }
           }}>
-            <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={1500} aria-label="What the new photos should show"
-              placeholder="What the new photos should show" disabled={!regen?.ready} />
+            <textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} maxLength={1500} aria-label="What the new photos should show, in your words"
+              placeholder="What the new photos should show, in your words" disabled={!regen?.ready} />
             <div className="peRegenRow">
               <p className="hint">{!regen ? "Checking Regenerate." : !regen.ready ? regen.problem : regen.running ? "New photos for this cover are already on their way."
-                : `8 new photos of her, ready in about ${regen.etaSeconds} seconds. Pick any to add.`}</p>
-              <button type="submit" className="peRegenGo" disabled={!regen?.ready || regen.running || sending || prompt.trim().length < 3}>{sending ? "Sending" : "Make 8"}</button>
+                : `Your template fills in the rest. 8 new photos, ready in about ${regen.etaSeconds} seconds.`}</p>
+              <button type="submit" className="peRegenGo" disabled={!regen?.ready || regen.running || sending || prompt.trim().length < 3}>{sending ? regenStep || "Sending" : "Make 8"}</button>
             </div>
           </form>
         )}

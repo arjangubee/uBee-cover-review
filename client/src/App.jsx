@@ -1522,11 +1522,16 @@ export default function App({ onScreen, onView } = {}) {
   const closeCollagePick = () => { const p = collagePick; setCollagePick(null); p?.resolve(null); };
   // Regenerate (1.40.0 part 64, Arjang Nov 29 item 29): 8 new photos of her from her prompt, made while she keeps working.
   // The slide stepper glows until they're ready; she picks any, and each joins the carousel, Pressure-Washed a moment later.
-  const startRegen = async (prompt, aspect) => {
+  // Part 74: her words go to regen-fill first, which fills her prompt template (her Muse's model, or the template by word
+  // match with Higgsfield's prompt enhance on), and the filled prompt is what's sent.
+  const startRegen = async (ask, aspect, onStage) => {
     const pe = photoEditor;
     if (!pe) return null;
     try {
-      const r = await post(`/api/items/${pe.itemId}/regen`, { prompt, aspect });
+      onStage?.("Filling in");
+      const fill = await post(`/api/items/${pe.itemId}/regen-fill`, { ask });
+      onStage?.("Sending");
+      const r = await post(`/api/items/${pe.itemId}/regen`, { prompt: fill.prompt, ask, aspect, enhance: fill.enhance === true, source: fill.source });
       patchItem(r.item);
       closePhotoEditor();
       say(`Your images will be ready in about ${r.regen.eta} seconds.`);
@@ -2195,7 +2200,7 @@ export default function App({ onScreen, onView } = {}) {
         {photoEditor && (
           <PhotoEditor key={`${photoEditor.itemId}-${photoEditor.at}`} sourceUrl={photoEditor.sourceUrl} initial={photoEditor.initial} label={photoEditor.label}
             onCancel={closePhotoEditor} onSave={savePhotoEdit} onMedia={photoMedia} onRegen={startRegen} onCollage={collagePhoto}
-            regen={regenInfo && { ...regenInfo, running: current?.regen?.status === "running", prompt: current?.regen?.prompt || current?.description || "" }}
+            regen={regenInfo && { ...regenInfo, running: current?.regen?.status === "running", prompt: current?.regen?.ask || current?.description || "" }}
             carousel={{ count: activeSlides.length,
               canRemove: photoEditor.at !== null || (activeSlides.length > 0 && activeSlides[0].mediaType !== "video"),
               removeNote: activeSlides.length ? "The next photo is a video, and a video can't be the cover. Reorder first." : "A cover needs its photo. Use Replace instead." }} />

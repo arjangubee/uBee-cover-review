@@ -332,6 +332,17 @@ app.post("/api/items/rewind", (_req, res) => {
   store.saveDb();
   res.json({ item, passedLeft: passed.length - 1 });
 });
+// Fresh songs and picks (1.40.0 part 51, Damiana via Rose #1997): the page asks, every 20 seconds while the deck is open,
+// for the song, Symphony's pick and the quote of the cover she's on and the few after it, and swaps in what changed, so a
+// pick that lands while she's reviewing just appears. ids: at most 20. Answers only covers that still exist.
+const FRESH_FIELDS = ["status", "song", "songSource", "songFile", "songHook", "songSpotifyUrl", "songPreviewUrl", "symphony", "quote"];
+app.post("/api/items/fresh", (req, res) => {
+  const ids = Array.isArray(req.body?.ids) ? req.body.ids.slice(0, 20).map(Number).filter(Number.isInteger) : [];
+  const items = ids.map((id) => store.getItem(id)).filter(Boolean)
+    .map((i) => Object.fromEntries([["id", i.id], ...FRESH_FIELDS.map((k) => [k, i[k] ?? null])]));
+  res.set("Cache-Control", "no-store");
+  res.json({ items });
+});
 // Search every cover, in every list, by a word or a number (1.33.0, Arjang Nov 26).
 app.get("/api/items/search", (req, res) => {
   res.json({ items: searchCovers(store.db.items, String(req.query.q ?? "").slice(0, 200)) });

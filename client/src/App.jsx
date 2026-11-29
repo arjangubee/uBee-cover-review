@@ -185,6 +185,41 @@ export default function App() {
     setLoadError(failed.length ? { calls: failed, items: !q, why } : null);
     if (q) setLoads((n) => n + 1);
   }, [list, applyPalette]);
+  // Fresh songs and picks (1.40.0 part 51, Damiana via Rose #1997): while the deck is open and she isn't editing, every
+  // 20 seconds and whenever the app comes back to the front, the cover she's on and the next five are asked for again, and
+  // a new song, Symphony pick or quote is swapped in where it sits. Her place never moves, and a cover with a change of
+  // hers still on its way is left alone. When Symphony's pick lands on the cover she's looking at, she's told.
+  const freshAsk = useRef(false);
+  const refreshNear = useCallback(async () => {
+    if (freshAsk.current || document.hidden) return;
+    const near = itemsNow.current.slice(indexNow.current, indexNow.current + 6).filter((i) => !pending.current[i.id] && !leaving.current.has(i.id));
+    if (!near.length) return;
+    freshAsk.current = true;
+    try {
+      const r = await post("/api/items/fresh", { ids: near.map((i) => i.id) });
+      const got = new Map((r?.items || []).map((i) => [i.id, i]));
+      const onId = itemsNow.current[indexNow.current]?.id;
+      let landed = false;
+      setItems((prev) => prev.map((it) => {
+        const f = got.get(it.id);
+        if (!f || pending.current[it.id] || f.status !== it.status) return it;
+        const changed = Object.keys(f).some((k) => k !== "id" && JSON.stringify(f[k] ?? null) !== JSON.stringify(it[k] ?? null));
+        if (!changed) return it;
+        if (it.id === onId && f.symphony && !it.symphony) landed = true;
+        return { ...it, ...f };
+      }));
+      if (landed) say("Symphony's pick is in.");
+    } catch { /* the next ask tries again */ } finally { freshAsk.current = false; }
+  }, [say]);
+  useEffect(() => {
+    if (view !== "cover" || draft) return undefined;
+    const t = setInterval(refreshNear, 20000);
+    const back = () => { if (!document.hidden) refreshNear(); };
+    document.addEventListener("visibilitychange", back);
+    window.addEventListener("focus", back);
+    refreshNear();
+    return () => { clearInterval(t); document.removeEventListener("visibilitychange", back); window.removeEventListener("focus", back); };
+  }, [view, draft, list, index, refreshNear]);
   const retryLoad = () => { load().catch((e) => say(e.message)); };
   const loadErrorBar = loadError && (
     <div className="loadError" role="alert">

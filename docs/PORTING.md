@@ -126,6 +126,14 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: a Symphony pick shows up on its own (part 51, Damiana via Rose #1997)
+
+| Piece | What a port needs |
+| --- | --- |
+| `POST /api/items/fresh` (new) | Body `{ ids }`, at most 20. Answers `{ items: [{ id, status, song, songSource, songFile, songHook, songSpotifyUrl, songPreviewUrl, symphony, quote }] }` read from the live rows, `Cache-Control: no-store`. Covers that don't exist are left out. |
+| the page | While the deck is open and she isn't editing, it asks for the cover she's on and the next five: every 20 seconds, on every move, and when the app comes back to the front. A cover whose answer differs (and has no change of hers on its way, and the same status) gets those fields swapped in where it sits. Her place never moves. When Symphony's pick lands on the cover she's on, a toast says "Symphony's pick is in." |
+| a port's list | The deck must be read from the live rows on every load, random order included. A random order keeps only places (`deckPlace { seed, key }` per row), never saved copies of the rows. A saved copy shows songs from before a pick was applied, which is what Damiana saw on covers 98 to 100 (#1993 to #1997). |
+
 ### Covers: Skipped, her own folders and saved keywords (part 50, Damiana via Rose #1989)
 
 | Piece | What a port needs |

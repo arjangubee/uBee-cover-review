@@ -3651,6 +3651,18 @@ try {
     assert(["emotions", "things", "actions", "quotes", "songs"].every((g) => Array.isArray(tags[g])), `seed tags in groups: ${Object.keys(tags)}`);
     await postJson(`/api/items/${b.id}/decide`, { decision: "queue" });
   });
+  await check("v1.40 part51 the page can ask for the latest song, pick and quote of the covers around her, so a pick shows up on its own (Damiana via Rose #1997)", async () => {
+    const it = await newItem("fresh.png");
+    const before = (await postJson("/api/items/fresh", { ids: [it.id, 999999] })).items;
+    assert(before.length === 1 && before[0].id === it.id && before[0].symphony === null && "song" in before[0] && !("caption" in before[0]), `only the fields that matter, only covers that exist: ${JSON.stringify(before)}`);
+    const pick = { song: "Bill Withers - Lovely Day", score: 1, reasons: [{ n: 1, detail: "the lyric fits" }] };
+    const r = await fetch(`${base}/api/items/${it.id}/symphony`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(pick) });
+    assert(r.ok, `the pick lands: ${r.status} ${await r.text()}`);
+    const after = (await postJson("/api/items/fresh", { ids: [it.id] })).items[0];
+    assert(after.symphony && after.symphony.song === "Bill Withers - Lovely Day", `the next ask has it: ${JSON.stringify(after.symphony)}`);
+    const many = await postJson("/api/items/fresh", { ids: Array.from({ length: 40 }, (_, i) => i + 1) });
+    assert(many.items.length <= 20, "at most 20 at a time");
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

@@ -126,6 +126,13 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: until a clip exists, play opens the Spotify card (part 55, Arjang's call 30)
+
+| Piece | What a port needs |
+| --- | --- |
+| why | 459 of 839 Symphony picks pointed at clips not yet in Symphony's feed (Rose #2081, Symphony #2083), so after part 53 their play button found no clip. |
+| the green play button | Order on a tap: the clip from `/api/symphony/clip-url`, then the cover's stored `songPreviewUrl`, then, when the song has a Spotify link, the Spotify card (the card from 1.14.1, above the song row). Only with none of these does the "clip didn't load" line show. A cover with a clip that plays never opens the card. A song with only a Spotify link gets the play button again, and it opens the card. A second tap closes the card. `onPlayer(shown)` moves the header as before. |
+
 ### Covers: a tap on play never does nothing (part 54, Arjang Nov 28, 9:35 PM)
 
 | Piece | What a port needs |

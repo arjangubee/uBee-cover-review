@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Icon from "./icons.jsx";
 import { hardRefresh } from "./release.js";
 import { imageUrlFor, loadImage } from "./CoverCanvas.jsx";
-import { aspectLabel, displayTitle, hookRange, parseSong, rankedPicks, symphonyPick } from "./reviewMath.js";
+import { aspectLabel, displayTitle, hookRange, parseSong, rankedPicks, spotifyEmbedUrl, symphonyPick } from "./reviewMath.js";
 import { clipNow, clipSource, isSilent, unlockAudio } from "./songs/clipSource.js";
 import { symphonyIdOf } from "./songs/songsData.js";
 
@@ -77,6 +77,10 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
   // with no clip plays its preview, and one with only a Spotify link has no play button.
   const clip = symId ? `symphony:${symId}` : item.songFile && item.songPreviewUrl ? item.songPreviewUrl : "";
   const preview = clip || item.songPreviewUrl;
+  // Part 55 (Arjang's call 30): until Symphony has a cover's clip, play falls back to the Spotify card, the only way that
+  // song plays. A cover with a clip never opens it.
+  const embed = spotifyEmbedUrl(item.songSpotifyUrl);
+  const [cardOpen, setCardOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [clipNote, setClipNote] = useState("");
   const [editing, setEditing] = useState(false);
@@ -109,13 +113,20 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
     setText(item.song || "");
     audio.current?.pause();
     setClipNote("");
+    setCardOpen(false);
   }, [item.id, item.song, item.songFile, item.songSpotifyUrl, item.songPreviewUrl]);
 
   useEffect(() => {
     if (symId) clipSource(symId);
   }, [symId]);
 
+  // No clip plays: the Spotify card when the song has a link (call 30), else a line that says so.
+  function noClip() {
+    if (embed) { setClipNote(""); setCardOpen(true); } else setClipNote(NO_CLIP);
+  }
   function toggle() {
+    if (cardOpen) { setCardOpen(false); return; }
+    if (!preview) { if (embed) setCardOpen(true); return; }
     const a = audio.current;
     if (!a) return;
     if (playing) { a.pause(); setPlaying(false); return; }
@@ -127,12 +138,12 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
       const go = (u, next) => {
         if (mine !== tap.current) return;
         const after = next && next !== u ? next : "";
-        if (!u) { if (after) { go(after, ""); return; } setPlaying(false); setClipNote(NO_CLIP); return; }
+        if (!u) { if (after) { go(after, ""); return; } setPlaying(false); noClip(); return; }
         if (a.src !== new URL(u, window.location.href).href) a.src = u;
         a.play().then(() => { setPlaying(true); setClipNote(""); }).catch(() => {
           if (mine !== tap.current) return;
           if (after) go(after, "");
-          else { setPlaying(false); setClipNote(NO_CLIP); }
+          else { setPlaying(false); noClip(); }
         });
       };
       const now = clipNow(symId);
@@ -140,11 +151,14 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
       return;
     }
     if (isSilent(a)) a.src = preview;
-    a.play().then(() => { setPlaying(true); setClipNote(""); }).catch(() => { setPlaying(false); setClipNote(NO_CLIP); });
+    a.play().then(() => { setPlaying(true); setClipNote(""); }).catch(() => { setPlaying(false); noClip(); });
   }
 
-  // The Spotify card (1.14.1) no longer opens from the play button (part 53), so the header never moves for it.
-  useEffect(() => { onPlayer?.(false); }, [onPlayer]);
+  // 1.14.1 (Arjang #790 item 3): the Spotify card opens right above the song row, over the space the header and the view
+  // switch leave as they move up, so the cover never moves. Since part 55 it opens only for a song with no clip.
+  const shown = Boolean(embed && cardOpen);
+  useEffect(() => { onPlayer?.(shown); }, [shown, onPlayer]);
+  useEffect(() => () => onPlayer?.(false), [onPlayer]);
   return (
     <div className="songWrap" ref={whyRef}>
     {verified && whyOpen && (
@@ -177,6 +191,10 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
           ? "Symphony picked another song for this cover. Tap shuffle to go to its pick."
           : "Symphony hasn't picked a song for this cover yet."}</p>
       </div>
+    )}
+    {shown && (
+      <iframe key={`${item.id}-${embed}`} className="spotifyEmbed" src={embed} title={`Spotify player for ${item.song || "this song"}`}
+        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" />
     )}
     <div className="songRow">
       <div className="songMeta">
@@ -212,11 +230,12 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
           </div>
         )}
       </div>
-      {preview ? (
+      {preview || embed ? (
         <>
-          <button type="button" className="playBtn" onClick={toggle}
-            aria-label={clip ? (playing ? "Pause the hook" : "Play the hook") : (playing ? "Pause the song preview" : "Play the song preview")}><Icon name={playing ? "pause" : "play"} size={26} /></button>
-          <audio ref={audio} src={symId ? undefined : preview} preload="none" onEnded={() => setPlaying(false)} />
+          <button type="button" className={shown ? "playBtn open" : "playBtn"} onClick={toggle} aria-expanded={embed ? shown : undefined}
+            aria-label={shown ? "Close the Spotify player" : !preview ? "Play the song on Spotify" : clip ? (playing ? "Pause the hook" : "Play the hook") : (playing ? "Pause the song preview" : "Play the song preview")}>
+            <Icon name={playing || shown ? "pause" : "play"} size={26} /></button>
+          {preview && <audio ref={audio} src={symId ? undefined : preview} preload="none" onEnded={() => setPlaying(false)} />}
         </>
       ) : null}
       {onSongs && <button type="button" className="iconBtn" onClick={onSongs} aria-label="Pick a song from Symphony"><Icon name="note" /></button>}

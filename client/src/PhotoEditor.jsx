@@ -15,11 +15,15 @@ const TOOLS = [
   { id: "mirror", label: "Mirror", icon: "mirror", action: true },
   { id: "resize", label: "Resize", icon: "resize" },
   { id: "filter", label: "Filter", icon: "filter" },
+  { id: "photos", label: "Photos", icon: "photoAdd" }, // part 63: Add, Remove, Replace
+  { id: "reorder", label: "Reorder", icon: "reorder", action: true }, // part 63: the hold-and-drag reorder
 ];
 const HANDLES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 const PREVIEW_SIDE = 1600;
 
-export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSave }) {
+// carousel (part 63): { count, canRemove, removeNote } for the Photos tool. onMedia(kind, file) runs Add, Remove, Replace
+// (from the queue, or a file) and Reorder; they act on the carousel, so they wait until her photo edit is saved or reset.
+export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSave, carousel = null, onMedia = null }) {
   const [img, setImg] = useState(null);
   const [failed, setFailed] = useState(false);
   const [edit, setEdit] = useState(() => cleanEdit({ ...DEFAULT_EDIT, ...(initial || {}) }));
@@ -30,6 +34,9 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
   const canvasHost = useRef(null);
   const drag = useRef(null);
   const doneRef = useRef(null);
+  const fileRef = useRef(null);
+  const [replacing, setReplacing] = useState(false);
+  const [note, setNote] = useState("");
 
   useEffect(() => {
     let live = true;
@@ -91,9 +98,19 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
   }, [img, tool, edit.rotate, edit.mirror, edit.crop]); // eslint-disable-line react-hooks/exhaustive-deps
 
   function act(id) {
+    setNote("");
     if (id === "rotate") setEdit((e) => rotateEdit(e, W, H));
     else if (id === "mirror") setEdit((e) => mirrorEdit(e));
-    else setTool(id);
+    else if (id === "reorder") media("reorder");
+    else { setTool(id); setReplacing(false); }
+  }
+  // Add, Remove, Replace and Reorder change the carousel itself, so an unsaved edit has to be saved or reset first.
+  function media(kind, file) {
+    if (!onMedia) return;
+    if (JSON.stringify(cleanEdit(edit)) !== JSON.stringify(cleanEdit({ ...DEFAULT_EDIT, ...(initial || {}) }))) { setNote("Save your edit with Done first, or Cancel it."); return; }
+    if (kind === "reorder" && !(carousel?.count > 0)) { setNote("Add a photo first. Reorder moves the carousel's photos."); return; }
+    if (kind === "remove" && !carousel?.canRemove) { setNote(carousel?.removeNote || "This photo can't be removed."); return; }
+    onMedia(kind, file);
   }
   const pickRatio = (id) => setEdit((e) => { const tt = turned(W, H, e.rotate); return { ...e, ratio: id, crop: fitRatio(id, tt.w, tt.h, e.crop) }; });
   const fit = () => setEdit((e) => { const tt = turned(W, H, e.rotate); return { ...e, crop: fitRatio(e.ratio, tt.w, tt.h) }; });
@@ -181,6 +198,21 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
             ))}
           </div>
         )}
+        {tool === "photos" && !replacing && (
+          <div className="peRow" role="group" aria-label="The carousel's photos">
+            <button type="button" className="peChip" onClick={() => media("add")}><Icon name="plus" size={18} /> Add</button>
+            <button type="button" className="peChip" onClick={() => media("remove")}><Icon name="minus" size={18} /> Remove</button>
+            <button type="button" className="peChip" onClick={() => { setNote(""); setReplacing(true); }}><Icon name="refresh" size={18} /> Replace</button>
+          </div>
+        )}
+        {tool === "photos" && replacing && (
+          <div className="peRow" role="group" aria-label="Replace with">
+            <button type="button" className="peChip" onClick={() => media("replace-queue")}>From your queue</button>
+            <button type="button" className="peChip" onClick={() => fileRef.current?.click()}>Upload a photo</button>
+            <button type="button" className="peText" onClick={() => setReplacing(false)}>Back</button>
+            <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) media("replace-file", f); }} />
+          </div>
+        )}
         {tool === "filter" && (
           <div className="peRow peScroll peFilters" role="radiogroup" aria-label="Filter">
             {(swatches || FILTERS).map((f) => (
@@ -193,8 +225,9 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
           </div>
         )}
       </div>
+      {note && <p className="hint peHint" role="status" aria-live="polite">{note}</p>}
       <nav className="peTools" role="toolbar" aria-label="Photo tools">
-        {TOOLS.map((x) => (
+        {TOOLS.filter((x) => onMedia || !["photos", "reorder"].includes(x.id)).map((x) => (
           <button key={x.id} type="button" className={!x.action && tool === x.id ? "peTool on" : "peTool"} onClick={() => act(x.id)}
             aria-pressed={x.action ? undefined : tool === x.id}>
             <Icon name={x.icon} size={24} /><span>{x.label}</span>

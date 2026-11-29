@@ -126,6 +126,15 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the photo editor's Photos and Reorder, and removed photos back to the queue (part 63, Arjang Nov 29 item 29)
+
+| Piece | What a port needs |
+| --- | --- |
+| the editor | Two more tools: Photos (Add, Remove, Replace) and Reorder. They change the carousel, so with an unsaved photo edit they say "Save your edit with Done first, or Cancel it." Add closes the editor and opens the carousel's + menu. Remove takes out the photo she's on (on the cover's photo, the next photo becomes the cover, as the cover's minus does; a cover with no other photo says to use Replace). Replace asks From your queue or Upload a photo. Reorder opens the hold-and-drag Reorder (part 38); with no other photo it says to add one first. The tool row scrolls sideways on a narrow phone. |
+| Replace from the queue | `QueuePicker` with `replace` (one pick, title "Replace With", button "Replace"). It calls `POST /api/items/:id/photo` with `{ fromItemId, slide? }` and no file: the server copies that cover's photo in (as Choose From Queue does) and keeps `fromItemId` on the slide, or `photoFromItemId` on the cover. That cover stays where it is. One step for Undo; Undo sends `fromItemId` back too. |
+| removed photos | A photo that leaves a cover goes back to the queue as a cover of its own, at the end, with `returnedFrom` (the cover it left), until she rejects it. Not sent back: a photo from a cover still in the queue or approved (it has a home), an edited copy (its original counts instead), a video, a solid color slide (`color-RRGGBB.png`). If the photo goes back into the cover (Undo), its copy leaves the queue again, unless she has decided on it. Each cover keeps `photoLog` (every photo it has had). The server settles this `COVER_REVIEW_RETURN_MS` (1500) after the last photo change on that cover, so a two-step swap like Reorder's cover trade sends nothing; 0 turns it off. It runs on the slide remove and restore routes and on `/photo`. |
+| messages | A removed photo with no other home says "Photo removed. It's back in your queue until you reject it." |
+
 ### Covers: the photo editor, first tools (part 62, Arjang Nov 29 item 29)
 
 | Piece | What a port needs |

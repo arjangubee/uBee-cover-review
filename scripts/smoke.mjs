@@ -212,7 +212,7 @@ globalThis.fetch = async (url, opts = {}) => {
   return realFetch(url, { ...opts, headers });
 };
 owners.set(new URL(base).origin, "smoke_owner");
-const server = spawn("node", ["server/index.js"], { env: { ...process.env, PORT: String(PORT), COVER_REVIEW_NO_UPDATE_LOOP: "1", COVER_REVIEW_DATA_DIR: DATA, COVER_REVIEW_NO_RETURNS: "1",
+const server = spawn("node", ["server/index.js"], { env: { ...process.env, PORT: String(PORT), COVER_REVIEW_NO_UPDATE_LOOP: "1", COVER_REVIEW_DATA_DIR: DATA, COVER_REVIEW_NO_RETURNS: "1", COVER_REVIEW_RETURN_MS: "0",
   COVER_REVIEW_BEE_HIVE_URL: `${hiveBase}/api/public/cover-review`, COVER_REVIEW_POLLEN_SYNC_MS: "3600000", COVER_REVIEW_DM_SYNC_STUCK_MS: "2500",
   COVER_REVIEW_SYMPHONY_URL: `${symBase}/functions/v1/symphony`,
   COVER_REVIEW_PHOTO_ORIGINS: hiveBase, // 1.40.0: the stand-in "remote" photo lives on this computer
@@ -248,7 +248,7 @@ async function withCopy(port, fill, fn, env = {}) {
   owners.set(new URL(at).origin, String(connector || "smoke_owner").replace(/^@+/, "").toLowerCase());
   tokens.delete(new URL(at).origin);
   const child = spawn("node", ["server/index.js"], { env: { ...process.env, PORT: String(port), COVER_REVIEW_NO_UPDATE_LOOP: "1", COVER_REVIEW_DATA_DIR: dir,
-    COVER_REVIEW_POLLEN_SYNC_MS: "3600000", COVER_REVIEW_NO_RETURNS: "1", ...env }, stdio: "ignore" });
+    COVER_REVIEW_POLLEN_SYNC_MS: "3600000", COVER_REVIEW_NO_RETURNS: "1", COVER_REVIEW_RETURN_MS: "0", ...env }, stdio: "ignore" });
   try {
     for (let i = 0; i < 50; i++) { try { if ((await fetch(`${at}/api/health`)).ok) break; } catch {} await wait(200); }
     await fn({ dir,
@@ -3813,6 +3813,55 @@ try {
     assert(undo.item.photoEdit?.filter === "warm" && undo.item.photoEdit.source === original, "Undo puts the edit back with the photo");
     const plain = await postJson(`/api/items/${it.id}/photo`, { mediaUrl: original });
     assert(plain.item.imageUrl === original && !plain.item.photoEdit, "the original back, with no edit");
+  });
+  await check("v1.40 part63 a photo that leaves a cover goes back to the queue until she rejects it; Undo takes the copy back (Arjang Nov 29 item 29)", async () => {
+    await withCopy(4311, () => {}, async (c) => {
+      const at = "http://localhost:4311";
+      const up = async (name) => { const f = new FormData(); f.append("photos", new Blob([PNG_1PX], { type: "image/png" }), name); return (await (await fetch(`${at}/api/items/upload`, { method: "POST", body: f })).json()).created[0]; };
+      const slide = async (id, name) => { const f = new FormData(); f.append("slide", new Blob([PNG_1PX], { type: "image/png" }), name); return (await (await fetch(`${at}/api/items/${id}/slides`, { method: "POST", body: f })).json()).item; };
+      const queue = async () => (await c.get("/api/items?status=queue")).items;
+      const settle = () => wait(450);
+      const a = await up("p63-cover.png"), b = await up("p63-other.png");
+      let item = await slide(a.id, "p63-mine.png");
+      const mine = item.slides[0];
+      await c.post(`/api/items/${a.id}/slides/0/remove`);
+      await settle();
+      let back = (await queue()).find((i) => i.returnedFrom === a.id);
+      assert(back && back.imageUrl === mine.mediaUrl && back.title === "p63-mine.png", `her own photo is back in the queue: ${JSON.stringify(back)}`);
+      await c.post(`/api/items/${a.id}/slides/0/restore`);
+      await settle();
+      assert(!(await queue()).some((i) => i.returnedFrom === a.id), "Undo takes the copy back out of the queue");
+      await c.post(`/api/items/${a.id}/slides/0/remove`);
+      await settle();
+      back = (await queue()).find((i) => i.returnedFrom === a.id);
+      await c.post(`/api/items/${back.id}/decide`, { decision: "rejected" });
+      await c.post(`/api/items/${a.id}/slides/0/restore`);
+      await c.post(`/api/items/${a.id}/slides/0/remove`);
+      await settle();
+      assert(!(await queue()).some((i) => i.returnedFrom === a.id), "once she rejects it, it stays rejected");
+      item = (await c.post(`/api/items/${a.id}/slides/from`, { itemIds: [b.id] })).item;
+      const fromAt = item.slides.length - 1;
+      await c.post(`/api/items/${a.id}/slides/${fromAt}/remove`);
+      await settle();
+      assert((await queue()).filter((i) => i.id === b.id || i.returnedFrom === a.id).length === 1, "a photo from a cover still in the queue isn't added twice");
+      item = await slide(a.id, "color-ff0000.png");
+      await c.post(`/api/items/${a.id}/slides/${item.slides.length - 1}/remove`);
+      await settle();
+      assert(!(await queue()).some((i) => i.returnedFrom === a.id), "a solid color slide never comes back");
+      const oldCover = (await c.get("/api/items?status=queue")).items.find((i) => i.id === a.id).imageUrl;
+      const ef = new FormData();
+      ef.append("photoEdit", JSON.stringify({ source: oldCover, rotate: 90 }));
+      ef.append("photo", new Blob([TINY_JPEG], { type: "image/jpeg" }), "edited-photo.jpg");
+      await (await fetch(`${at}/api/items/${a.id}/photo`, { method: "POST", body: ef })).json();
+      await settle();
+      assert(!(await queue()).some((i) => i.returnedFrom === a.id), "an edit isn't a removal: the original stays the edit's source");
+      const r = await c.post(`/api/items/${a.id}/photo`, { fromItemId: b.id });
+      assert(r.item.photoFromItemId === b.id && r.item.imageUrl && r.photo.fromItemId === b.id, `Replace with a queue photo: ${JSON.stringify(r.photo)}`);
+      await settle();
+      back = (await queue()).find((i) => i.returnedFrom === a.id);
+      assert(back && back.imageUrl === oldCover, `the replaced photo (the original, not its edited copy) is back in the queue: ${JSON.stringify(back)}`);
+      assert((await queue()).some((i) => i.id === b.id), "the cover it came from stays");
+    }, { COVER_REVIEW_RETURN_MS: "150" });
   });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;

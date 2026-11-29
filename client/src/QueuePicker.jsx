@@ -124,7 +124,8 @@ export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onU
 // Library list, its shapes set to the cover's own at first, with Search (words in a photo's title, description and quote),
 // Shuffle (a truly random order, again on every tap) and Match (best fit to the cover's text first). Camera roll adds from
 // the phone; uBee videos waits for the Drive folders. What she adds opens in Story view, the reel editor, with no bars.
-export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: sharedShapes = [], onShapes: setSharedShapes, reel = null }) {
+// replace (1.40.0 part 62's Photos tool, part 63): one photo, to go in place of the photo she's on.
+export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: sharedShapes = [], onShapes: setSharedShapes, reel = null, replace = false }) {
   const [lists, setLists] = useState(null);
   const [failed, setFailed] = useState(null);
   const [picked, setPicked] = useState([]);
@@ -159,6 +160,7 @@ export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: s
   const full = picked.length >= room;
   const toggle = (id) => {
     if (picked.includes(id)) { setPicked(picked.filter((x) => x !== id)); setNote(""); return; }
+    if (replace) { setPicked([id]); setNote(""); return; } // one photo: a new pick takes the old one's place
     if (full) { setNote(`A carousel holds ${CAROUSEL_MAX} photos. This one has room for ${room} more.`); return; }
     setPicked([...picked, id]);
     setNote("");
@@ -261,12 +263,13 @@ export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: s
     <div className="sheetBackdrop" onClick={(e) => { if (e.target === e.currentTarget && !adding) onClose(); }}>
       <div className="sheet qpSheet" role="dialog" aria-modal="true" aria-labelledby="pickTitle" aria-describedby="qpHint">
         <div className="qpHead">
-          <h2 id="pickTitle">{reel ? "New Reel" : "Choose From Queue"}</h2>
+          <h2 id="pickTitle">{reel ? "New Reel" : replace ? "Replace With" : "Choose From Queue"}</h2>
           <button ref={closeRef} type="button" className="iconBtn" onClick={onClose} disabled={adding} aria-label="Close"><Icon name="close" /></button>
         </div>
         <p className="hint qpHint" id="qpHint">{reel
           ? "Tap photos for the reel, in the order you want them. Each fills the reel's 9:16 frame, with no bars."
-          : "Tap a photo to pick it, and tap again to let it go. Hold one to see it whole. They join in the order you tap them."}</p>
+          : replace ? "Tap the photo to put in this one's place. Hold one to see it whole. The text stays, and the old photo goes back to your queue."
+            : "Tap a photo to pick it, and tap again to let it go. Hold one to see it whole. They join in the order you tap them."}</p>
         {reel && (
           <>
             <div className="reelSources" role="group" aria-label="Where the photos come from">
@@ -299,9 +302,9 @@ export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: s
           ))}
         </div>
         <div className="qpFoot">
-          <p className="hint" role="status" aria-live="polite">{note || (picked.length ? `${picked.length} of ${room} picked.` : `Pick up to ${room}.`)}</p>
+          <p className="hint" role="status" aria-live="polite">{note || (replace ? (picked.length ? "1 picked." : "Pick one photo.") : picked.length ? `${picked.length} of ${room} picked.` : `Pick up to ${room}.`)}</p>
           <button type="button" className="qpAdd" disabled={!picked.length || adding} onClick={add}>
-            {adding ? "Adding" : picked.length ? `Add ${picked.length}` : "Add"}
+            {replace ? (adding ? "Replacing" : "Replace") : adding ? "Adding" : picked.length ? `Add ${picked.length}` : "Add"}
           </button>
         </div>
       </div>

@@ -534,12 +534,67 @@ export function registerFull(app, upload) {
     res.json({ item });
   });
 
+  // Removed media goes back to the queue (1.40.0 part 63, Arjang Nov 29 item 29): a photo that leaves a cover (a carousel
+  // photo removed, the cover photo removed or replaced) comes back as a cover of its own at the end of the queue, until she
+  // rejects it. A photo that came from a cover still in the queue or approved already has a home there, and an edited copy
+  // or a solid color slide never comes back. If the photo goes back into the cover (Undo), the copy she hasn't decided on
+  // leaves the queue again. Each cover keeps the photos it has had (photoLog). This runs a moment after the last change,
+  // so a swap made of two steps (Reorder's cover trade) never sends anything.
+  const RETURN_MS = Number(process.env.COVER_REVIEW_RETURN_MS || 1500);
+  const returnTimers = new Map();
+  const SOLID = /^color-[0-9a-f]{6}\.png$/i;
+  const photosIn = (item) => [
+    { mediaUrl: item.imageUrl, title: item.title, fromItemId: item.photoFromItemId ?? null, photoEdit: item.photoEdit || null },
+    ...(item.slides || []).filter((x) => !x.deletedAt && x.mediaType !== "video")
+      .map((x) => ({ mediaUrl: x.mediaUrl, title: x.title, fromItemId: x.fromItemId ?? null, photoEdit: x.photoEdit || null })),
+  ].filter((p) => p.mediaUrl && !String(p.mediaUrl).startsWith("data:"));
+  function logPhotos(item) {
+    item.photoLog = item.photoLog || [];
+    const add = (mediaUrl, title, fromItemId, edited) => {
+      const known = item.photoLog.find((l) => l.mediaUrl === mediaUrl);
+      if (known) { if (edited) known.edited = true; return; }
+      item.photoLog.push({ mediaUrl, title: String(title || "photo"), fromItemId, edited, solid: SOLID.test(String(title || "")) });
+    };
+    for (const p of photosIn(item)) {
+      if (p.photoEdit?.source) add(p.photoEdit.source, p.title, p.fromItemId, false); // an edited photo's original is the photo that counts
+      add(p.mediaUrl, p.title, p.fromItemId, Boolean(p.photoEdit));
+    }
+  }
+  function settleReturns(item) {
+    logPhotos(item);
+    const present = new Set();
+    for (const p of photosIn(item)) { present.add(p.mediaUrl); if (p.photoEdit?.source) present.add(p.photoEdit.source); }
+    let changed = false;
+    for (const l of item.photoLog) {
+      if (present.has(l.mediaUrl) || l.edited || l.solid) continue;
+      const home = l.fromItemId != null && ["queue", "approved"].includes(store.getItem(l.fromItemId)?.status);
+      if (home || store.db.items.some((i) => i.returnedFrom === item.id && i.imageUrl === l.mediaUrl)) continue;
+      store.addItem({ imageUrl: l.mediaUrl, title: l.title, returnedFrom: item.id });
+      changed = true;
+    }
+    const before = store.db.items.length;
+    store.db.items = store.db.items.filter((i) => !(i.returnedFrom === item.id && present.has(i.imageUrl) && i.status === "queue" && !i.decidedAt));
+    if (changed || store.db.items.length !== before) store.saveDb();
+  }
+  function photosMoved(item) {
+    logPhotos(item);
+    if (!(RETURN_MS > 0)) return; // 0 turns it off (the smoke run's main copy)
+    const key = `${currentSpace()}:${item.id}`;
+    clearTimeout(returnTimers.get(key));
+    returnTimers.set(key, setTimeout(() => {
+      returnTimers.delete(key);
+      const fresh = store.getItem(item.id);
+      if (fresh) settleReturns(fresh);
+    }, RETURN_MS));
+  }
+
   // Replace Photo (1.36.0, Arjang Nov 26), in the remix menu: a photo she uploads goes behind the same text. With no slide
   // it's the cover's photo; with a slide (its place in the stored list) it's that carousel photo. Nothing else changes.
   // Undo and redo send a photo the cover has had back as { mediaUrl, mediaType, title }, with no file.
-  app.post("/api/items/:id/photo", upload.single("photo"), (req, res) => {
+  app.post("/api/items/:id/photo", upload.single("photo"), async (req, res) => {
     const drop = () => { if (req.file?.path) rmSync(req.file.path, { force: true }); };
     const item = mustItem(req, res); if (!item) return drop();
+    logPhotos(item); // what the cover has before the change (part 63)
     const raw = req.body?.slide;
     const at = raw == null || raw === "" ? null : Number(raw);
     const slide = at === null ? null : (item.slides || [])[at];
@@ -548,11 +603,19 @@ export function registerFull(app, upload) {
     if (req.file) {
       if (!String(req.file.mimetype).startsWith("image/")) { drop(); return res.status(400).json({ error: "Replace Photo takes a photo. Pick a photo, not a video." }); }
       photo = { mediaUrl: `/uploads/${req.file.filename}`, mediaType: "image", title: req.file.originalname };
+    } else if (req.body?.fromItemId != null && !req.body?.mediaUrl) {
+      // Replace with a photo from the queue or approved (part 63): its photo comes in as a copy, and that cover stays.
+      const from = store.getItem(req.body.fromItemId);
+      if (!from || from.id === item.id || !["queue", "approved"].includes(from.status) || !from.imageUrl) return res.status(400).json({ error: "Pick a cover from the queue or approved, other than this one." });
+      try { photo = { mediaUrl: await photoAsSlide(from), mediaType: "image", title: String(from.title || "photo") }; }
+      catch (e) { return res.status(502).json({ error: `The photo didn't come through: ${e.message}. Try again.` }); }
     } else {
       const mediaUrl = String(req.body?.mediaUrl || "");
       if (!/^(\/uploads\/|\/api\/library\/|https?:\/\/|data:image\/)/i.test(mediaUrl)) return res.status(400).json({ error: "Send a photo file, or a photo this cover has had." });
       photo = { mediaUrl, mediaType: slide && req.body?.mediaType === "video" ? "video" : "image", title: String(req.body?.title ?? "") };
     }
+    const fromId = req.body?.fromItemId != null && Number.isInteger(Number(req.body.fromItemId)) ? Number(req.body.fromItemId) : null;
+    if (fromId != null) photo.fromItemId = fromId;
     // The photo editor (1.40.0 part 62) sends what it did with the photo, and the original it started from. Any other
     // new photo has no edit. Undo sends back what the photo had.
     const photoEdit = cleanPhotoEdit(req.body?.photoEdit);
@@ -560,13 +623,16 @@ export function registerFull(app, upload) {
     if (slide) {
       Object.assign(slide, { mediaUrl: photo.mediaUrl, mediaType: photo.mediaType, ...(photo.title ? { title: photo.title } : {}) });
       if (photoEdit) slide.photoEdit = photoEdit; else delete slide.photoEdit;
+      if (fromId != null) slide.fromItemId = fromId; else delete slide.fromItemId;
     } else {
       item.originalImageUrl = item.originalImageUrl || item.imageUrl;
       item.imageUrl = photo.mediaUrl;
       if (photoEdit) item.photoEdit = photoEdit; else delete item.photoEdit;
+      if (fromId != null) item.photoFromItemId = fromId; else delete item.photoFromItemId;
     }
+    photosMoved(item);
     store.saveDb();
-    res.json({ item, photo: slide ? { slide: at, ...photo } : { mediaUrl: photo.mediaUrl, ...(photoEdit ? { photoEdit } : {}) } });
+    res.json({ item, photo: slide ? { slide: at, ...photo } : { mediaUrl: photo.mediaUrl, ...(photoEdit ? { photoEdit } : {}), ...(fromId != null ? { fromItemId: fromId } : {}) } });
   });
 
   // What the photo editor did (1.40.0 part 62): the original it started from, and the numbers to draw it again from
@@ -687,7 +753,9 @@ export function registerFull(app, upload) {
     const item = mustItem(req, res); if (!item) return;
     const slide = (item.slides || [])[Number(req.params.index)];
     if (!slide) return res.status(404).json({ error: "slide not found" });
+    logPhotos(item);
     slide.deletedAt = Date.now();
+    photosMoved(item); // part 63: a photo with no other home goes back to the queue
     store.saveDb();
     res.json({ item });
   });
@@ -696,6 +764,7 @@ export function registerFull(app, upload) {
     const slide = (item.slides || [])[Number(req.params.index)];
     if (!slide) return res.status(404).json({ error: "slide not found" });
     slide.deletedAt = null;
+    photosMoved(item); // part 63: back in the cover, its untouched queue copy leaves
     store.saveDb();
     res.json({ item });
   });

@@ -69,6 +69,7 @@ export default function App() {
   const [draft, setDraft] = useState(null);
   const [zoom, setZoom] = useState(null); // the magnifier (1.7): { source, slideUrl } while the photo is flown up
   const [photoEditor, setPhotoEditor] = useState(null); // the photo editor (1.40.0 part 62): the photo it's on, while open
+  const [replacePick, setReplacePick] = useState(null); // Replace from the queue (part 63): the photo it replaces
   const [activeBox, setActiveBox] = useState(-1);
   const [editSlide, setEditSlide] = useState(null); // the photo the editor is on: null is the cover, a number a carousel photo (1.20.0)
   const [pickMode, setPickMode] = useState(false);
@@ -717,7 +718,7 @@ export default function App() {
   }, [enterFrom]);
   const flyCard = (dir) => { stageApi.current?.fly(dir); };
   // Something open over the cover: the arrow keys and a trackpad's swipe (1.39.0) leave the deck alone.
-  const overlayOpen = Boolean(draft || zoom || infoOpen || sheet || remixOpen || addMenu || queuePick || theater || dlMenu || postSheet || reelPick || reorder || coverMinus || formatAsk);
+  const overlayOpen = Boolean(draft || zoom || infoOpen || sheet || remixOpen || addMenu || queuePick || theater || dlMenu || postSheet || reelPick || reorder || coverMinus || formatAsk || photoEditor || replacePick);
   const swipe = view === "cover" && current ? {
     onSwipe: commitSwipe, canSend: canSwipe, onIntent: setIntent, enterFrom, onEntered: () => setEnterFrom(null), wheelOff: overlayOpen,
   } : null;
@@ -1164,6 +1165,8 @@ export default function App() {
     if (!s) return;
     await record("Remove slide", current.id, { slide: { at: s.at, state: "active" } }, { slide: { at: s.at, state: "removed" } });
     setSlide((n) => Math.max(0, n - 1));
+    // Part 63: a photo with no other home goes back to the queue, until she rejects it.
+    if (s.mediaType !== "video" && s.fromItemId == null && !/^color-[0-9a-f]{6}\.png$/i.test(s.title || "")) say("Photo removed. It's back in your queue until you reject it.");
   });
   // The carousel's frame (1.40.0 part 39): her bar color for the whole carousel, and one photo's fit. Each is its own step
   // for Undo, and shows in the editor right away.
@@ -1233,7 +1236,9 @@ export default function App() {
   // What a photo is now, for Undo: its address, and what the photo editor did to it (part 62), so Undo puts that back too.
   const photoNow = (src, s) => {
     const pe = s ? s.photoEdit : src.photoEdit;
-    return { ...(s ? { slide: s.at, mediaUrl: s.mediaUrl, mediaType: s.mediaType, title: s.title ?? "" } : { mediaUrl: src.imageUrl }), ...(pe ? { photoEdit: pe } : {}) };
+    const from = s ? s.fromItemId : src.photoFromItemId;
+    return { ...(s ? { slide: s.at, mediaUrl: s.mediaUrl, mediaType: s.mediaType, title: s.title ?? "" } : { mediaUrl: src.imageUrl }), ...(pe ? { photoEdit: pe } : {}),
+      ...(from != null ? { fromItemId: from } : {}) };
   };
   // s is the carousel photo to replace, or null for the cover photo. Answers the cover as it is after.
   const replacePhotoNow = async (file, s) => {
@@ -1268,6 +1273,51 @@ export default function App() {
       label: s ? `photo ${slide + 1}` : activeSlides.length ? "the cover photo" : "the photo" });
   };
   const closePhotoEditor = () => { setPhotoEditor(null); requestAnimationFrame(() => document.querySelector(".photoEditBtn")?.focus({ preventScroll: true })); };
+  // The Photos tool and Reorder (1.40.0 part 63, Arjang Nov 29 item 29): Add opens the carousel's + menu, Remove takes the
+  // photo out (a photo with no other home goes back to the queue until she rejects it), Replace puts a queue photo or
+  // her own file in its place, and Reorder opens the hold-and-drag reorder. Each closes the editor first.
+  const photoMedia = (kind, file) => {
+    const pe = photoEditor;
+    if (!pe || !current || pe.itemId !== current.id) return;
+    const s = pe.at === null ? null : activeSlides.find((x) => x.at === pe.at) || null;
+    setPhotoEditor(null);
+    if (kind === "add") { setAddMenu(true); return; }
+    if (kind === "reorder") { setReorder(true); return; }
+    if (kind === "replace-file") { attempt(() => replacePhotoNow(file, s)); return; }
+    if (kind === "replace-queue") { setReplacePick({ at: s ? s.at : null }); return; }
+    if (kind === "remove") {
+      if (s) attempt(async () => {
+        await record("Remove slide", current.id, { slide: { at: s.at, state: "active" } }, { slide: { at: s.at, state: "removed" } });
+        setSlide((n) => Math.max(0, n - 1));
+        say(s.fromItemId == null && !/^color-[0-9a-f]{6}\.png$/i.test(s.title || "") ? "Photo removed. It's back in your queue until you reject it." : "Photo removed.");
+      });
+      else removeCover();
+    }
+  };
+  const replaceFromQueue = async (ids) => {
+    const pick = replacePick, id = ids[0];
+    const src = current;
+    if (!pick || !src || id == null) return "Pick one photo.";
+    const s = pick.at === null ? null : (src.slides || [])[pick.at] || null;
+    try {
+      const before = { photo: photoNow(src, s) };
+      const r = await post(`/api/items/${src.id}/photo`, { fromItemId: id, ...(s ? { slide: s.at } : {}) });
+      let item = r.item;
+      const after = { photo: r.photo };
+      const mosaics = s ? [] : src.imageEdit?.mosaics || [];
+      if (mosaics.length) {
+        item = (await post(`/api/items/${src.id}/image-edit`, { mosaics: [] })).item;
+        before.imageEdit = { mosaics };
+        after.imageEdit = { mosaics: [] };
+      }
+      patchItem(item);
+      history.current.push({ label: "Replace photo", itemId: src.id, before, after });
+      bumpHistory();
+      setReplacePick(null);
+      say("Photo replaced. The text stayed, and the old photo is back in your queue until you reject it.");
+      return null;
+    } catch (e) { return e.message; }
+  };
   const savePhotoEdit = async ({ blob, plain, edit }) => {
     const pe = photoEditor;
     const src = items.find((i) => i.id === pe?.itemId);
@@ -1656,7 +1706,7 @@ export default function App() {
           onSchedule={(ids, stop) => setSheet({ items: items.filter((i) => ids.includes(i.id)), stop })} loadError={loadErrorBar} listFailed={Boolean(loadError?.items)} />
       ) : (
         <>
-        <main className="review" inert={zoom || remixOpen || addMenu || queuePick || theater || postSheet || reelPick || reorder ? true : undefined}>
+        <main className="review" inert={zoom || remixOpen || addMenu || queuePick || theater || postSheet || reelPick || reorder || photoEditor || replacePick ? true : undefined}>
           <CoverHeader list={list} count={counts?.[list] ?? items.length} position={index + 1} total={items.length}
             canUndo={history.current.canUndo()} canRedo={history.current.canRedo()} locked={Boolean(draft)} away={playerUp}
             onBack={showLibrary} onInfo={() => setInfoOpen(true)} onSearch={() => setSearchOpen(true)} onUndo={() => step("undo")} onRedo={() => step("redo")} />
@@ -1740,7 +1790,13 @@ export default function App() {
         </main>
         {photoEditor && (
           <PhotoEditor key={`${photoEditor.itemId}-${photoEditor.at}`} sourceUrl={photoEditor.sourceUrl} initial={photoEditor.initial} label={photoEditor.label}
-            onCancel={closePhotoEditor} onSave={savePhotoEdit} />
+            onCancel={closePhotoEditor} onSave={savePhotoEdit} onMedia={photoMedia}
+            carousel={{ count: activeSlides.length,
+              canRemove: photoEditor.at !== null || (activeSlides.length > 0 && activeSlides[0].mediaType !== "video"),
+              removeNote: activeSlides.length ? "The next photo is a video, and a video can't be the cover. Reorder first." : "A cover needs its photo. Use Replace instead." }} />
+        )}
+        {replacePick && current && (
+          <QueuePicker currentId={current.id} room={1} replace onAdd={replaceFromQueue} onClose={() => setReplacePick(null)} />
         )}
         {zoom && current && (
           <ZoomView item={shown} quoteOn={quoteOn} slideUrl={zoom.slideUrl} slideAt={zoom.slideAt ?? null} source={zoom.source} free={free}

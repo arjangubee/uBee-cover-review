@@ -39,8 +39,13 @@ export function formatStatus(r) {
 // and time wheels; the Reel's Trial is on by default where her Instagram can run trial reels. The big Schedule Post at the
 // bottom is her final approval: the cover is drawn as it shows, its carousel photos too, and Pollen books each format
 // at its time. `cover` is what she saw when she opened it: the item, its slides, and how to draw them.
+// 1.40.0 part 68 (Arjang Nov 29, 12:38 PM, second list item 1): it opens as Schedule Post or Schedule Reel, from the
+// Post | Reel switch under the button. A reel opens with only the Reel card on and Trial on; a post with only the Post
+// card on. She can still turn the other one on.
 export default function SchedulePostSheet({ cover, api, post, onConnect, onClose, onDone }) {
-  const { item, slides, drawCover, drawSlide } = cover;
+  const { item, slides, drawCover, drawSlide, mode = "post" } = cover;
+  const forReel = mode === "reel";
+  const title = forReel ? "Schedule Reel" : "Schedule Post";
   const hasSongClip = Boolean(item.songFile);
   const postLocked = Boolean(item.pollen && LOCKED.includes(item.pollen.status));
   const reelLocked = Boolean(item.pollenReel && LOCKED.includes(item.pollenReel.status));
@@ -70,11 +75,11 @@ export default function SchedulePostSheet({ cover, api, post, onConnect, onClose
       if (ch.connected) {
         const p = ch.prefs || {};
         setPicks({ on: p.on || [], off: p.off || [] });
-        setPostOn(!postLocked && (p.post ?? true));
-        setReelOn(!reelLocked && (p.reel ?? true) && Boolean(ch.features?.reels) && hasSongClip);
+        setPostOn(!postLocked && !forReel);
+        setReelOn(!reelLocked && forReel && Boolean(ch.features?.reels) && hasSongClip);
         if (p.postTime) setPostAt(atTimeOfDay(p.postTime));
         if (p.reelTime) setReelAt(atTimeOfDay(p.reelTime));
-        setTrial(p.trial ?? true);
+        setTrial(forReel ? true : (p.trial ?? true));
       }
       setProblem(ch.stale && ch.message ? ch.message : null);
     } catch (e) {
@@ -206,7 +211,7 @@ export default function SchedulePostSheet({ cover, api, post, onConnect, onClose
     <div className="sheetBackdrop" onClick={(e) => { if (e.target === e.currentTarget && !busy) close(); }}>
       <div className="sheet postSheet" role="dialog" aria-modal="true" aria-labelledby="postSheetTitle">
         <div className="sheetHead">
-          <h2 id="postSheetTitle">Schedule Post</h2>
+          <h2 id="postSheetTitle">{title}</h2>
           <button ref={closeBtn} className="ghost mini" onClick={close} disabled={busy}>Close</button>
         </div>
 
@@ -276,7 +281,7 @@ export default function SchedulePostSheet({ cover, api, post, onConnect, onClose
         {state?.connected && <div className="sheetActions">
           {phase === "sent"
             ? <button onClick={onDone}>Done</button>
-            : <button className="pollenPost" onClick={send} disabled={!canSend}>{busy ? "Scheduling" : "Schedule Post"}</button>}
+            : <button className="pollenPost" onClick={send} disabled={!canSend}>{busy ? "Scheduling" : title}</button>}
         </div>}
       </div>
     </div>
@@ -284,11 +289,11 @@ export default function SchedulePostSheet({ cover, api, post, onConnect, onClose
 }
 
 /** The big button that took the Overlay Text row's place (1.38.0), with where each format stands under it. */
-export function SchedulePostButton({ item, onOpen }) {
+export function SchedulePostButton({ item, onOpen, reel = false }) {
   const lines = [["Post", item.pollen], ["Reel", item.pollenReel]].map(([name, r]) => [name, r && formatStatus(r)]).filter(([, s]) => s);
   return (
     <div className="schedulePostRow">
-      <button type="button" className="scheduleBig" onClick={onOpen} aria-haspopup="dialog">Schedule Post</button>
+      <button type="button" className="scheduleBig" onClick={onOpen} aria-haspopup="dialog">{reel ? "Schedule Reel" : "Schedule Post"}</button>
       {lines.map(([name, s]) => <p key={name} className={`state ${s.tone} postStatus`} title={s.why}>{name}: {s.text}</p>)}
     </div>
   );

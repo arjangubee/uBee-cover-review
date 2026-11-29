@@ -40,6 +40,8 @@ const PATHS = {
   mirror: <><path d="M12 3v18" strokeDasharray="2 2.5" /><path d="M9 7 4 17h5z" /><path d="M15 7l5 10h-5z" /></>,
   resize: <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M8 13v3h3" /><path d="M16 11V8h-3" /><path d="M8 16l8-8" /></>,
   filter: <><circle cx="9" cy="9.5" r="5" /><circle cx="15" cy="9.5" r="5" /><circle cx="12" cy="14.5" r="5" /></>,
+  // 1.40.0 part 68: Randomize layout, a die
+  dice: <><rect x="4" y="4" width="16" height="16" rx="3.5" /><circle cx="8.5" cy="8.5" r="1.1" fill="currentColor" stroke="none" /><circle cx="15.5" cy="8.5" r="1.1" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.1" fill="currentColor" stroke="none" /><circle cx="8.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" /><circle cx="15.5" cy="15.5" r="1.1" fill="currentColor" stroke="none" /></>,
   // 1.40.0 part 66: Swipe to pick, a card flicked to the side
   swipe: <><rect x="6" y="4" width="10" height="14" rx="2" transform="rotate(-12 11 11)" /><path d="M17.5 8.5c1.6 1 2.6 2.6 2.8 4.5" /><path d="M18.6 14.8l1.8-1.6 1.3 2" /></>,
   collage: <><rect x="3.5" y="3.5" width="11" height="13" rx="1.8" /><rect x="9.5" y="8.5" width="11" height="12" rx="1.8" /></>,

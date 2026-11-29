@@ -12,28 +12,114 @@ import { composePasses, driveLinkFor, parseSong, starsFor, whyProblem } from "./
 // and fills, and the rest shrink away; they come back once it's gone.
 // 1.40.0 part 45 (Arjang #1915): in the queue the X and a left swipe skip, and the star's place holds Burn, which sends
 // the cover to the rejected pile. Outside the queue the X still passes.
-export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLike, onSkip, onBurn, nopeSkips = false }) {
+// 1.40.0 part 68 (Arjang Nov 29, 12:38 PM, second list item 3, and item 13): one row for everything she does with her
+// thumb. The slide arrows sit at the far ends (bare chevrons, no circles), then Rewind, the X, Randomize, Trash, minus
+// (remove this photo), plus (add a photo) and the heart. The old stepper and Randomize bar are gone.
+export const LOCKS = [
+  ["color", "Text color"], ["size", "Size"], ["align", "Alignment"], ["height", "Height"], ["font", "Font"], ["weight", "Weight"],
+];
+export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLike, onSkip, onBurn, nopeSkips = false,
+  slide = 0, total = 1, onSlide, onAddSlide, onRemoveSlide, removeLabel = "Remove this photo", onRandomize, locks = {}, onLock, glowing = false, randomizeRef }) {
   const dir = intent?.dir || 0;
   const leading = Boolean(dir) && intent.phase !== "pop";
   const side = (s, name) => ["swipeBtn", "big", name, dir === s && (leading ? "lead" : "pop")].filter(Boolean).join(" ");
   return (
     <div className={leading ? "swipeRow leading" : "swipeRow"} role="toolbar" aria-label="Decide">
+      <button type="button" className="swipeBtn arrow" aria-label="Previous photo" disabled={slide <= 0} onClick={() => onSlide?.(slide - 1)}>
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
       {/* 1.40.0: with nothing to bring back it stays tappable and says so, so it never just sits there dim (Quill #1412c). */}
       <button type="button" className="swipeBtn rewind" onClick={onRewind} aria-disabled={!canRewind}
         aria-label={canRewind ? "Rewind: take back your last swipe or skip, or bring back the last cover you rejected" : "Rewind: nothing to bring back, Rejected is empty"}>
-        <Icon name="undo" size={24} />
+        <Icon name="undo" size={22} />
       </button>
       <button type="button" className={side(-1, "nope")} onClick={onNope} disabled={busy}
         aria-label={nopeSkips ? "Skip: it comes back after at least 25 more covers" : "Pass on this cover"} aria-pressed={nopeSkips ? undefined : item.status === "rejected"}>
-        <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" /></svg>
+        <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" /></svg>
       </button>
+      <RandomizeButton onRandomize={onRandomize} locks={locks} onLock={onLock} busy={busy} btnRef={randomizeRef} />
       {onBurn ? ( /* 1.40.0 part 45 (Arjang #1915): Burn sends it to the rejected pile */
-        <button type="button" className="swipeBtn skip burn" onClick={onBurn} disabled={busy} aria-label="Trash: send this cover to the rejected pile"><Icon name="trash" size={22} /></button>
+        <button type="button" className="swipeBtn skip burn" onClick={onBurn} disabled={busy} aria-label="Trash: send this cover to the rejected pile"><Icon name="trash" size={21} /></button>
       ) : onSkip && ( /* 1.32.0 (room #1248, Quill #1249): the whole cover to the end of the queue, nothing else changes */
-        <button type="button" className="swipeBtn skip" onClick={onSkip} disabled={busy} aria-label="Skip: move this cover to the end of the queue"><Icon name="skip" size={22} /></button>
+        <button type="button" className="swipeBtn skip" onClick={onSkip} disabled={busy} aria-label="Skip: move this cover to the end of the queue"><Icon name="skip" size={21} /></button>
       )}
+      <button type="button" className="swipeBtn minus" onClick={onRemoveSlide} disabled={total <= 1} aria-label={removeLabel}
+        aria-haspopup={slide > 0 ? undefined : "dialog"}><Icon name="minus" size={22} /></button>
+      <button type="button" className={glowing ? "swipeBtn plus glowing" : "swipeBtn plus"} onClick={onAddSlide} aria-label="Add a photo" aria-haspopup="dialog">
+        <Icon name="plus" size={22} /></button>
       <button type="button" className={side(1, "like")} onClick={onLike} disabled={busy} aria-label="Approve this cover" aria-pressed={item.status === "approved"}>
-        <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><path d="M12 21s-7.6-4.6-9.4-9.5C1.4 8 3.6 4.5 7.1 4.5c2 0 3.7 1.1 4.9 3 1.2-1.9 2.9-3 4.9-3 3.5 0 5.7 3.5 4.5 7C19.6 16.4 12 21 12 21z" fill="currentColor" /></svg>
+        <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 21s-7.6-4.6-9.4-9.5C1.4 8 3.6 4.5 7.1 4.5c2 0 3.7 1.1 4.9 3 1.2-1.9 2.9-3 4.9-3 3.5 0 5.7 3.5 4.5 7C19.6 16.4 12 21 12 21z" fill="currentColor" /></svg>
+      </button>
+      <button type="button" className="swipeBtn arrow" aria-label="Next photo" disabled={slide >= total - 1} onClick={() => onSlide?.(slide + 1)}>
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
+      </button>
+    </div>
+  );
+}
+
+// Randomize (part 68, item 13): a tap draws a new layout. A hold opens a small menu of what to keep as it is (Text color,
+// Size, Alignment, Height, Font, Weight); sliding her thumb onto one and letting go locks or unlocks it, and the menu stays
+// a moment longer (1.2 s after each tap) so she can tap others. A tap anywhere else closes it.
+const LOCK_HOLD_MS = 350, LOCK_STAY_MS = 1200;
+function RandomizeButton({ onRandomize, locks, onLock, busy, btnRef }) {
+  const [open, setOpen] = useState(false);
+  const [over, setOver] = useState(null);
+  const press = useRef(null);
+  const stay = useRef(null);
+  const wrap = useRef(null);
+  const keepOpen = () => { clearTimeout(stay.current); stay.current = setTimeout(() => setOpen(false), LOCK_STAY_MS); };
+  useEffect(() => () => { clearTimeout(stay.current); clearTimeout(press.current?.timer); }, []);
+  useEffect(() => {
+    if (!open) return undefined;
+    const away = (e) => { if (!wrap.current?.contains(e.target)) setOpen(false); };
+    const esc = (e) => { if (e.key === "Escape") setOpen(false); };
+    document.addEventListener("pointerdown", away, true);
+    window.addEventListener("keydown", esc);
+    return () => { document.removeEventListener("pointerdown", away, true); window.removeEventListener("keydown", esc); };
+  }, [open]);
+  const optionAt = (x, y) => document.elementFromPoint(x, y)?.closest?.("[data-lock]")?.dataset.lock || null;
+  const toggle = (key) => { onLock?.(key, !locks[key]); keepOpen(); };
+  return (
+    <div className="randomizeWrap" ref={wrap}>
+      {open && (
+        <div className="lockMenu" role="group" aria-label="Keep as it is when it randomizes">
+          {LOCKS.map(([key, label]) => (
+            <button key={key} type="button" data-lock={key} className={["lockOpt", locks[key] && "on", over === key && "over"].filter(Boolean).join(" ")}
+              aria-pressed={Boolean(locks[key])} onClick={() => toggle(key)}>
+              <Icon name={locks[key] ? "lock" : "unlock"} size={15} /> {label}
+            </button>
+          ))}
+        </div>
+      )}
+      <button type="button" ref={btnRef} className={open ? "swipeBtn randomize open" : "swipeBtn randomize"} disabled={busy}
+        aria-label="Randomize layout. Press and hold to choose what stays as it is" aria-expanded={open}
+        onPointerDown={(e) => {
+          if (e.pointerType === "mouse" && e.button !== 0) return;
+          const el = e.currentTarget, id = e.pointerId;
+          press.current = { held: false, timer: setTimeout(() => {
+            press.current.held = true;
+            navigator.vibrate?.(10);
+            clearTimeout(stay.current);
+            setOpen(true);
+            try { el.setPointerCapture?.(id); } catch { /* the pointer may be gone already */ }
+          }, LOCK_HOLD_MS) };
+        }}
+        onPointerMove={(e) => { if (press.current?.held) setOver(optionAt(e.clientX, e.clientY)); }}
+        onPointerUp={(e) => {
+          const p = press.current;
+          press.current = null;
+          if (!p) return;
+          clearTimeout(p.timer);
+          if (!p.held) { onRandomize?.(); return; }
+          const key = optionAt(e.clientX, e.clientY);
+          setOver(null);
+          if (key) toggle(key); else keepOpen();
+        }}
+        onPointerCancel={() => { if (press.current) clearTimeout(press.current.timer); press.current = null; setOver(null); }}
+        onContextMenu={(e) => e.preventDefault()}
+        onKeyDown={(e) => { if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); setOpen((o) => !o); } }}
+        onClick={(e) => { if (e.detail === 0) onRandomize?.(); /* a keyboard press */ }}>
+        <Icon name="dice" size={22} />
       </button>
     </div>
   );
@@ -140,6 +226,7 @@ function DownloadButton({ busy, onTap, onHold }) {
 // between them. Slides and posts move exactly as they did in their own rows.
 // Since 1.37.0 the + opens a small menu (Choose From Queue, or the phone's own picker) instead of the picker itself.
 // glowing (1.40.0 part 64): Regenerate's new photos are on their way or ready, so the slide stepper glows like a beacon.
+// The slide stepper (until part 68): its arrows, minus and plus moved into the swipe row. Kept for a port that still uses it.
 export function Steppers({ slide, total, onSlide, onAddSlide, onRemoveSlide, canPrevPost, canNextPost, onPrevPost, onNextPost, glowing = false }) {
   return (
     <div className={glowing ? "navRow glowing" : "navRow"}>
@@ -240,33 +327,53 @@ function CtaLine({ call, saved, onSave }) {
 
 // What shows is the plain caption: a call written into it is left out (1.10.1, Quill #458), and editing opens that
 // plain text, so a save also takes the old call out of what's stored.
+// The caption (part 68, Arjang Nov 29, 12:38 PM, second list item 2): one compact line across the whole width. Holding it
+// turns the comment CTA on or off, and with it on, her CTA line leads the caption in the same block (as it posts), not on
+// a row of its own. A tap opens it to edit: the CTA switch and its keyword, the CTA line, then the caption.
+const CAPTION_HOLD_MS = 450;
 export function CaptionRow({ item, ctas = [], onCta, onCtaLine, onSave, onRedo, onDraft }) {
   const shown = plainCaption(item.caption, ctas);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(shown);
+  const hold = useRef(null);
   useEffect(() => { setText(shown); setEditing(false); }, [item.id, shown]);
+  useEffect(() => () => clearTimeout(hold.current?.timer), []);
   const call = ctaFor(item, ctas);
+  const canCall = ctas.length > 0 && Boolean(onCta);
+  const flip = () => onCta(call ? null : ctas[0].keyword);
+  if (editing) {
+    return (
+      <div className="captionRow editing">
+        {canCall && <CommentCall item={item} ctas={ctas} onCta={onCta} />}
+        {call && <CtaLine key={`${item.id}|${call.keyword}|${call.line}`} call={call} saved={ctas.find((c) => c.keyword === call.keyword)} onSave={onCtaLine} />}
+        <form className="captionEdit" onSubmit={(e) => { e.preventDefault(); onSave(text); setEditing(false); }}>
+          <textarea className="field" rows={3} value={text} onChange={(e) => { setText(e.target.value); onDraft?.(e.target.value); }} aria-label="Instagram caption" autoFocus />
+          <div className="rowEnd">
+            <button type="button" className="linkBtn muted" onClick={onRedo}><Icon name="refresh" size={18} /> New caption</button>
+            <button type="button" className="linkBtn muted" onClick={() => { setText(shown); setEditing(false); onDraft?.(null); }}>Cancel</button>
+            <button type="submit" className="linkBtn">Save</button>
+          </div>
+        </form>
+      </div>
+    );
+  }
   return (
     <div className="captionRow">
-      <div className="captionSide">
-        <span className="captionLabel">Instagram caption</span>
-        {ctas.length > 0 && onCta && <CommentCall item={item} ctas={ctas} onCta={onCta} />}
-      </div>
-      <div className="captionBody">
-        {call && <CtaLine key={`${item.id}|${call.keyword}|${call.line}`} call={call} saved={ctas.find((c) => c.keyword === call.keyword)} onSave={onCtaLine} />}
-        {editing ? (
-          <form className="captionEdit" onSubmit={(e) => { e.preventDefault(); onSave(text); setEditing(false); }}>
-            <textarea className="field" rows={3} value={text} onChange={(e) => { setText(e.target.value); onDraft?.(e.target.value); }} aria-label="Instagram caption" autoFocus />
-            <div className="rowEnd">
-              <button type="button" className="linkBtn muted" onClick={onRedo}><Icon name="refresh" size={18} /> New caption</button>
-              <button type="button" className="linkBtn muted" onClick={() => { setText(shown); setEditing(false); onDraft?.(null); }}>Cancel</button>
-              <button type="submit" className="linkBtn">Save</button>
-            </div>
-          </form>
-        ) : (
-          <button type="button" className="captionText" onClick={() => setEditing(true)} aria-label={`Caption: ${shown || "none yet"}. Tap to edit it`}>{shown || "No caption yet"}</button>
-        )}
-      </div>
+      <button type="button" className={call ? "captionText withCall" : "captionText"}
+        aria-label={`Caption${call ? `, starting with your comment CTA ${call.keyword}` : ""}: ${shown || "none yet"}. Tap to edit it${canCall ? `. Press and hold to turn the comment CTA ${call ? "off" : "on"}` : ""}`}
+        onPointerDown={(e) => {
+          if (!canCall || (e.pointerType === "mouse" && e.button !== 0)) return;
+          const x = e.clientX, y = e.clientY;
+          hold.current = { x, y, fired: false, timer: setTimeout(() => { hold.current.fired = true; navigator.vibrate?.(10); flip(); }, CAPTION_HOLD_MS) };
+        }}
+        onPointerMove={(e) => { const h = hold.current; if (h && !h.fired && Math.hypot(e.clientX - h.x, e.clientY - h.y) > 10) { clearTimeout(h.timer); hold.current = null; } }}
+        onPointerUp={() => { if (hold.current && !hold.current.fired) clearTimeout(hold.current.timer); }}
+        onPointerCancel={() => { if (hold.current) clearTimeout(hold.current.timer); hold.current = null; }}
+        onContextMenu={(e) => { if (canCall) e.preventDefault(); }}
+        onClick={() => { const h = hold.current; hold.current = null; if (h?.fired) return; setEditing(true); }}>
+        {call && <span className="captionCallLead">{call.line} </span>}
+        <span className="captionWords">{shown || "No caption yet"}</span>
+      </button>
     </div>
   );
 }

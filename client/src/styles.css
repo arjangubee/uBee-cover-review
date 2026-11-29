@@ -68,7 +68,7 @@ img { max-width: 100%; }
 .deckOrder button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 44px; padding: 0 8px; border: 1px solid transparent;
   border-radius: 12px; background: var(--surface); color: var(--muted); font-size: 15px; font-weight: 600; }
 .deckOrder button.on { background: var(--bg); color: #fff; border-color: #f5f5f5; }
-.songRow { display: flex; align-items: center; gap: 6px; padding: 8px 0 10px; }
+.songRow { display: flex; align-items: center; gap: 6px; padding: 4px 0 4px; }
 .songMeta { flex: 1; min-width: 0; }
 /* The title row holds the Symphony shield at its end, right before the play button (1.40.0 part 53). */
 .clipNote { margin: -6px 0 6px; color: var(--muted); font-size: 13px; }
@@ -121,7 +121,7 @@ img { max-width: 100%; }
 @media (prefers-reduced-motion: reduce) { .topbar, .modeSwitch, .topbar.away, .modeSwitch.away { transition: none; } }
 
 /* ---------- The stage: a 4:5 frame, the cover drawn by the same code that makes the post ---------- */
-.stage { position: relative; display: flex; align-items: center; justify-content: center; margin: 4px -16px 0; background: var(--bg); overflow: hidden; }
+.stage { position: relative; display: flex; align-items: center; justify-content: center; margin: 0 -16px; background: var(--bg); overflow: hidden; }
 /* Holding the cover, a slide or the magnifier selects nothing and opens no callout menu (1.13.6, #559 item 4).
    The editor's fields sit outside both, so they keep normal selection. */
 .stage, .stage *, .zoomView, .zoomView * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
@@ -171,7 +171,7 @@ img { max-width: 100%; }
 /* Tinder's bars across the top of a carousel post, one for each photo, the one showing lit. A bar jumps to its photo. */
 /* The carousel's bars (1.40.0 part 26): their own strip above the photo, so they never cover it. A tap picks a photo
    and a hold scrubs across them. The strip is 28 px of press area around 4 px bars. */
-.slideBars { display: flex; gap: 4px; height: 4px; margin: 0 -16px; padding: 12px 8px; box-sizing: content-box; touch-action: none; cursor: pointer;
+.slideBars { display: flex; gap: 4px; height: 4px; margin: 0 -16px; padding: 9px 8px; box-sizing: content-box; touch-action: none; cursor: pointer;
   -webkit-user-select: none; user-select: none; }
 .slideBar { flex: 1; min-width: 0; display: flex; align-items: center; }
 .slideBar span { display: block; width: 100%; height: 4px; border-radius: 2px; background: var(--off); }
@@ -190,12 +190,32 @@ img { max-width: 100%; }
 /* ---------- Under the cover ---------- */
 /* The swipe row (1.34.0): Rewind, the X, Skip, the heart. It stays above a card that moves over it. While a card moves,
    the button for where it's going grows and fills (the heart red, the X white) and the rest shrink away. */
-.swipeRow { position: relative; z-index: 25; display: flex; align-items: center; justify-content: center; gap: 20px; margin: 14px 0 2px; }
+/* Part 68 (Arjang Nov 29, 12:38 PM, second list item 3): one row for her thumb. Bare arrows at the far ends (no circles),
+   then Rewind, the X, Randomize, Trash, minus, plus and the heart, sized to the screen so all of it fits on one line. */
+.swipeRow { position: relative; z-index: 25; display: flex; align-items: center; justify-content: space-between; gap: 2px; margin: 8px -6px 0;
+  --small: clamp(34px, 9.6vw, 46px); --big: clamp(46px, 12.8vw, 60px); }
 .app.editing .swipeRow { visibility: hidden; } /* behind the see-through editor its big buttons only get in the way (1.35.0) */
-.swipeBtn { flex: none; display: grid; place-items: center; width: 50px; height: 50px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%;
+.swipeBtn { flex: none; display: grid; place-items: center; width: var(--small, 50px); height: var(--small, 50px); padding: 0; border: 1px solid var(--line-strong); border-radius: 50%;
   background: rgba(28, 28, 30, 0.88); color: #fff; touch-action: manipulation; -webkit-backdrop-filter: blur(12px); backdrop-filter: blur(12px);
   transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), opacity 0.18s ease, background-color 0.12s ease, border-color 0.12s ease, color 0.12s ease; }
-.swipeBtn.big { width: 64px; height: 64px; }
+.swipeBtn.big { width: var(--big, 64px); height: var(--big, 64px); }
+.swipeBtn.arrow { width: 26px; height: 44px; border: 0; border-radius: 10px; background: none; color: var(--muted); -webkit-backdrop-filter: none; backdrop-filter: none; }
+.swipeBtn.arrow:disabled { opacity: 0.25; }
+.swipeBtn.minus, .swipeBtn.plus, .swipeBtn.randomize { color: #fff; }
+.swipeBtn.plus.glowing { border-color: rgba(197, 253, 41, 0.7); box-shadow: 0 0 0 1px rgba(197, 253, 41, 0.7), 0 0 22px rgba(197, 253, 41, 0.45); animation: beaconGlow 1.8s ease-in-out infinite; }
+.swipeBtn.randomize { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.swipeBtn.randomize.open { background: var(--surface-2); }
+/* Randomize's hold menu (part 68, item 13): what stays as it is the next time it randomizes. Small and quiet, over the row. */
+.randomizeWrap { position: relative; flex: none; display: grid; place-items: center; }
+.lockMenu { position: absolute; bottom: calc(100% + 10px); left: 50%; z-index: 40; display: grid; gap: 2px; min-width: 172px; padding: 6px; transform: translateX(-50%);
+  border: 1px solid var(--line-strong); border-radius: 14px; background: rgba(24, 24, 26, 0.97); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
+  animation: lockIn 0.16s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes lockIn { from { opacity: 0; transform: translate(-50%, 6px); } }
+.lockOpt { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 15px; font-weight: 600; text-align: left; white-space: nowrap; }
+.lockOpt.on { color: #fff; }
+.lockOpt.over, .lockOpt:hover { background: var(--surface-2); }
+@media (prefers-reduced-motion: reduce) { .lockMenu { animation: none; } .swipeBtn.plus.glowing { animation: none; } }
+.swipeCard.upReady { filter: brightness(1.08); }
 .swipeBtn.rewind { color: #f5b748; }
 .swipeBtn.like { color: var(--heart); }
 .swipeBtn.like[aria-pressed="true"] { border-color: var(--heart); }
@@ -209,7 +229,7 @@ img { max-width: 100%; }
 .swipeBtn.pop { animation: swipePop 0.42s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes swipePop { 0% { transform: scale(1.12); } 45% { transform: scale(0.9); } 100% { transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .swipeBtn { transition: none; } .swipeBtn.pop { animation: none; } }
-.actionRow { display: flex; gap: 0; margin: 8px -8px 0; }
+.actionRow { display: flex; gap: 0; margin: 2px -8px 0; }
 .iconBtn.act { width: 44px; height: 44px; }
 .iconBtn.act.liked { color: var(--heart); }
 /* The T icon (1.13.9): on, a green circle behind the T; off, the T with a slash, grey like the other icons. A press and
@@ -234,7 +254,7 @@ img { max-width: 100%; }
 .randomizeMain { display: inline-flex; flex: 1; align-items: center; justify-content: center; gap: 8px; height: 100%; padding: 0 0 0 18px; border: 0; background: none; color: #fff; font-size: 16px; font-weight: 600; }
 .randomizeMain:active { transform: scale(0.99); }
 .colorLock { position: relative; display: inline-flex; flex: none; align-items: center; gap: 5px; height: 34px; padding: 0 11px; border: 1px solid var(--line-strong); border-radius: 999px; background: none; color: var(--muted); font-size: 13px; font-weight: 700; }
-.colorLock::after, .captionText::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; min-height: 100%; transform: translateY(-50%); } /* 1.40.0: 44 px to press, same look */
+.colorLock::after { content: ""; position: absolute; left: 0; right: 0; top: 50%; height: 44px; min-height: 100%; transform: translateY(-50%); } /* 1.40.0: 44 px to press, same look */
 .colorLock[aria-pressed="true"] { border-color: transparent; background: var(--surface-2); color: #fff; }
 .outlineBtn:active { transform: scale(0.99); }
 .noteRow { display: flex; align-items: center; gap: 10px; margin-top: 12px; border-bottom: 1px solid var(--line); }
@@ -245,7 +265,12 @@ img { max-width: 100%; }
 .linkBtn { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 4px; border: 0; background: none; color: var(--link); font-size: 16px; font-weight: 700; }
 .linkBtn:disabled { color: #24507c; }
 .linkBtn.muted { color: var(--muted); }
-.captionRow { display: grid; grid-template-columns: auto 1fr; align-items: start; gap: 14px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+/* Part 68 (second list item 2): the caption is one compact block across the whole width, up to two lines. */
+.captionRow { display: block; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.captionRow.editing { display: grid; gap: 8px; padding: 10px 0; }
+.captionRow > .captionText { display: -webkit-box; width: 100%; min-height: 44px; padding: 10px 0; -webkit-box-orient: vertical; -webkit-line-clamp: 2; line-clamp: 2; overflow: hidden;
+  -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.captionCallLead { color: var(--accent); font-weight: 600; }
 .captionLabel { color: var(--text-2); font-size: 15px; font-weight: 700; line-height: 1.45; white-space: nowrap; }
 /* The Comment CTA switch (1.10, renamed in 1.10.1): under the label, off by default; her call leads the caption only when it's on. */
 .captionSide, .commentCall { display: grid; gap: 4px; justify-items: start; align-content: start; }
@@ -265,6 +290,7 @@ img { max-width: 100%; }
 .ctaEdit { display: grid; gap: 4px; }
 .ctaEdit .problem { margin: 0; }
 .captionText { position: relative; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: #fff; font-size: 16px; line-height: 1.4; text-align: left; overflow-wrap: anywhere; }
+.captionRow .commentCall { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .captionEdit { display: grid; gap: 4px; }
 .rowEnd { display: flex; justify-content: flex-end; gap: 12px; }
 
@@ -735,7 +761,7 @@ button.mini, button.ghost.mini { min-height: 34px; padding: 0 12px; font-size: 1
 /* Schedule Post (1.38.0, Arjang Nov 26): the big button in the Overlay Text row's place, with where the post and the reel
    stand under it, and its sheet: her channels on top, a Post card and a Reel card with their own day and time wheels, and a
    matching big Schedule Post at the bottom. The cards are the remix menu's option cards. */
-.schedulePostRow { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.schedulePostRow { padding: 14px 0 0; } /* part 68: the Post | Reel switch sits right under it */
 .schedulePostRow .scheduleBig { margin: 0; }
 .postStatus { margin: 8px 0 0; font-size: 14px; line-height: 1.4; text-align: center; }
 .postOptions { margin-top: 16px; }

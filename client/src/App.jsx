@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { api, post, upload } from "./api.js";
-import { ActionRow, BrandFoot, CaptionRow, ComposeCheck, NoteComposer, RateQuality, Steppers, StoryControls, SwipeRow } from "./CoverDetails.jsx";
+import { ActionRow, BrandFoot, CaptionRow, ComposeCheck, NoteComposer, RateQuality, StoryControls, SwipeRow } from "./CoverDetails.jsx";
 import CoverEditor from "./CoverEditor.jsx";
 import EditorSheet from "./EditorSheet.jsx";
 import ZoomView from "./ZoomView.jsx";
@@ -32,6 +32,7 @@ import { setBusy as setScreenBusy } from "./busy.js";
 
 const STYLE_KEYS = Object.keys(STYLE_DEFAULTS);
 const MAX_BOXES = 5;
+const FIT_SLIVER = 10; // px left under the icon row on a phone (part 68)
 // A cover's starting color when black was its color and not her pick (1.40.0 part 57, item 4): white, cream, pink, ice.
 const START_COLORS = ["#FFFFFF", "#FAFFB4", "#FFB8CF", "#B8FFFF"];
 const LOOK_KEYS = ["textFont", "textColor"]; // the queue's look (1.20.0, Big Edit item 1): one font and one color for every queued cover
@@ -367,6 +368,35 @@ export default function App() {
   // The magnifier works on the cover or a photo slide, never in Story view or on a video (1.7).
   const zoomable = !story && !(slide > 0 && activeSlides[slide - 1]?.mediaType === "video");
   useEffect(() => { setSlide(0); setPickMode(false); }, [current?.id]);
+  // One screen on a phone (part 68, Arjang Nov 29, 12:38 PM, second list item 7): the top bar, the title and song, the
+  // photo bars, the photo, the swipe row and the icon row fit above the Muse tab bar with a sliver to spare. The stage
+  // gives up height when the screen is short. Measured once per screen width (the toolbars sliding away and a keyboard
+  // opening never resize it), and again when the rows above or below the photo change.
+  const [fitH, setFitH] = useState(null);
+  const fitWidth = useRef(0);
+  const hasCover = Boolean(current);
+  useLayoutEffect(() => {
+    if (!hasCover || view !== "cover") return undefined;
+    const measure = () => {
+      const stage = document.querySelector("main .stage"), row = document.querySelector("main .actionRow");
+      if (!stage || !row) return;
+      fitWidth.current = window.innerWidth;
+      const hostBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--host-bar")) || 0;
+      const sr = stage.getBoundingClientRect();
+      const top = sr.top + window.scrollY, below = row.getBoundingClientRect().bottom - sr.bottom;
+      const next = Math.floor(window.innerHeight - hostBar - top - below - FIT_SLIVER);
+      setFitH(next > 200 ? next : null);
+    };
+    measure();
+    const onResize = () => { if (window.innerWidth !== fitWidth.current) measure(); };
+    window.addEventListener("resize", onResize);
+    // A notice above the photo, or a row under it that grows, moves the rows: fit again. The stage's own height never
+    // changes what it measures, so this settles at once.
+    const main = document.querySelector("main");
+    const ro = typeof ResizeObserver === "undefined" || !main ? null : new ResizeObserver(() => measure());
+    ro?.observe(main);
+    return () => { window.removeEventListener("resize", onResize); ro?.disconnect(); };
+  }, [hasCover, view, story, activeSlides.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   // The editor belongs to one cover: if that cover leaves the screen, the editor closes with it.
   useEffect(() => { if (draft && current?.id !== draft.id) finishEdit(); }, [current?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { setZoom(null); }, [current?.id, view]); // another cover starts unzoomed, like the original
@@ -439,7 +469,29 @@ export default function App() {
   // switch move up out of its way, so the cover never moves. Color lock rides on Randomize layout, on by default.
   const zoomRef = useRef(null);
   const [playerUp, setPlayerUp] = useState(false);
-  const [colorLock, setColorLock] = useState(true);
+  // What Randomize keeps as it is (1.40.0 part 68, Arjang Nov 29, 12:38 PM item 13), from the hold menu on its button. Kept on
+  // this device. Color starts locked, as Color lock did; font and weight start locked, since Randomize never changed them.
+  const LOCK_KEY = "cr-randomize-locks";
+  const [locks, setLocks] = useState(() => {
+    try { return { color: true, font: true, weight: true, ...JSON.parse(localStorage.getItem(LOCK_KEY) || "{}") }; }
+    catch { return { color: true, font: true, weight: true }; }
+  });
+  const setLock = (key, on) => setLocks((l) => {
+    const next = { ...l, [key]: on };
+    try { localStorage.setItem(LOCK_KEY, JSON.stringify(next)); } catch { /* private mode keeps it for now */ }
+    return next;
+  });
+  const colorLock = Boolean(locks.color);
+  // A new layout with her locks: what's locked keeps her value; an unlocked font or weight is drawn at random too.
+  const withLocks = (patch, was) => {
+    const p = { ...patch };
+    if (locks.size) { p.fontSize = was.fontSize; p.lineCount = was.lineCount; }
+    if (locks.align) p.textAlign = was.textAlign;
+    if (locks.height) { p.heightScale = was.heightScale; p.textHeight = was.textHeight; }
+    if (!locks.font && (palette.fonts || []).length) p.textFont = palette.fonts[Math.floor(Math.random() * palette.fonts.length)];
+    if (!locks.weight) p.fontWeight = [400, 500, 700][Math.floor(Math.random() * 3)];
+    return p;
+  };
 
   const patchItem = (item) => setItems((prev) => prev.map((i) => (i.id === item.id ? item : i)));
 
@@ -979,7 +1031,7 @@ export default function App() {
     // A reel with its own text (1.40.0 part 60) is drawn a second time with that text, for the reel's own request.
     const reel = current.reel?.unlinked ? reelView(cover) : null, reelOn = reel ? quoteOnFor(reel) : false;
     setPostSheet({
-      item: current, slides: activeSlides,
+      item: current, slides: activeSlides, mode: story ? "reel" : "post",
       drawCover: async () => {
         await keep(`/api/items/${id}/render`, ahead.current.key === key && ahead.current.blob ? ahead.current.blob : await renderCover(cover, { quoteOn: on, free: held }));
         if (reel) await keep(`/api/items/${id}/render?kind=reel`, await renderCover(reel, { quoteOn: reelOn, free: held }));
@@ -1048,6 +1100,19 @@ export default function App() {
     const typing = el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
     if (!typing && randomizeBtn.current && el !== randomizeBtn.current) randomizeBtn.current.focus({ preventScroll: true });
   });
+  // Swipe up on the cover (part 68, Arjang Nov 29, 12:38 PM item 13.1): a new layout, and the page settles with the photo
+  // in the middle of what she can see (above the Muse tab bar on a phone).
+  const swipeUpRandomize = () => {
+    randomize();
+    const el = document.querySelector("main .stage");
+    if (!el) return;
+    const r = el.getBoundingClientRect();
+    const hostBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--host-bar")) || 0;
+    const top = Math.max(0, Math.round(window.scrollY + r.top + r.height / 2 - (window.innerHeight - hostBar) / 2));
+    if (Math.abs(top - window.scrollY) < 2) return;
+    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top, behavior: still ? "auto" : "smooth" });
+  };
   const randomize = () => attempt(async () => {
     // The editorial rules (1.40.0 part 57, Arjang Nov 29 items 3, 6, 8, 9 and 12): a new draw of archetype, column,
     // Lines (any count the words allow), size and place, inside the margins, on the frame the cover shows in (a
@@ -1060,8 +1125,9 @@ export default function App() {
     const box = effectiveStyle(drawn);
     const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
     const aspect = coverFrameAspect(img.naturalWidth / img.naturalHeight, hasCarousel(current));
-    const patch = editorialLayout(src.quote || "", aspect, measure, Math.random);
-    if (!patch) return;
+    const laid = editorialLayout(src.quote || "", aspect, measure, Math.random);
+    if (!laid) return;
+    const patch = withLocks(laid, box); // part 68: her locks
     if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(imageUrlFor(current), box).catch(() => null));
     const before = { style: pickStyle(drawn, Object.keys(patch)) }, after = { style: patch };
     await record("Randomize", current.id, own ? toReelSide(before) : before, own ? toReelSide(after) : after);
@@ -1627,8 +1693,9 @@ export default function App() {
       toneUrl = sl.mediaUrl;
     }
     const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
-    const patch = editorialLayout(text, aspect, measure, Math.random, { photo });
-    if (!patch) return;
+    const laid = editorialLayout(text, aspect, measure, Math.random, { photo });
+    if (!laid) return;
+    const patch = withLocks(laid, box); // part 68: her locks
     if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(toneUrl, box).catch(() => null));
     setBox(patch);
   });
@@ -1852,7 +1919,6 @@ export default function App() {
               {loadErrorBar}
               {/* While the editor sheet is open, the review screen stays behind it, seen but not reachable. */}
               <div className="behind" inert={draft ? true : undefined}>
-                <ModeSwitch story={story} setStory={setStory} away={playerUp} />
                 <SongRow item={current} onShuffle={() => regenerate("song")} onSetSong={setSong} onDraft={(v) => setPending(current.id, "song", v)}
                   onSongs={symphony?.connected ? () => showSongs("cover") : null} onPlayer={setPlayerUp} />
               </div>
@@ -1862,10 +1928,13 @@ export default function App() {
                 pickMode={pickMode} onPick={onPick} onMosaicsChange={(mosaics) => setImageEdit({ mosaics })} onDrawn={setDrawnId}
                 onZoom={setZoom} zoomRef={zoomRef} onTapOff={() => sheetDismiss.current?.()} free={free} onFree={freeBox} onMoveText={moveText} onDropText={dropText}
                 under={under} underQuoteOn={underQuoteOn} swipe={swipe} swipeRef={stageApi}
-                onRecropMove={recropMove} onRecrop={recropDone} onBarSwap={swapBars} />
+                onRecropMove={recropMove} onRecrop={recropDone} onBarSwap={swapBars} onSwipeUp={swipeUpRandomize} maxH={fitH} />
               <div className="behind" inert={draft ? true : undefined}>
                 <SwipeRow item={current} intent={intent} busy={busy || !coverReady} canRewind={canRewind} onRewind={rewind}
-                  onNope={() => flyCard(-1)} onLike={() => flyCard(1)} onSkip={null} onBurn={list === "queue" ? burn : null} nopeSkips={list === "queue"} />
+                  onNope={() => flyCard(-1)} onLike={() => flyCard(1)} onSkip={null} onBurn={list === "queue" ? burn : null} nopeSkips={list === "queue"}
+                  slide={slide} total={activeSlides.length + 1} onSlide={setSlide} onAddSlide={() => setAddMenu(true)}
+                  onRemoveSlide={() => (slide > 0 ? removeSlide() : setCoverMinus(true))} removeLabel={slide > 0 ? "Remove this photo" : "Remove or reorder the cover"}
+                  onRandomize={randomize} randomizeRef={randomizeBtn} locks={locks} onLock={setLock} glowing={Boolean(current.regen && current.regen.status !== "failed")} />
                 <ActionRow item={current} busy={busy || !coverReady} onRemix={() => setRemixOpen(true)} onDownload={activeSlides.length ? openDlMenu : download}
                   onDownloadAll={activeSlides.length ? downloadAll : null}
                   quote={{ on: tOn, locked: !quotesStatus?.unlocked, onTap: tapQuote, onHold: holdQuotes }}
@@ -1877,20 +1946,12 @@ export default function App() {
                 )}
                 {current.lastRemix?.status === "failed" && <p className="problem remixNote">This cover's last remix didn't land. {current.lastRemix.error}</p>}
                 {story && <StoryControls item={current} onPan={pan} onPanDone={panDone} safe={reelSafe} onSafe={setReelSafe} />}
-                <Steppers slide={slide} total={activeSlides.length + 1} onSlide={setSlide} onAddSlide={() => setAddMenu(true)} onRemoveSlide={() => (slide > 0 ? removeSlide() : setCoverMinus(true))}
-                  canPrevPost={index > 0} canNextPost={index < items.length - 1} onPrevPost={() => goTo(index - 1)} onNextPost={() => goTo(index + 1)}
-                  glowing={Boolean(current.regen && current.regen.status !== "failed")} />
                 <RegenBeacon regen={current.regen} onOpen={() => setRegenPick(true)} onClear={clearRegen} />
-                <div className="randomizeBar">
-                  <button type="button" ref={randomizeBtn} className="randomizeMain" onClick={randomize}><Icon name="sparkle" size={20} /> Randomize layout</button>
-                  <button type="button" className="colorLock" aria-pressed={colorLock} onClick={() => setColorLock((on) => !on)}>
-                    <Icon name={colorLock ? "lock" : "unlock"} size={16} /> Color lock
-                  </button>
-                </div>
-                {/* Under Randomize layout (1.21.0, Big Edit item 15): the caption, then Schedule Post (1.38.0, Arjang Nov 26: in
-                    the Overlay Text row's place, with where the post and the reel stand under it), then the note. */}
+                {/* Below the fold (part 68, Arjang Nov 29, 12:38 PM second list items 1, 2): Schedule Post or Schedule Reel, the
+                    Post | Reel switch under it, then the caption on one line. */}
+                <SchedulePostButton item={current} onOpen={openPostSheet} reel={story} />
+                <ModeSwitch story={story} setStory={setStory} />
                 <CaptionRow item={current} ctas={ctas} onCta={setCta} onCtaLine={setCtaLine} onSave={saveCaption} onRedo={() => regenerate("caption")} onDraft={(v) => setPending(current.id, "caption", v)} />
-                <SchedulePostButton item={current} onOpen={openPostSheet} />
                 <NoteComposer item={current} onPost={postNote} onDraft={(v) => setPending(current.id, "note", v)} inputRef={noteRef} />
                 {/* Rate Quality first, then the Compose check, folded (1.40.0 part 59, Arjang Nov 29 item 24). */}
                 <RateQuality item={current} onRate={rate} onSwap={swapPhoto} onRestore={restorePhoto} searchPhotos={searchPhotos} />

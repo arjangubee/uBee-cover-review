@@ -20,6 +20,9 @@ const TAP = 10; // a press that moves less than this many pixels is a tap (8 unt
 const FREE = 3; // a drag past this many pixels lets the box leave the safe rectangle for this session (1.13.8)
 const HOLD_MS = 320; // a press held this long on a text box lifts it for placing (1.20.0, Big Edit item 9)
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+// A swipe up (part 68): past this many px, or a quick flick up, letting go draws a new layout. The card follows at
+// UP_PULL of the finger, so it feels held back.
+const UP_SWIPE = 60, UP_PULL = 0.35;
 
 // The next cover, drawn under the card so a swipe uncovers it. It only shows while a card is moving.
 const UnderCard = memo(function UnderCard({ item, quoteOn, maxW, maxH, story, safe }) {
@@ -30,6 +33,7 @@ export default function CoverStage({
   item, quoteOn, slides, slide, setSlide, story, editing, editSlide = null, activeBox, onStartEdit, onSelectBox, onMoveBox,
   pickMode, onPick, onMosaicsChange, onDrawn, onZoom, zoomRef, onTapOff, free = null, onFree, onMoveText, onDropText,
   under = null, underQuoteOn = false, swipe = null, swipeRef = null, reelSafe = null, onRecropMove = null, onRecrop = null, onBarSwap = null,
+  onSwipeUp = null, maxH = null,
 }) {
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
@@ -49,7 +53,10 @@ export default function CoverStage({
     return () => ro.disconnect();
   }, []);
   // The Reel fills the width at 9:16, with no bars down the sides (1.40.0 part 60, Arjang Nov 29 item 26). Post stays 4:5.
-  const stageH = Math.round(story ? (stageW * 16) / 9 : (stageW * 5) / 4);
+  // Part 68 (Arjang Nov 29, 12:38 PM, second list item 7): on a phone the screen holds the top bar down to the icon row
+  // with a sliver to spare, so the stage gives up height when the screen is short. The photo fits inside it.
+  const naturalH = Math.round(story ? (stageW * 16) / 9 : (stageW * 5) / 4);
+  const stageH = maxH && maxH > 200 ? Math.min(naturalH, Math.round(maxH)) : naturalH;
   const slideW = stageW; // every slide pages full width, like a carousel post
   // A tap shows the next photo or the one before (1.34.0, like Tinder: a sideways drag is a swipe now). The steppers
   // under the cover and Shift+arrow keys move it too.
@@ -368,6 +375,7 @@ export default function CoverStage({
   const drawnRef = useRef(null);
   const drawn = useCallback((id) => { drawnRef.current = id; setDrawnHere(id); onDrawn?.(id); }, [onDrawn]);
   const canSwipe = Boolean(swipe) && !editing && !pickMode;
+  const swipeUpOn = canSwipe && Boolean(onSwipeUp);
   const swipeNow = useRef(swipe);
   swipeNow.current = swipe;
   const timers = useRef(new Set());
@@ -436,13 +444,35 @@ export default function CoverStage({
     const g = gesture.current;
     if (!g || g.id !== e.pointerId || g.off) return;
     const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
-    if (!g.on) {
+    if (!g.on && !g.up && g.scroll == null) {
       const p = press.current;
       if (p?.lifted || p?.drag) { g.off = true; return; } // she's placing a text box
       if (Math.abs(dx) < SWIPE.slop && Math.abs(dy) < SWIPE.slop) return;
-      if (Math.abs(dx) < Math.abs(dy)) { g.off = true; return; } // more up or down than sideways: the page scrolls
+      if (Math.abs(dx) < Math.abs(dy)) {
+        // More up or down than sideways. Part 68 (item 13.1): a swipe up draws a new layout and never scrolls. Down
+        // still scrolls the page, by hand, since the card keeps its touches when swipe up is on.
+        if (!swipeUpOn) { g.off = true; return; } // the page scrolls
+        if (p) { clearTimeout(p.timer); p.moved = true; }
+        if (dy < 0) {
+          g.up = true;
+          try { cardRef.current.setPointerCapture(e.pointerId); } catch { /* the pointer may be gone already */ }
+        } else if (e.pointerType === "mouse") { g.off = true; return; } else { g.scroll = e.clientY; }
+      }
+    }
+    if (g.scroll != null) { window.scrollBy(0, g.scroll - e.clientY); g.scroll = e.clientY; return; }
+    if (g.up) {
+      g.dy = dy;
+      g.samples.push({ t: e.timeStamp, x: e.clientX, y: e.clientY });
+      if (g.samples.length > 10) g.samples.shift();
+      setCard(0, Math.min(0, dy) * UP_PULL, 0);
+      const ready = dy <= -UP_SWIPE;
+      if (ready !== Boolean(g.upReady)) { g.upReady = ready; cardRef.current?.classList.toggle("upReady", ready); if (ready && buzzesMidDrag()) haptic(); }
+      return;
+    }
+    if (!g.on) {
       g.on = true;
-      if (p) { clearTimeout(p.timer); p.moved = true; } // no lift and no tap: this press is a swipe
+      const held = press.current;
+      if (held) { clearTimeout(held.timer); held.moved = true; } // no lift and no tap: this press is a swipe
       try { cardRef.current.setPointerCapture(e.pointerId); } catch { /* the pointer may be gone already */ }
       placeStamps();
       cardRef.current.style.transformOrigin = `${g.ox}px ${g.oy}px`;
@@ -467,6 +497,15 @@ export default function CoverStage({
     const g = gesture.current;
     if (!g || g.id !== e.pointerId) return;
     gesture.current = null;
+    if (g.up) {
+      const last = g.samples[g.samples.length - 1];
+      const v = e.timeStamp - last.t > 80 ? { x: 0, y: 0 } : velocityOf(g.samples);
+      const go = g.dy <= -UP_SWIPE || (g.dy <= -SWIPE.flickMin && v.y <= -SWIPE.flick);
+      upBack();
+      if (go && g.itemId === item.id) { if (!buzzesMidDrag()) haptic(); onSwipeUp?.(); }
+      return;
+    }
+    if (g.scroll != null) return;
     if (!g.on) return; // a tap or a scroll: the photo's own press handles it
     if (press.current) { clearTimeout(press.current.timer); press.current = null; }
     // A flick's speed is the finger's while it moved; one that stopped before lifting doesn't flick.
@@ -483,9 +522,18 @@ export default function CoverStage({
     const g = gesture.current;
     if (!g || g.id !== e.pointerId) return;
     gesture.current = null;
+    if (g.up) { upBack(); return; }
     if (!g.on) return;
     if (press.current) { clearTimeout(press.current.timer); press.current = null; }
     springBack();
+  }
+  // A swipe up pulls the card up a little and lets it settle back as the new layout lands (part 68).
+  function upBack() {
+    const el = cardRef.current;
+    el?.classList.remove("upReady");
+    if (!el || !el.style.transform) return;
+    setCard(0, 0, 0, reducedMotion() ? 0 : 320, "cubic-bezier(0.22, 1, 0.36, 1)");
+    later(() => { if (el && !gesture.current && modeRef.current === "idle") el.style.transition = ""; }, 340);
   }
   function springBack() {
     const reduce = reducedMotion();
@@ -795,7 +843,7 @@ export default function CoverStage({
           <UnderCard key={below.item.id} item={below.item} quoteOn={below.quoteOn} maxW={stageW} maxH={stageH} story={story} safe={safe} />
         </div>
       )}
-      <div className="swipeCard" ref={cardRef} style={canSwipe ? { touchAction: "pan-y" } : undefined}
+      <div className="swipeCard" ref={cardRef} style={canSwipe ? { touchAction: swipeUpOn ? "none" : "pan-y" } : undefined}
         onPointerDown={cardDown} onPointerMove={cardMove} onPointerUp={cardUp} onPointerCancel={cardCancel}
         onLostPointerCapture={(e) => { if (e.target === e.currentTarget) cardCancel(e); /* the photo's own one bubbles here too */ }}>
         {single ? (

@@ -126,6 +126,12 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: a tap on play never does nothing (part 54, Arjang Nov 28, 9:35 PM)
+
+| Piece | What a port needs |
+| --- | --- |
+| the green play button | For a Symphony clip, a tap plays the address `/api/symphony/clip-url` answers, and when that answer is empty or won't play, the address stored on the cover (`songPreviewUrl`). When neither plays, a line under the song row says "This song's clip didn't load." (`.clipNote`, `role="status"`), and it clears on the next song or a good play. Still never the Spotify card. A space whose clip-url can't find a clip should log which id it was asked for, since that's the cover that stays silent. |
+
 ### Covers: the play button always plays the hook, and the shield moves to the title row (part 53, Damiana via Rose #2032)
 
 | Piece | What a port needs |

@@ -71,6 +71,8 @@ img { max-width: 100%; }
 .songRow { display: flex; align-items: center; gap: 6px; padding: 8px 0 10px; }
 .songMeta { flex: 1; min-width: 0; }
 /* The title row holds the Symphony shield at its end, right before the play button (1.40.0 part 53). */
+.clipNote { margin: -6px 0 6px; color: var(--muted); font-size: 13px; }
+.clipNote:empty { display: none; }
 .songTitleRow { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
 .songTitleRow .songOwner { flex: 0 1 auto; min-width: 0; }
 .songTitleRow .symBadge { margin: -10px -6px -10px 0; }

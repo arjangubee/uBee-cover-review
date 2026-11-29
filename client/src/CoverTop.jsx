@@ -65,6 +65,7 @@ export function ModeSwitch({ story, setStory, disabled, away = false }) {
 // removes the player, so playback stops. A song with only a preview plays the preview, as in 1.4. A downloaded song
 // (1.11) plays its hook clip from this app, ahead of any Spotify link. With Symphony connected (1.12), the note opens
 // the Songs screen for this cover.
+const NO_CLIP = "This song's clip didn't load.";
 export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer }) {
   const { artist, title } = parseSong(item.song);
   // A Symphony clip plays from the address the server gives for it (1.13.2): asked for as soon as the cover shows,
@@ -77,6 +78,7 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
   const clip = symId ? `symphony:${symId}` : item.songFile && item.songPreviewUrl ? item.songPreviewUrl : "";
   const preview = clip || item.songPreviewUrl;
   const [playing, setPlaying] = useState(false);
+  const [clipNote, setClipNote] = useState("");
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(item.song || "");
   const verified = symphonyPick(item); // 1.40.0 part 31: a scored pick, else an older Symphony why
@@ -106,6 +108,7 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
     setEditing(false);
     setText(item.song || "");
     audio.current?.pause();
+    setClipNote("");
   }, [item.id, item.song, item.songFile, item.songSpotifyUrl, item.songPreviewUrl]);
 
   useEffect(() => {
@@ -118,18 +121,26 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
     if (playing) { a.pause(); setPlaying(false); return; }
     if (symId) {
       const mine = ++tap.current;
-      const go = (u) => {
+      // Part 54 (Arjang, Nov 28 9:35 PM): the clip's address from the server first, then the address stored on the
+      // cover. A tap never does nothing: when neither plays, a line under the song says so.
+      const stored = item.songPreviewUrl || "";
+      const go = (u, next) => {
         if (mine !== tap.current) return;
-        if (!u) { setPlaying(false); return; }
+        const after = next && next !== u ? next : "";
+        if (!u) { if (after) { go(after, ""); return; } setPlaying(false); setClipNote(NO_CLIP); return; }
         if (a.src !== new URL(u, window.location.href).href) a.src = u;
-        a.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+        a.play().then(() => { setPlaying(true); setClipNote(""); }).catch(() => {
+          if (mine !== tap.current) return;
+          if (after) go(after, "");
+          else { setPlaying(false); setClipNote(NO_CLIP); }
+        });
       };
       const now = clipNow(symId);
-      if (now) go(now); else { unlockAudio(a); clipSource(symId).then(go); }
+      if (now) go(now, stored); else { unlockAudio(a); clipSource(symId).then((u) => go(u, stored)); }
       return;
     }
     if (isSilent(a)) a.src = preview;
-    a.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
+    a.play().then(() => { setPlaying(true); setClipNote(""); }).catch(() => { setPlaying(false); setClipNote(NO_CLIP); });
   }
 
   // The Spotify card (1.14.1) no longer opens from the play button (part 53), so the header never moves for it.
@@ -211,6 +222,7 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
       {onSongs && <button type="button" className="iconBtn" onClick={onSongs} aria-label="Pick a song from Symphony"><Icon name="note" /></button>}
       <button type="button" className="iconBtn" onClick={onShuffle} aria-label="Shuffle the song"><Icon name="shuffle" /></button>
     </div>
+    <p className="clipNote" role="status">{clipNote}</p>
     </div>
   );
 }

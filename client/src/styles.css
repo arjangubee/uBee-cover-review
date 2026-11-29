@@ -1116,3 +1116,28 @@ input[type="range"].glassRange::-moz-range-thumb { width: 26px; height: 26px; bo
 .colorPage .colorGroupLabel { display: block; margin: 4px 0 8px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: 0.02em; }
 .colorPage .colorGroupLabel + .hint { margin-top: 0; }
 .colorPage .colorGroup + .colorGroup { margin-top: 14px; }
+/* The T menu and the composer (1.40.0 part 73, Arjang Nov 29, 3:26 PM item 2). The menu is small and see-through, over the
+   T. The composer's bar sits just above the keyboard: see-through, with a silver gradient edge, fading in. */
+.tMenu { position: fixed; z-index: 60; display: grid; gap: 2px; width: 200px; padding: 6px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 16px;
+  background: rgba(24, 24, 26, 0.72); -webkit-backdrop-filter: blur(16px) saturate(1.3); backdrop-filter: blur(16px) saturate(1.3); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.45);
+  animation: tMenuIn 0.16s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes tMenuIn { from { opacity: 0; transform: translateY(6px); } }
+.tMenuItem { display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: #fff; font-size: 15px; font-weight: 600; text-align: left; }
+.tMenuItem svg { color: var(--accent); flex: none; }
+.tMenuItem:hover, .tMenuItem:focus-visible { background: rgba(255, 255, 255, 0.1); outline: none; }
+.composeInput { position: fixed; top: 0; left: 0; z-index: -1; width: 1px; height: 1px; padding: 0; border: 0; opacity: 0; font-size: 16px; resize: none; pointer-events: none; }
+.composeBar { position: fixed; left: 8px; right: 8px; z-index: 60; display: flex; gap: 6px; max-width: 560px; margin: 0 auto; padding: 6px; border: 1px solid transparent; border-radius: 18px;
+  background: linear-gradient(rgba(28, 28, 30, 0.55), rgba(28, 28, 30, 0.55)) padding-box,
+    linear-gradient(135deg, rgba(255, 255, 255, 0.9), rgba(150, 150, 160, 0.35) 45%, rgba(235, 235, 240, 0.8)) border-box;
+  -webkit-backdrop-filter: blur(18px) saturate(1.4); backdrop-filter: blur(18px) saturate(1.4); box-shadow: 0 6px 24px rgba(0, 0, 0, 0.35);
+  animation: composeIn 0.24s ease-out; }
+@keyframes composeIn { from { opacity: 0; } }
+.composeBtn { flex: 1 1 0; min-width: 0; display: grid; justify-items: center; align-content: center; gap: 3px; min-height: 54px; padding: 6px 2px; border: 0; border-radius: 12px;
+  background: rgba(255, 255, 255, 0.06); color: #fff; font-size: 11px; font-weight: 600; touch-action: manipulation; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.composeBtn.wide { flex-grow: 1.25; background: rgba(255, 255, 255, 0.14); }
+.composeBtn:active { transform: scale(0.95); background: rgba(255, 255, 255, 0.18); }
+.composeLabel { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.composeSwatch { width: 20px; height: 20px; border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 50%; }
+@media (prefers-reduced-motion: reduce) { .tMenu, .composeBar { animation: none; } .composeBtn:active { transform: none; } }
+/* While she composes, the page holds only the photo, the keyboard and the bar: the rows under the photo step aside. */
+.app.composing main .behind, .app.composing .slideBars { visibility: hidden; }

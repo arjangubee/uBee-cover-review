@@ -15,13 +15,14 @@ import Icon from "./icons.jsx";
 import InfoSheet from "./InfoSheet.jsx";
 import SearchSheet from "./SearchSheet.jsx";
 import DraftsSheet from "./DraftsSheet.jsx";
+import { ComposeBar, TMenu, WEIGHTS as COMPOSE_WEIGHTS } from "./Composer.jsx";
 import LibraryView from "./LibraryView.jsx";
 import RemixSheet from "./RemixSheet.jsx";
 import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu, FormatMenu } from "./QueuePicker.jsx";
 import ReorderTheater from "./ReorderTheater.jsx";
 import FolderSheet from "./FolderSheet.jsx";
 import ShuffleTheater from "./ShuffleTheater.jsx";
-import { STYLE_DEFAULTS, canvasMeasureAt, carouselPlace, colorPatch, ensureFonts, hasCarousel, lookOf, reelView, registerFonts, renderCover, textBoxes, withDefaults, withLook } from "./renderCover.js";
+import { STYLE_DEFAULTS, canvasMeasureAt, carouselPlace, colorPatch, ensureFonts, hasCarousel, lookOf, reelView, registerFonts, renderCover, slideFont, textBoxes, withDefaults, withLook } from "./renderCover.js";
 import { changedFields, displayTitle, valueForStars } from "./reviewMath.js";
 import ScheduleSheet from "./ScheduleSheet.jsx";
 import SchedulePostSheet, { SchedulePostButton } from "./SchedulePostSheet.jsx";
@@ -1063,6 +1064,10 @@ export default function App({ onScreen, onView } = {}) {
   // The T shows the text of the photo she's on: on a carousel photo, its own text on and there (part 67).
   const tPhoto = current && !story && slide > 0 ? activeSlides[slide - 1] : null;
   const tOn = tPhoto ? Boolean(!tPhoto.textOff && (current.extraTexts || []).some((b) => b.slide === tPhoto.at && String(b.quote || "").trim())) : quoteOn;
+  // The T opens its menu (1.40.0 part 73, Arjang Nov 29, 3:26 PM item 2): New Text Box and Quote. The old tap (the quote
+  // off or on, or a carousel photo's own text) lives on in the menu.
+  const [tMenu, setTMenu] = useState(null); // the T button's box on screen while its menu is open
+  const openTMenu = () => { const el = document.querySelector(".actionRow .quoteBtn"); if (el) setTMenu(el.getBoundingClientRect()); };
   const tapQuote = () => attempt(async () => {
     const c = current;
     // On a carousel photo the T is that photo's text (1.40.0 part 67, Arjang Nov 29, 12:38 PM item 3): the crossed T means
@@ -1684,16 +1689,19 @@ export default function App({ onScreen, onView } = {}) {
     }
     openEditor(current, box, photo, Boolean(story && current.reel?.unlinked));
   }
-  function openEditor(item, box, photo, reelEdit) {
+  function openEditor(item, box, photo, reelEdit, compose = false) {
     draftTarget.current = reelEdit ? "reel" : "post";
     if (!reelEdit) setStory(false);
-    const opened = editorCopy(reelEdit ? reelView(item) : item);
+    let opened = editorCopy(reelEdit ? reelView(item) : item);
     draftSaved.current = JSON.parse(JSON.stringify(opened));
+    // The composer (part 73) opens on a new, empty text box on the photo she's on.
+    if (compose) { opened = { ...opened, extraTexts: [...(opened.extraTexts || []), makeBox(opened, photo, "")] }; box = opened.extraTexts.length - 1; }
     draftNow.current = opened;
     setSaveState("idle");
     setDraft(opened);
     setEditSlide(photo);
-    setActiveBox(photo === null ? box : box >= 0 ? box : (opened.extraTexts || []).findIndex((b) => b.slide === photo));
+    setActiveBox(compose ? box : photo === null ? box : box >= 0 ? box : (opened.extraTexts || []).findIndex((b) => b.slide === photo));
+    if (compose) return;
     // The sheet covers the lower part of the screen, like the original. If the cover's top is hidden under
     // the header, bring it down into view; otherwise the page stays where she left it.
     requestAnimationFrame(() => {
@@ -1724,44 +1732,190 @@ export default function App({ onScreen, onView } = {}) {
   // Randomize in the editor's Lines row (1.40.0 part 59, Arjang Nov 29 item 23): the same editorial draw as the Randomize
   // layout button, on the box she's on, into the draft. On a carousel photo with bars it lays out on the photo inside them
   // (item 12), so the text never lands on the bars. Color lock works the same way.
+  // An editorial draw for some text on the cover's photo or a carousel photo (slideAt), inside a photo's bars when it has
+  // them, and the photo to read the color from. Null laid when there are no words.
+  async function layoutFor(d, slideAt, text, box) {
+    const coverImg = await loadImage(imageUrlFor(d));
+    const aspect = coverFrameAspect(coverImg.naturalWidth / coverImg.naturalHeight, hasCarousel(d));
+    const sl = slideAt !== null && slideAt !== undefined ? (d.slides || [])[slideAt] : null;
+    let photo = null, toneUrl = imageUrlFor(d);
+    if (sl && sl.mediaType !== "video") {
+      const img = await loadImage(sl.mediaUrl);
+      const place = carouselPlace(d, sl, { w: coverImg.naturalWidth, h: coverImg.naturalHeight }, { w: img.naturalWidth, h: img.naturalHeight });
+      if (place?.bars) photo = { x: place.bars.x, y: place.bars.y, w: place.bars.w, h: place.bars.h };
+      toneUrl = sl.mediaUrl;
+    }
+    const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
+    return { laid: editorialLayout(String(text || ""), aspect, measure, Math.random, { photo }), toneUrl };
+  }
   const randomizeDraft = () => attempt(async () => {
     if (!draft) return;
     const isMain = activeBox === -1;
     const box = withDefaults(isMain ? draft : draft.extraTexts[activeBox] || {});
     const text = isMain ? String(draft.quote || "") : String(box.quote || "");
-    const coverImg = await loadImage(imageUrlFor(draft));
-    const aspect = coverFrameAspect(coverImg.naturalWidth / coverImg.naturalHeight, hasCarousel(draft));
-    const sl = editSlide !== null ? (draft.slides || [])[editSlide] : null;
-    let photo = null, toneUrl = imageUrlFor(draft);
-    if (sl && sl.mediaType !== "video") {
-      const img = await loadImage(sl.mediaUrl);
-      const place = carouselPlace(draft, sl, { w: coverImg.naturalWidth, h: coverImg.naturalHeight }, { w: img.naturalWidth, h: img.naturalHeight });
-      if (place?.bars) photo = { x: place.bars.x, y: place.bars.y, w: place.bars.w, h: place.bars.h };
-      toneUrl = sl.mediaUrl;
-    }
-    const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
-    const laid = editorialLayout(text, aspect, measure, Math.random, { photo });
+    const { laid, toneUrl } = await layoutFor(draft, editSlide, text, box);
     if (!laid) return;
     const patch = withLocks(laid, box); // part 68: her locks
     if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(toneUrl, box).catch(() => null));
     setBox(patch);
   });
+  // ---------- The composer (1.40.0 part 73, Arjang Nov 29, 3:26 PM item 2) ----------
+  // New Text Box from the T menu: an empty box on the photo she's on, the keyboard up, the photo at the top of the screen,
+  // the top bar away, and the five-button bar just above the keyboard. Her text shows on the photo as she types. The
+  // return key, or the keyboard going away, closes it and keeps what she typed; an empty box goes away.
+  const [composing, setComposing] = useState(null); // { pressed }: pressed is true once a bar button other than Randomize was used
+  const composingRef = useRef(null);
+  composingRef.current = composing;
+  const [composeModes, setComposeModes] = useState({ size: "size", font: "font", glass: "blur" });
+  const composeInput = useRef(null);
+  const [kbLift, setKbLift] = useState(0);
+  useEffect(() => {
+    if (!composing) return undefined;
+    const vv = window.visualViewport;
+    if (!vv) return undefined;
+    const fit = () => setKbLift(Math.max(0, Math.round(window.innerHeight - (vv.height + vv.offsetTop))));
+    fit();
+    vv.addEventListener("resize", fit);
+    vv.addEventListener("scroll", fit);
+    return () => { vv.removeEventListener("resize", fit); vv.removeEventListener("scroll", fit); };
+  }, [Boolean(composing)]); // eslint-disable-line react-hooks/exhaustive-deps
+  function openComposer() {
+    if (!current) return;
+    const s = !story && slide > 0 ? activeSlides[slide - 1] : null;
+    if (s?.mediaType === "video") { say("Text goes on photos. This one is a video."); return; }
+    composeInput.current?.focus({ preventScroll: true }); // in her tap, so the phone's keyboard opens
+    setTMenu(null);
+    const photo = s ? s.at : null;
+    const go = (item, reelEdit) => {
+      openEditor(item, -1, photo, reelEdit, true);
+      setComposing({ pressed: false });
+      // The photo's top edge to the top of the screen; the top bar slides away.
+      requestAnimationFrame(() => requestAnimationFrame(() => {
+        const st = document.querySelector("main .stage");
+        if (!st) return;
+        const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+        window.scrollTo({ top: Math.max(0, Math.round(window.scrollY + st.getBoundingClientRect().top)), behavior: still ? "auto" : "smooth" });
+      }));
+    };
+    if (story && !current.reel?.unlinked && activeSlides.length > 0) { // a reel with photos gets its own text first (part 60)
+      const id = current.id;
+      attempt(async () => { const r = await post(`/api/items/${id}/reel-unlink`, {}); if (r?.item) { patchItem(r.item); go(r.item, true); } });
+      return;
+    }
+    if (s?.textOff) { // a photo with its text off shows it again, so what she types shows
+      const id = current.id;
+      attempt(async () => { const it = await applyChange(id, { slideText: { at: s.at, on: true } }); go(it || current, false); });
+      return;
+    }
+    go(current, Boolean(story && current.reel?.unlinked));
+  }
+  function finishComposer() {
+    if (!composingRef.current) return;
+    composingRef.current = null;
+    setComposing(null);
+    composeInput.current?.blur();
+    const d = draftNow.current;
+    if (d && (d.extraTexts || []).some((b) => !String(b.quote || "").trim())) { // an empty box goes away
+      const next = { ...d, extraTexts: d.extraTexts.filter((b) => String(b.quote || "").trim()) };
+      draftNow.current = next;
+      setDraft(next);
+      setActiveBox(-1);
+    }
+    finishEdit();
+  }
+  const composeText = !composing || !draft ? "" : activeBox === -1 ? String(draft.quote || "") : String(draft.extraTexts?.[activeBox]?.quote || "");
+  const composeType = (v) => { if (!composingRef.current) return; if (activeBox === -1) setDraftItem({ quote: v }); else setBox({ quote: v }); };
+  const composeChange = (patch, kind) => {
+    const raw = activeBox === -1 ? draftNow.current : draftNow.current?.extraTexts?.[activeBox];
+    const photoBox = raw && Number.isInteger(raw.slide);
+    saveNow.current = true; // each tap saves (item 2: every change saves as she goes)
+    setBox(kind === "font" && photoBox ? { ...patch, fontSet: true } : patch);
+    setComposing((c) => (c && !c.pressed ? { ...c, pressed: true } : c));
+  };
+  const composeMode = (key, mode) => { setComposeModes((m) => ({ ...m, [key]: mode })); persistDraft(); };
+  // Randomize in the bar: with nothing else pressed since the composer opened, a whole new look (placement, lines, size,
+  // alignment, text height 30 to 40, font, weight, color and blur). After another button, only the placement (editorial),
+  // lines, alignment and text height 30 to 40, keeping what she picked.
+  const composeRandomize = () => attempt(async () => {
+    const d = draftNow.current;
+    if (!d) return;
+    const isMain = activeBox === -1;
+    const raw = isMain ? d : (d.extraTexts || [])[activeBox];
+    if (!raw) return;
+    const box = withDefaults(raw);
+    const text = isMain ? d.quote : raw.quote;
+    if (!String(text || "").trim()) { say("Type a few words first."); return; }
+    const { laid, toneUrl } = await layoutFor(d, editSlide, text, box);
+    if (!laid) return;
+    const height = 30 + Math.floor(Math.random() * 11);
+    let patch;
+    if (composingRef.current?.pressed) {
+      const { horizontalPosition, verticalPosition, textWidth, widthScale, layoutV, lineCount, textAlign } = laid;
+      patch = { horizontalPosition, verticalPosition, textWidth, widthScale, layoutV, lineCount, textAlign, heightScale: height };
+    } else {
+      const fonts = paletteNow.current?.fonts || [];
+      patch = { ...laid, heightScale: height, fontWeight: COMPOSE_WEIGHTS[Math.floor(Math.random() * COMPOSE_WEIGHTS.length)],
+        textBlur: Math.floor(Math.random() * 4), opacity: 100,
+        textColor: randomTextColor(Math.random, await photoTone(toneUrl, box).catch(() => null)) };
+      if (fonts.length) { patch.textFont = fonts[Math.floor(Math.random() * fonts.length)]; if (Number.isInteger(raw.slide)) patch.fontSet = true; }
+    }
+    saveNow.current = true;
+    setBox(patch);
+  });
+  // Quote from the T menu (part 73). On the cover: off, it comes back laid out editorially, keeping the cover's font,
+  // color, weight and the rest of its look; on, it hides. On a carousel photo: the quote joins that photo as a text box in
+  // the cover's look, laid out editorially (a second tap takes it back off).
+  const quoteFromMenu = () => attempt(async () => {
+    setTMenu(null);
+    const c = current;
+    if (!c) return;
+    const onPhoto = !story && slide > 0 ? activeSlides[slide - 1] : null;
+    if (onPhoto) {
+      if (onPhoto.mediaType === "video") { say("Text goes on photos. This one is a video."); return; }
+      const quote = String(c.quote || "").trim();
+      if (!quote) { say("This cover has no quote yet."); return; }
+      const was = c.extraTexts || [];
+      const mine = was.findIndex((b) => b.slide === onPhoto.at && String(b.quote || "").trim() === quote);
+      if (mine >= 0) { await record("Quote off this photo", c.id, { style: { extraTexts: was } }, { style: { extraTexts: was.filter((_, i) => i !== mine) } }); return; }
+      if (was.filter((b) => b.slide === onPhoto.at).length >= MAX_BOXES) { say(`A photo holds ${MAX_BOXES} text boxes.`); return; }
+      if (onPhoto.textOff) await applyChange(c.id, { slideText: { at: onPhoto.at, on: true } }); // so the quote shows
+      const look = withDefaults(effectiveStyle(c));
+      const { laid } = await layoutFor(c, onPhoto.at, quote, look);
+      const box = { ...pickStyle(c, STYLE_KEYS), quote, slide: onPhoto.at, ...(laid || {}) };
+      await record("Quote on this photo", c.id, { style: { extraTexts: was } }, { style: { extraTexts: [...was, box] } });
+      say("The quote is on this photo, in the cover's look.");
+      return;
+    }
+    if (story && c.reel?.unlinked) { tapQuote(); return; } // a reel with its own text: its own quote off or on (part 60)
+    if (ownQuote(c)) { tapQuote(); return; }
+    const look = withDefaults(effectiveStyle(c));
+    const { laid } = await layoutFor(c, null, c.quote, look);
+    const keys = laid ? Object.keys(laid) : [];
+    const before = { showQuote: Boolean(c.showQuote), set: Boolean(c.showQuoteSet) }, after = { showQuote: true, set: true };
+    if (laid) { before.style = Object.fromEntries(keys.map((k) => [k, effectiveStyle(c)[k]])); after.style = laid; }
+    await record("Quote on", c.id, before, after);
+    if (hidden) say("This cover's quote is on. Quotes stay hidden on every cover until you hold the T again.");
+  });
+  const photoTextFromMenu = () => { setTMenu(null); tapQuote(); };
   const setImageEdit = (patch) => setDraft((d) => ({ ...d, imageEdit: { ...(d.imageEdit || {}), ...patch } }));
   const moveBox = (box, h, v, w = null, s = null) => setDraft((d) => (box === -1 ? { ...d, ...placed({ h, v, w, s }) }
     : { ...d, extraTexts: d.extraTexts.map((b, i) => (i === box ? { ...b, ...placed({ h, v, w, s }) } : b)) }));
   // The text boxes on the photo the editor is on: up to 5 on each photo (1.20.0).
   const boxesHere = (d) => (d?.extraTexts || []).filter((b) => (editSlide === null ? b.slide == null : b.slide === editSlide)).length;
+  // A new text box starts in TikTok Sans Medium (1.28.0, room #1194 and #1199: Medium 500, the original's default), with
+  // the rest of the cover's look. On a carousel photo it starts in the cover's font, and follows it (part 72).
+  // Since part 57 a new box is at its exact size (layoutV 2), at the old default size, with no size limit and 100%.
+  function makeBox(d, photo, quote = "Your text") {
+    const main = effectiveStyle(d);
+    const font = photo !== null ? d.textFont || "tiktok" : (d.status === "queue" && lookOf(paletteNow.current).textFont) || "tiktok";
+    return { ...pickStyle(d, STYLE_KEYS), textFont: font, fontWeight: 500, quote, verticalPosition: main.verticalPosition > 55 ? 22 : 78, lineCount: 0,
+      layoutV: 2, fontSize: STYLE_DEFAULTS.fontSize, opacity: 100, textAlign: "center", horizontalPosition: 50,
+      ...(photo === null ? {} : { slide: photo, verticalPosition: 50, horizontalPosition: 50 }) }; // on a carousel photo, its middle
+  }
   function newBox() {
     if (!draft || boxesHere(draft) >= MAX_BOXES) return;
-    const main = effectiveStyle(draft);
     const at = draft.extraTexts.length;
-    // A new text box starts in TikTok Sans Medium (1.28.0, room #1194 and #1199: Medium 500, the original's default), with
-    // the rest of the cover's look. On a carousel photo it starts in the cover's font, and follows it (part 72).
-    const font = editSlide !== null ? draft.textFont || "tiktok" : (draft.status === "queue" && lookOf(paletteNow.current).textFont) || "tiktok";
-    // Since part 57 a new box is at its exact size (layoutV 2), at the old default size, with no size limit and 100%.
-    const box = { ...pickStyle(draft, STYLE_KEYS), textFont: font, fontWeight: 500, quote: "Your text", verticalPosition: main.verticalPosition > 55 ? 22 : 78, lineCount: 0,
-      layoutV: 2, fontSize: STYLE_DEFAULTS.fontSize, opacity: 100, textAlign: "center", horizontalPosition: 50,
-      ...(editSlide === null ? {} : { slide: editSlide, verticalPosition: 50, horizontalPosition: 50 }) }; // on a carousel photo, its middle
+    const box = makeBox(draft, editSlide);
     setDraft((d) => ({ ...d, extraTexts: [...d.extraTexts, box] }));
     setActiveBox(at);
   }
@@ -1944,7 +2098,7 @@ export default function App({ onScreen, onView } = {}) {
 
   const counts = status?.counts;
   return (
-    <div className={draft ? "app editing" : "app"}>
+    <div className={draft ? (composing ? "app editing composing" : "app editing") : "app"}>
       {view === "songs" ? (
         <SongsView forCover={songsFrom === "cover" ? current : null} closeLabel={songsFrom === "cover" ? "Back to the cover" : "Back to all covers"}
           onClose={closeSongs} onUse={putSongOnCover} />
@@ -1959,7 +2113,7 @@ export default function App({ onScreen, onView } = {}) {
         <>
         <main className="review" inert={zoom || remixOpen || addMenu || queuePick || theater || postSheet || reelPick || reorder || photoEditor || replacePick || regenPick || washAsk ? true : undefined}>
           <CoverHeader list={list} count={counts?.[list] ?? items.length} position={index + 1} total={items.length}
-            canUndo={history.current.canUndo()} canRedo={history.current.canRedo()} locked={Boolean(draft)} away={playerUp}
+            canUndo={history.current.canUndo()} canRedo={history.current.canRedo()} locked={Boolean(draft)} away={playerUp || Boolean(composing)}
             onBack={showLibrary} onInfo={() => setInfoOpen(true)} onSearch={() => setSearchOpen(true)} onUndo={() => step("undo")} onRedo={() => step("redo")} onNav={goPlace} />
           {!current ? (
             loadError?.items ? (
@@ -1992,7 +2146,8 @@ export default function App({ onScreen, onView } = {}) {
                 pickMode={pickMode} onPick={onPick} onMosaicsChange={(mosaics) => setImageEdit({ mosaics })} onDrawn={setDrawnId}
                 onZoom={setZoom} zoomRef={zoomRef} onTapOff={() => sheetDismiss.current?.()} free={free} onFree={freeBox} onMoveText={moveText} onDropText={dropText}
                 under={under} underQuoteOn={underQuoteOn} swipe={swipe} swipeRef={stageApi}
-                onRecropMove={recropMove} onRecrop={recropDone} onBarSwap={swapBars} onSwipeUp={swipeUpRandomize} maxH={fitH} />
+                onRecropMove={recropMove} onRecrop={recropDone} onBarSwap={swapBars} onSwipeUp={swipeUpRandomize} maxH={composing ? null : fitH}
+                keepFocus={Boolean(composing)} />
               <div className="behind" inert={draft ? true : undefined}>
                 <SwipeRow item={current} intent={intent} busy={busy || !coverReady} canRewind={canRewind} onRewind={rewind}
                   onNope={() => flyCard(-1)} onLike={() => flyCard(1)} onSkip={null} onBurn={list === "queue" ? burn : null} nopeSkips={list === "queue"}
@@ -2001,7 +2156,7 @@ export default function App({ onScreen, onView } = {}) {
                   onRandomize={randomize} randomizeRef={randomizeBtn} locks={locks} onLock={setLock} glowing={Boolean(current.regen && current.regen.status !== "failed")} />
                 <ActionRow item={current} busy={busy || !coverReady} onRemix={() => setRemixOpen(true)} onDownload={activeSlides.length ? openDlMenu : download}
                   onDownloadAll={activeSlides.length ? downloadAll : null}
-                  quote={{ on: tOn, locked: !quotesStatus?.unlocked, onTap: tapQuote, onHold: holdQuotes }}
+                  quote={{ on: tOn, locked: !quotesStatus?.unlocked, onTap: openTMenu, onHold: holdQuotes, menuOpen: Boolean(tMenu) }}
                   onComment={() => { noteRef.current?.focus(); noteRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }} onEdit={() => startEdit(-1)}
                   onZoom={zoomable ? () => zoomRef.current?.() : null} onPhotoEdit={openPhotoEditor} />
                 {remixing.length > 0 && (
@@ -2021,7 +2176,7 @@ export default function App({ onScreen, onView } = {}) {
                 <RateQuality item={current} onRate={rate} onSwap={swapPhoto} onRestore={restorePhoto} searchPhotos={searchPhotos} />
                 <ComposeCheck item={current} lines={linesFor(current)} onRecheck={recheck} busy={busy} />
               </div>
-              {draft && (
+              {draft && !composing && (
                 <EditorSheet onDismiss={finishEdit} status={saveState} dismissRef={sheetDismiss}
                   history={{ canUndo: history.current.canUndo(), canRedo: history.current.canRedo(), onUndo: () => step("undo"), onRedo: () => step("redo") }}>
                   <CoverEditor draft={draft} activeBox={activeBox} setActiveBox={setActiveBox} setBox={setBox} setItem={setDraftItem} setImageEdit={setImageEdit}
@@ -2066,6 +2221,29 @@ export default function App({ onScreen, onView } = {}) {
       )}
 
       {searchOpen && <SearchSheet onPick={openFound} onClose={() => setSearchOpen(false)} />}
+      {/* The T menu and the composer (part 73). The text field is always here, out of sight, so a tap on New Text Box can
+          bring the keyboard up in the same tap; while she composes, what she types shows on the photo. */}
+      {tMenu && current && (
+        <TMenu anchor={tMenu} onPhoto={!story && slide > 0} quoteOn={quoteOn}
+          photoQuote={!story && slide > 0 && Boolean(String(current.quote || "").trim()) && (current.extraTexts || []).some((b) => b.slide === activeSlides[slide - 1]?.at && String(b.quote || "").trim() === String(current.quote || "").trim())}
+          photoText={!story && slide > 0 && (current.extraTexts || []).some((b) => b.slide === activeSlides[slide - 1]?.at && String(b.quote || "").trim())
+            ? !activeSlides[slide - 1]?.textOff : null}
+          onNewBox={openComposer} onQuote={quoteFromMenu} onPhotoText={photoTextFromMenu} onClose={() => setTMenu(null)} />
+      )}
+      <textarea ref={composeInput} className="composeInput" value={composeText} rows={1} enterKeyHint="done" autoComplete="off" autoCorrect="on"
+        aria-label="Text on the photo" aria-hidden={composing ? undefined : "true"} tabIndex={composing ? 0 : -1}
+        onChange={(e) => composeType(e.target.value)}
+        onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); finishComposer(); } else if (e.key === "Escape") finishComposer(); }}
+        onBlur={() => setTimeout(() => { if (composingRef.current && document.activeElement !== composeInput.current) finishComposer(); }, 180)} />
+      {composing && draft && (() => {
+        const raw = activeBox === -1 ? draft : (draft.extraTexts || [])[activeBox] || {};
+        const font = slideFont(draft, raw);
+        const box = { ...withDefaults(raw), ...(font ? { textFont: font } : {}) };
+        const own = new Set((palette.brandColors || []).map((c) => c.hex.toUpperCase()));
+        const colors = [...(palette.brandColors || []), ...(palette.palette || []).filter((c) => !own.has(c.hex.toUpperCase()))];
+        return <ComposeBar box={box} fonts={palette.fonts || []} colors={colors} lift={kbLift} modes={composeModes}
+          onMode={composeMode} onChange={composeChange} onRandomize={composeRandomize} />;
+      })()}
       {draftsOpen && <DraftsSheet onOpen={openDraft} onClose={() => setDraftsOpen(false)} />}
       {infoOpen && (
         <InfoSheet status={status} pollen={pollen} quotesStatus={quotesStatus} quizQuotes={quizQuotes} list={list} currentId={current?.id}

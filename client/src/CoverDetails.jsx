@@ -149,15 +149,15 @@ export function ActionRow({ item, onRemix, onDownload, onDownloadAll, onComment,
 // Shift+Enter is the hold from a keyboard. A finger that slides off before the hold lands is neither. 1000 ms is the
 // original's deck and quote holds (textHold and adjacentHold, Quill #707 and #719): a shorter press is a tap.
 export const HOLD_MS = 1000;
-function QuoteButton({ on, locked, onTap, onHold }) {
+function QuoteButton({ on, locked, onTap, onHold, menuOpen = false }) {
   const timer = useRef(null);
   const press = useRef(null);
   const stop = () => { clearTimeout(timer.current); timer.current = null; };
   useEffect(() => stop, []);
   return (
     <button type="button" className={on ? "iconBtn act quoteBtn on" : "iconBtn act quoteBtn"} disabled={locked}
-      aria-label="Quote on this cover" aria-pressed={on}
-      aria-description="Tap to turn it off or on for this cover. Press and hold to hide or show quotes on every cover."
+      aria-label="Text" aria-haspopup="menu" aria-expanded={menuOpen}
+      aria-description="Tap for New Text Box and Quote. Press and hold to hide or show quotes on every cover."
       onPointerDown={(e) => {
         if (e.button !== 0) return;
         press.current = { x: e.clientX, y: e.clientY, held: false };

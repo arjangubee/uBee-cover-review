@@ -11,6 +11,7 @@ import { canUse, clipAddress, coverSongEdit, hotList, librarySorted, moveText, o
 import { clipNow, clipSource } from "../client/src/songs/clipSource.js";
 import { readFileSync } from "node:fs";
 import { knobX, sideOfKnob } from "../client/src/sliderTap.js";
+import { BLURS, GLASS, HEIGHTS, SIZES, WEIGHTS, nextFont, nextOf } from "../client/src/composeMath.js";
 import { imageKind, namesAiTool, pressureWash, washPlace, washReport, washedName } from "../server/pressureWash.js";
 import { LOCK_BREAK, LOCK_START, lockAxis, startAxis } from "../client/src/safeLock.js";
 import { SNAP_PX, guidesFor, snap } from "../client/src/snapGuides.js";
@@ -1018,6 +1019,15 @@ check("v1.40 part71 a reel's text is the cover's on every photo, in the same spo
   const reel = textBoxes({ ...item, reelText: true }, true, 0), cover = textBoxes(item, true, null);
   const spots = (boxes) => JSON.stringify(boxes.map((b) => [b.quote, b.horizontalPosition, b.verticalPosition, Boolean(b.main), b.extraIndex ?? null]));
   assert(reel.length === 2 && spots(reel) === spots(cover), `the reel's photo draws the cover's text in the same spots: ${spots(reel)}`);
+});
+
+check("v1.40 part73 the composer's buttons step through their values (Arjang Nov 29, 3:26 PM item 2)", () => {
+  assert(nextOf(BLURS, -1) === 1 && nextOf(BLURS, 1) === 2 && nextOf(BLURS, 3) === 1, "Blur: 1, 2, 3, from unset to 1");
+  assert(nextOf(GLASS, 100) === 80 && nextOf(GLASS, 80) === 60 && nextOf(GLASS, 40) === 80, "Glass: 80, 60, 40 and round");
+  assert(nextOf(HEIGHTS, 31) === 36 && nextOf(HEIGHTS, 42) === 30, "Height: 30, 36, 42");
+  const px = SIZES.map(([, v]) => v);
+  assert(nextOf(px, 150) === 96 && nextOf(px, 56) === 150 && nextOf(px, 58) === 96, "Size: Big, Med, Small");
+  assert(nextOf(WEIGHTS, 500) === 700 && nextFont(["a", "b", "c"], "b") === "c" && nextFont(["a", "b"], "x") === "a", "Weight and Font go round");
 });
 
 check("v1.40 part72 a carousel photo's box follows the cover's font until she picks one, and a photo's own background (Arjang Nov 29, 3:26 PM items 1 and 3)", () => {

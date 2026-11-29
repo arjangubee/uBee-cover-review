@@ -33,7 +33,7 @@ export default function CoverStage({
   item, quoteOn, slides, slide, setSlide, story, editing, editSlide = null, activeBox, onStartEdit, onSelectBox, onMoveBox,
   pickMode, onPick, onMosaicsChange, onDrawn, onZoom, zoomRef, onTapOff, free = null, onFree, onMoveText, onDropText,
   under = null, underQuoteOn = false, swipe = null, swipeRef = null, reelSafe = null, onRecropMove = null, onRecrop = null, onBarSwap = null,
-  onSwipeUp = null, maxH = null,
+  onSwipeUp = null, maxH = null, keepFocus = false,
 }) {
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
@@ -120,8 +120,14 @@ export default function CoverStage({
       if (press.current?.lifted && e.cancelable) e.preventDefault();
     };
     el.addEventListener("touchmove", hold, { passive: false });
-    return () => el.removeEventListener("touchmove", hold);
+    // While she composes (part 73), a touch on the photo selects, moves or pinches text without taking the focus from the
+    // text, so the keyboard stays up.
+    const keep = (e) => { if (keepRef.current && e.cancelable) e.preventDefault(); };
+    el.addEventListener("touchstart", keep, { passive: false });
+    return () => { el.removeEventListener("touchmove", hold); el.removeEventListener("touchstart", keep); };
   }, []);
+  const keepRef = useRef(keepFocus);
+  keepRef.current = keepFocus;
   const boxesAt = (cssW, cssH, slideAt) => (measureCtx ? textHitBoxes(item, cssW, cssH, measureCtx, quoteOn, { safe, free, slideAt }) : []);
   function hitAt(x, y, cssW, cssH, slideAt) {
     if (!measureCtx) return null;
@@ -209,6 +215,7 @@ export default function CoverStage({
   }
   const pointer = (cssW, cssH, slideAt = null, place = null, natural = null) => ({
     onPointerDown(e) {
+      if (keepRef.current) e.preventDefault(); // the focus stays in the composer's text (part 73)
       const p0 = press.current;
       if (p0 && p0.id !== e.pointerId) {
         // A second finger: only on a text box she's moving or holding, and only one pinch at a time.

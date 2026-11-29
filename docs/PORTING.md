@@ -126,6 +126,17 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the T menu and the text composer (part 73, Arjang Nov 29, 3:26 PM item 2, with items 3.1 and 3.2)
+
+| Piece | What a port needs |
+| --- | --- |
+| the T | A tap no longer turns the quote off. It opens a small see-through menu above the T: New Text Box, and Quote. On a carousel photo it also has Hide or Show this photo's text (part 67's photo T) when the photo has text. A hold on the T still hides or shows quotes on every cover. |
+| Quote | On the cover (or a reel): with the quote off, a tap brings it back laid out editorially (placement, lines, size, alignment, text height from `editorialLayout`), keeping the cover's font, color, weight, blur, stroke and opacity, as one step for Undo; with it on, the item reads Hide the quote and hides it. On a carousel photo: Quote on this photo adds the quote as a text box on that photo, in the cover's look, laid out editorially inside the photo's bars; Take the quote off this photo removes that box. A photo whose text was off has it turned back on. |
+| New Text Box: the composer | A new, empty box on the photo she's on (the cover's photo, a carousel photo, or the cover in the Reel). The keyboard comes up in the same tap (a text field that is always on the page, out of sight, takes the focus in her tap); the top bar slides away; the page scrolls so the photo's top edge is at the top of the screen; the rows under the photo step aside. What she types shows on the photo as she types. The photo is what gets cut off when the keyboard is up (item 3.1). |
+| the bar | Just above the keyboard (placed from `visualViewport`), see-through with a silver gradient edge, fading in. Five buttons, left to right. Size: tap steps Big 150, Med 96, Small 56; hold switches it to Height: 30, 36, 42 (`heightScale`). Font: tap steps through her fonts from the one it's in; hold switches it to Weight: 400, 500, 700. Randomize, in the middle: with no other button pressed since the composer opened, a whole new look (editorial placement, lines, size, alignment, text height 30 to 40, a font, a weight, a color for this photo, blur 0 to 3); after another button, only the placement (editorial), lines, alignment and text height 30 to 40, keeping the rest. Color: tap steps through her palette (her brand colors first). Blur: tap steps 1, 2, 3 px; hold switches it to Glass: opacity 80, 60, 40 with no blur. A hold switches and keeps the switch for the next box; a hold buzzes. Presses never take the focus, so the keyboard stays up. Every change saves at once. The step values are in `client/src/composeMath.js`. |
+| while it's open (item 3.2) | Text on the photo can be tapped to pick it (the field then types into that box), dragged and pinched, and the keyboard stays up: the stage keeps the focus in the field on touch and pointer presses. |
+| closing it | The keyboard's return key (it says Done) or the keyboard going away closes it and keeps what she typed. A box left empty goes away. Escape closes it on a computer. |
+
 ### Covers: a photo's font follows the cover, and the color pages (part 72, Arjang Nov 29, 3:26 PM items 1, 3 and 4)
 
 | Piece | What a port needs |

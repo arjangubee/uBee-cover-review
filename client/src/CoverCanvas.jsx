@@ -126,7 +126,7 @@ export default function CoverCanvas({ item, quoteOn, maxW, maxH, story = false, 
       ) : (
         <div className="coverLoading" role="img" aria-label="Loading the photo"><span className="loadingDot" /></div>
       )}
-      {!failed && img && children?.({ cssW, cssH, natural })}
+      {!failed && img && children?.({ cssW, cssH, natural, place })}
     </div>
   );
 }

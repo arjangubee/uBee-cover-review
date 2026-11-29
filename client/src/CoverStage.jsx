@@ -29,7 +29,7 @@ const UnderCard = memo(function UnderCard({ item, quoteOn, maxW, maxH, story, sa
 export default function CoverStage({
   item, quoteOn, slides, slide, setSlide, story, editing, editSlide = null, activeBox, onStartEdit, onSelectBox, onMoveBox,
   pickMode, onPick, onMosaicsChange, onDrawn, onZoom, zoomRef, onTapOff, free = null, onFree, onMoveText, onDropText,
-  under = null, underQuoteOn = false, swipe = null, swipeRef = null, reelSafe = null,
+  under = null, underQuoteOn = false, swipe = null, swipeRef = null, reelSafe = null, onRecropMove = null, onRecrop = null, onBarSwap = null,
 }) {
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
@@ -162,7 +162,45 @@ export default function CoverStage({
     if (!p.lifted) onMoveBox(p.hit, h, v, null, size);
     else { p.placed = true; onMoveText(p.hit, h, v, slideAt, null, size); }
   }
-  const pointer = (cssW, cssH, slideAt = null) => ({
+  // Holds away from the text (1.40.0 part 67, Arjang Nov 29, 12:38 PM items 1 and 2). On a photo cropped to the carousel's
+  // frame, a hold picks the photo up and a drag moves it inside the frame. On the bars around a photo shown whole, a hold
+  // in the middle third swaps them between black and white, for every photo in the carousel.
+  function holdAway(p, el, cssW, cssH, slideAt, place) {
+    if (editing || story || !place || p.hit != null) return;
+    const inBars = (() => {
+      const b = place.bars;
+      if (!b || p.x < cssW / 3 || p.x > (2 * cssW) / 3) return false;
+      const top = b.y * cssH, bottom = (b.y + b.h) * cssH;
+      return p.y < top || p.y > bottom;
+    })();
+    if (!inBars && !place.src) return;
+    p.timer = setTimeout(() => {
+      if (press.current !== p || p.moved) return;
+      navigator.vibrate?.(10);
+      if (inBars) { p.done = true; onBarSwap?.(); return; }
+      const slideNow = slideAt === null ? null : (item.slides || [])[slideAt];
+      p.recrop = { slideAt, src: place.src, w: p.natural.w, h: p.natural.h, f0: { ...((slideNow ? slideNow.focus : item.coverFocus) || { x: 0.5, y: 0.5 }) } };
+      p.drag = true; // the swipe lets go of this press
+      try { el.setPointerCapture?.(p.id); } catch { /* the pointer may be gone already */ }
+      document.addEventListener("touchmove", stopScroll, { passive: false });
+    }, HOLD_MS);
+  }
+  const stopScroll = (e) => e.preventDefault();
+  function recropAt(p, e, cssW, cssH) {
+    const r = p.recrop, s = r.src;
+    const k = s.w / cssW; // photo pixels per screen pixel
+    const left = s.x - (e.clientX - p.x0) * k, top = s.y - (e.clientY - p.y0) * k;
+    const fx = r.w - s.w > 1 ? Math.min(1, Math.max(0, left / (r.w - s.w))) : 0.5;
+    const fy = r.h - s.h > 1 ? Math.min(1, Math.max(0, top / (r.h - s.h))) : 0.5;
+    r.f = { x: Math.round(fx * 1000) / 1000, y: Math.round(fy * 1000) / 1000 };
+    onRecropMove?.(r.slideAt, r.f);
+  }
+  function endRecrop(p) {
+    document.removeEventListener("touchmove", stopScroll);
+    const r = p.recrop;
+    if (r?.f) onRecrop?.(r.slideAt, r.f0, r.f);
+  }
+  const pointer = (cssW, cssH, slideAt = null, place = null, natural = null) => ({
     onPointerDown(e) {
       const p0 = press.current;
       if (p0 && p0.id !== e.pointerId) {
@@ -186,8 +224,9 @@ export default function CoverStage({
       const hit = hitAt(x, y, cssW, cssH, slideAt);
       // In the editor a press on any text box picks it and drags it at once (1.20.0, Big Edit item 9).
       const p = { id: e.pointerId, x0: e.clientX, y0: e.clientY, cx: e.clientX, cy: e.clientY, x, y, hit, moved: false, mouse: e.pointerType === "mouse",
-        drag: editing && !pickMode && hit != null, lifted: false };
+        drag: editing && !pickMode && hit != null, lifted: false, natural };
       press.current = p;
+      if (hit == null && natural) holdAway(p, e.currentTarget, cssW, cssH, slideAt, place); // part 67
       if (p.drag) {
         e.currentTarget.setPointerCapture?.(e.pointerId);
         if (hit !== activeBox) onSelectBox(hit);
@@ -215,6 +254,7 @@ export default function CoverStage({
         return;
       }
       if (e.pointerId !== p.id || p.pinched) return; // after a pinch the box stays where the fingers left it
+      if (p.recrop) { p.moved = true; recropAt(p, e, cssW, cssH); return; } // part 67: the photo moves in its frame
       p.cx = e.clientX; p.cy = e.clientY;
       if (Math.abs(e.clientX - p.x0) > TAP || Math.abs(e.clientY - p.y0) > TAP) { p.moved = true; if (!p.lifted) clearTimeout(p.timer); }
       if (!p.drag) return;
@@ -258,6 +298,8 @@ export default function CoverStage({
       clearTimeout(p.timer);
       if (p.gx || p.gy) setGuide(null);
       if (p.lifted) setLift(null);
+      if (p.recrop) { endRecrop(p); return; } // part 67
+      if (p.done) return; // the hold already did its thing (the bars' color)
       if (p.placed) { onDropText?.(); return; } // placed: the editor stays closed
       if (p.moved) return; // a lift let go without moving is still a tap (1.13.6): it opens the editor
       if (pickMode) return sampleColor(p.x, p.y, cssW);
@@ -284,6 +326,7 @@ export default function CoverStage({
       clearTimeout(p.timer);
       if (p.gx || p.gy) setGuide(null);
       if (p.lifted) setLift(null);
+      if (p.recrop) endRecrop(p); // part 67: it stays where she had it
       if (p.placed) onDropText?.(); // it stays where she had it
     },
   });
@@ -703,9 +746,9 @@ export default function CoverStage({
     <CoverCanvas item={item} quoteOn={quoteOn} maxW={maxW} maxH={maxH} story={story} safe={safe} free={free} slideAt={slideAt}
       canvasRef={single || slideAt === null ? canvasRef : undefined} onDrawn={slideAt === null ? drawn : undefined}
       className={[editing && "editing", pickMode && "picking"].filter(Boolean).join(" ")}>
-      {({ cssW, cssH }) => (
+      {({ cssW, cssH, natural, place }) => (
         <>
-          <div className="hitLayer" style={{ touchAction: editing ? "none" : "auto" }} {...pointer(cssW, cssH, slideAt)} />
+          <div className="hitLayer" style={{ touchAction: editing ? "none" : "auto" }} {...pointer(cssW, cssH, slideAt, place, natural)} />
           <div className="snapLines" aria-hidden="true">
             {(() => {
               const g = guidesFor(cssW, cssH), on = (id) => guide && guide.slideAt === slideAt && (guide.x === id || guide.y === id);

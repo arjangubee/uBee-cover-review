@@ -3942,6 +3942,23 @@ try {
     const r = await (await fetch(`${base}/api/items/${it.id}/photo`, { method: "POST", body: ef })).json();
     assert(r.item.photoEdit.collage.length === 1 && r.item.photoEdit.collage[0].src === mine.url && r.item.photoEdit.collage[0].w === 0.5, `the layers are kept, the bad one dropped: ${JSON.stringify(r.item.photoEdit.collage)}`);
   });
+  await check("v1.40 part67 a cropped photo's place in the frame and a photo's text on or off are kept (Arjang Nov 29, 12:38 PM items 1, 3)", async () => {
+    const it = await newItem("focus67.png");
+    const f = new FormData(); f.append("slide", new Blob([PNG_1PX], { type: "image/png" }), "s67.png");
+    await fetch(`${base}/api/items/${it.id}/slides`, { method: "POST", body: f });
+    const a = await postJson(`/api/items/${it.id}/focus`, { at: 0, x: 0.2, y: 1.7 });
+    assert(a.item.slides[0].focus.x === 0.2 && a.item.slides[0].focus.y === 1, `kept and held in range: ${JSON.stringify(a.item.slides[0].focus)}`);
+    const c = await postJson(`/api/items/${it.id}/focus`, { at: null, x: 0.9, y: 0.5 });
+    assert(c.item.coverFocus.x === 0.9, "the cover's photo too");
+    const back = await postJson(`/api/items/${it.id}/focus`, { at: 0, x: 0.5, y: 0.5 });
+    assert(!back.item.slides[0].focus, "the middle clears it");
+    const bad = await fetch(`${base}/api/items/${it.id}/focus`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ at: 0 }) });
+    assert(bad.status === 400, "x and y are needed");
+    const off = await postJson(`/api/items/${it.id}/slides/0/text`, { on: false });
+    assert(off.item.slides[0].textOff === true, "the T turns its text off");
+    const on = await postJson(`/api/items/${it.id}/slides/0/text`, { on: true });
+    assert(!on.item.slides[0].textOff, "and back on");
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

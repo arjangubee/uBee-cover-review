@@ -126,6 +126,15 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: hold to move a cropped photo, hold the bars to swap their color, and a photo's own T (part 67, Arjang Nov 29, 12:38 PM items 1, 2, 3)
+
+| Piece | What a port needs |
+| --- | --- |
+| 1: hold and drag a cropped photo | Outside the editor and the Reel, a hold (320 ms, no movement) away from the text on a photo cropped to the carousel's frame picks it up (a light buzz); a drag then moves the photo inside the frame, 1:1 under the finger, and letting go saves it as one step for Undo. The swipe lets go of that press, and the page doesn't scroll while it's held. It works on the cover's photo too when the frame crops it. |
+| the data | `focus: { x, y }`, 0 to 1, on the slide (`slide.focus`) or the cover (`item.coverFocus`); missing is 0.5, 0.5 (centered). `placeInFrame(photoW, photoH, frameA, fit, color, focus)` puts the crop at `(photoW - w) * x` or `(photoH - h) * y`; `carouselPlace` passes the slide's or the cover's focus, so the screen, downloads and Pollen's drawings all use it. `POST /api/items/:id/focus { at, x, y }` (at is the slide's place, or null for the cover) clamps to 0..1, and the middle clears it. |
+| 2: hold the bars | A hold in the middle third (left to right) of the bars above and below a photo shown whole swaps the carousel's one bar color: black turns white, anything else turns black. One step for Undo, through the same route as the editor's bar color. The left and right thirds stay for tapping between photos. |
+| 3: a photo's own T | On a carousel photo the T is that photo's text: green with its text showing, crossed and grey when it's off or there's none. A tap turns its text off or back on (`POST /api/items/:id/slides/:at/text { on }`, kept as `slide.textOff`), one step for Undo. A photo with no text says to add some with the pencil. `textBoxes` draws nothing on a photo whose text is off. On the cover the T works as before. |
+
 ### Covers: quick fixes from the 12:38 PM list (part 66, Arjang Nov 29, 12:38 PM items 4, 5, 6, 10, 11, 12, 14 and second list item 4)
 
 | Piece | What a port needs |

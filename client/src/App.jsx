@@ -484,6 +484,8 @@ export default function App() {
     if (ch.photo) item = (await post(`/api/items/${itemId}/photo`, ch.photo)).item; // Replace Photo, undo and redo (1.36.0)
     for (const ph of ch.photos || []) item = (await post(`/api/items/${itemId}/photo`, ph)).item; // the cover's photo moved (1.40.0 part 38)
     if (ch.imageEdit) item = (await post(`/api/items/${itemId}/image-edit`, ch.imageEdit)).item;
+    if (ch.focus) item = (await post(`/api/items/${itemId}/focus`, ch.focus)).item; // a cropped photo moved in its frame (part 67)
+    if (ch.slideText) item = (await post(`/api/items/${itemId}/slides/${ch.slideText.at}/text`, { on: ch.slideText.on })).item; // the T on a photo (part 67)
     if (ch.rate) item = (await post(`/api/items/${itemId}/rate`, ch.rate)).item;
     // The T icon's tap, undo and redo (1.13.9): this post's own quote, with its mark; set false takes the mark back off.
     if (ch.showQuote != null) item = (await post(`/api/items/${itemId}/quote-toggle`, { showQuote: ch.showQuote, set: ch.set !== false })).item;
@@ -1000,8 +1002,21 @@ export default function App() {
   const statusNow = useRef(quotesStatus);
   statusNow.current = quotesStatus;
   const holding = useRef(false);
+  // The T shows the text of the photo she's on: on a carousel photo, its own text on and there (part 67).
+  const tPhoto = current && !story && slide > 0 ? activeSlides[slide - 1] : null;
+  const tOn = tPhoto ? Boolean(!tPhoto.textOff && (current.extraTexts || []).some((b) => b.slide === tPhoto.at && String(b.quote || "").trim())) : quoteOn;
   const tapQuote = () => attempt(async () => {
     const c = current;
+    // On a carousel photo the T is that photo's text (1.40.0 part 67, Arjang Nov 29, 12:38 PM item 3): the crossed T means
+    // its text is off, and a tap brings it back.
+    const onPhoto = !story && slide > 0 ? activeSlides[slide - 1] : null;
+    if (onPhoto) {
+      const has = (c.extraTexts || []).some((b) => b.slide === onPhoto.at && String(b.quote || "").trim());
+      if (!has) { say("This photo has no text yet. Add some with the pencil."); return; }
+      const was = !onPhoto.textOff;
+      await record(was ? "Text off" : "Text on", c.id, { slideText: { at: onPhoto.at, on: was } }, { slideText: { at: onPhoto.at, on: !was } });
+      return;
+    }
     if (story && c.reel?.unlinked) { // a reel with its own text turns its own quote off or on (part 60)
       const was = ownQuote(reelView(c));
       await record(was ? "Quote off" : "Quote on", c.id, { reelStyle: { showQuote: was } }, { reelStyle: { showQuote: !was } });
@@ -1186,6 +1201,21 @@ export default function App() {
     setDraft((d) => (d && d.id === src.id ? { ...d, barColor: hex } : d));
     await record("Bar color", src.id, { style: { barColor: was } }, { style: { barColor: hex } });
   });
+  // Hold and drag a cropped photo (1.40.0 part 67, Arjang Nov 29, 12:38 PM item 1): it moves inside the carousel's frame as
+  // her finger moves, and letting go saves where it sits, as one step for Undo.
+  const recropMove = (at, f) => setItems((prev) => prev.map((i) => (i.id !== current?.id ? i
+    : at === null ? { ...i, coverFocus: f } : { ...i, slides: (i.slides || []).map((s, j) => (j === at ? { ...s, focus: f } : s)) })));
+  const recropDone = (at, before, after) => attempt(async () => {
+    if (!current) return;
+    await record("Move photo in frame", current.id, { focus: { at, ...before } }, { focus: { at, ...after } });
+  });
+  // Hold the bars (part 67, item 2): black ones turn white, any other color turns black, for every photo in the carousel.
+  const swapBars = () => {
+    const was = String(current?.barColor || "#000000").toUpperCase();
+    const next = was === "#000000" ? "#FFFFFF" : "#000000";
+    pickBarColor(next);
+    say(next === "#FFFFFF" ? "The bars are white now, on every photo." : "The bars are black now, on every photo.");
+  };
   const pickSlideFit = (at, fit) => attempt(async () => {
     const src = draftNow.current || current;
     const was = (src.slides || [])[at]?.fit ?? null;
@@ -1831,13 +1861,14 @@ export default function App() {
                 editing={Boolean(draft)} editSlide={editSlide} activeBox={activeBox} onStartEdit={(box, at) => startEdit(box, at)} onSelectBox={setActiveBox} onMoveBox={moveBox}
                 pickMode={pickMode} onPick={onPick} onMosaicsChange={(mosaics) => setImageEdit({ mosaics })} onDrawn={setDrawnId}
                 onZoom={setZoom} zoomRef={zoomRef} onTapOff={() => sheetDismiss.current?.()} free={free} onFree={freeBox} onMoveText={moveText} onDropText={dropText}
-                under={under} underQuoteOn={underQuoteOn} swipe={swipe} swipeRef={stageApi} />
+                under={under} underQuoteOn={underQuoteOn} swipe={swipe} swipeRef={stageApi}
+                onRecropMove={recropMove} onRecrop={recropDone} onBarSwap={swapBars} />
               <div className="behind" inert={draft ? true : undefined}>
                 <SwipeRow item={current} intent={intent} busy={busy || !coverReady} canRewind={canRewind} onRewind={rewind}
                   onNope={() => flyCard(-1)} onLike={() => flyCard(1)} onSkip={null} onBurn={list === "queue" ? burn : null} nopeSkips={list === "queue"} />
                 <ActionRow item={current} busy={busy || !coverReady} onRemix={() => setRemixOpen(true)} onDownload={activeSlides.length ? openDlMenu : download}
                   onDownloadAll={activeSlides.length ? downloadAll : null}
-                  quote={{ on: quoteOn, locked: !quotesStatus?.unlocked, onTap: tapQuote, onHold: holdQuotes }}
+                  quote={{ on: tOn, locked: !quotesStatus?.unlocked, onTap: tapQuote, onHold: holdQuotes }}
                   onComment={() => { noteRef.current?.focus(); noteRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }} onEdit={() => startEdit(-1)}
                   onZoom={zoomable ? () => zoomRef.current?.() : null} onPhotoEdit={openPhotoEditor} />
                 {remixing.length > 0 && (

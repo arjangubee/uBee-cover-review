@@ -839,6 +839,30 @@ export function registerFull(app, upload) {
   // Reorder (1.40.0 part 38, Arjang #1828): the carousel's photos in the order she dropped them. ats are the slides' places
   // in item.slides, every photo still in the carousel exactly once, first to last. The cover's own photo isn't a slide:
   // when she moves a photo in front of it, the page swaps the two photos through /photo, and the text stays on the cover.
+  // Where a cropped photo sits in the carousel's frame (1.40.0 part 67, Arjang Nov 29, 12:38 PM item 1): { at, x, y },
+  // at a carousel photo's place or null for the cover's photo, x and y from 0 to 1. The middle (0.5, 0.5) clears it.
+  app.post("/api/items/:id/focus", (req, res) => {
+    const item = mustItem(req, res); if (!item) return;
+    const raw = req.body?.at;
+    const slide = raw == null ? null : (item.slides || [])[Number(raw)];
+    if (raw != null && !slide) return res.status(404).json({ error: "slide not found" });
+    if (!isNum(req.body?.x) || !isNum(req.body?.y)) return res.status(400).json({ error: "Send x and y, from 0 to 1." });
+    const f = { x: clampNum(req.body.x, 0, 1), y: clampNum(req.body.y, 0, 1) };
+    const centered = Math.abs(f.x - 0.5) < 1e-6 && Math.abs(f.y - 0.5) < 1e-6;
+    if (slide) { if (centered) delete slide.focus; else slide.focus = f; }
+    else if (centered) delete item.coverFocus; else item.coverFocus = f;
+    store.saveDb();
+    res.json({ item });
+  });
+  // A carousel photo's text on or off (1.40.0 part 67, Arjang Nov 29, 12:38 PM item 3): the T on that photo.
+  app.post("/api/items/:id/slides/:index/text", (req, res) => {
+    const item = mustItem(req, res); if (!item) return;
+    const slide = (item.slides || [])[Number(req.params.index)];
+    if (!slide) return res.status(404).json({ error: "slide not found" });
+    if (req.body?.on === false) slide.textOff = true; else delete slide.textOff;
+    store.saveDb();
+    res.json({ item });
+  });
   app.post("/api/items/:id/slides/arrange", (req, res) => {
     const item = mustItem(req, res); if (!item) return;
     const ats = Array.isArray(req.body?.ats) ? req.body.ats.map(Number) : null;

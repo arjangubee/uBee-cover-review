@@ -1,7 +1,7 @@
 // Client logic checked without a browser: the layout math that puts the quote on the posted cover where
 // the review deck shows it, the words the Approved grid uses, and the new-version check for hosted copies.
 // Run: node scripts/render-test.mjs
-import { REEL_KEYS, reelView, strokeColorFor, textBlurOf, textStrokeOf, LANDSCAPE_MIN_WIDTH, autoLines, rewrapWidth, FONT_CSS, FONT_LABELS, HALF_PRESETS, PREVIEW_WIDTH, STYLE_DEFAULTS, autoLineCount, balanceLines, colorPatch, contrastPixel, coverLayout, drawCover, estimatedLineCount, insideSafeZone, lookOf, mosaicRects, normalizePlacement, presetOn, randomizeLayout, registerFonts, safeZoneFor, textBoxes, textHitBoxes, withLook } from "../client/src/renderCover.js";
+import { placeInFrame, REEL_KEYS, reelView, strokeColorFor, textBlurOf, textStrokeOf, LANDSCAPE_MIN_WIDTH, autoLines, rewrapWidth, FONT_CSS, FONT_LABELS, HALF_PRESETS, PREVIEW_WIDTH, STYLE_DEFAULTS, autoLineCount, balanceLines, colorPatch, contrastPixel, coverLayout, drawCover, estimatedLineCount, insideSafeZone, lookOf, mosaicRects, normalizePlacement, presetOn, randomizeLayout, registerFonts, safeZoneFor, textBoxes, textHitBoxes, withLook } from "../client/src/renderCover.js";
 import { createHistory } from "../client/src/undo.js";
 import { globalHide, overlayOf, ownQuote, quoteShown } from "../client/src/quoteOverlay.js";
 import { aspectLabel, RANDOM_LAYOUTS, ZOOM_REST, changedFields, displayTitle, parseSong, randomEditorialLayout, spotifyEmbedUrl, starsFor, storyCrop, valueForStars, zoomPan, zoomSettle, zoomTo } from "../client/src/reviewMath.js";
@@ -1028,6 +1028,16 @@ check("v1.40 part66 a tap beside a slider's knob is one step that way; on the kn
   const rect = { left: 0, width: 334 }; // a 300 px run for the knob's middle, 17 to 317
   assert(Math.abs(knobX(rect, 50, 0, 100) - 167) < 1e-9 && knobX(rect, 0, 0, 100) === 17 && knobX(rect, 100, 0, 100) === 317, "the knob's middle");
   assert(sideOfKnob(40, rect, 50, 0, 100) === -1 && sideOfKnob(300, rect, 50, 0, 100) === 1 && sideOfKnob(180, rect, 50, 0, 100) === 0, "left, right, on it");
+});
+
+check("v1.40 part67 a cropped photo sits where she dragged it, and a photo's text can be off (Arjang Nov 29, 12:38 PM items 1, 3)", () => {
+  const pif = placeInFrame;
+  const mid = pif(1920, 1080, 0.8, "fill"), left = pif(1920, 1080, 0.8, "fill", "#000", { x: 0, y: 0.5 }), right = pif(1920, 1080, 0.8, "fill", "#000", { x: 1, y: 0.5 });
+  assert(Math.abs(mid.src.x - (1920 - 864) / 2) < 1e-9 && left.src.x === 0 && Math.abs(right.src.x - (1920 - 864)) < 1e-9 && left.src.w === 864, `left, middle, right: ${JSON.stringify([left.src, mid.src, right.src])}`);
+  const tall = pif(1080, 1920, 0.8, "fill", "#000", { x: 0.5, y: 0.25 });
+  assert(Math.abs(tall.src.y - (1920 - 1350) * 0.25) < 1e-9, "up and down for a tall photo");
+  const item = { quote: "", extraTexts: [{ quote: "on photo two", slide: 0 }], slides: [{ mediaUrl: "a.jpg" }] };
+  assert(textBoxes(item, false, 0).length === 1 && textBoxes({ ...item, slides: [{ mediaUrl: "a.jpg", textOff: true }] }, false, 0).length === 0, "the T turns a photo's text off");
 });
 
 console.log(failed ? "RENDER TEST FAILED" : "RENDER TEST OK");

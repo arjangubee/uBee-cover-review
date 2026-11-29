@@ -344,6 +344,8 @@ export const onCoverPhoto = (box) => box?.slide === undefined || box?.slide === 
  */
 export function textBoxes(item, quoteOn, slideAt = null) {
   const boxes = [];
+  // A carousel photo's text can be off (1.40.0 part 67, Arjang Nov 29, 12:38 PM item 3): the crossed T on that photo.
+  if (slideAt !== null && item.slides?.[slideAt]?.textOff) return boxes;
   if (slideAt === null && quoteOn && String(item.quote || "").trim()) boxes.push({ ...withDefaults(item), quote: String(item.quote), main: true });
   (Array.isArray(item.extraTexts) ? item.extraTexts : []).forEach((extra, extraIndex) => {
     const here = slideAt === null ? onCoverPhoto(extra) : extra?.slide === slideAt;
@@ -444,7 +446,11 @@ export function slideFitOf(slide, frameA, photoA) {
   return photoA > 1 ? "bars" : "fill";
 }
 /** Where a photo sits in a frame: { src } (a crop rect, in the photo's pixels) to fill, or { bars } (fractions) to show whole. */
-export function placeInFrame(photoW, photoH, frameA, fit, color = "#000000") {
+// focus (1.40.0 part 67, Arjang Nov 29, 12:38 PM item 1): where a cropped photo sits in the frame, { x, y } from 0 to 1 (0.5
+// is centered). She sets it by holding the photo and dragging it.
+export function placeInFrame(photoW, photoH, frameA, fit, color = "#000000", focus = null) {
+  const fx = Number.isFinite(Number(focus?.x)) ? Math.min(1, Math.max(0, Number(focus.x))) : 0.5;
+  const fy = Number.isFinite(Number(focus?.y)) ? Math.min(1, Math.max(0, Number(focus.y))) : 0.5;
   const a = photoW / photoH;
   if (fit === "bars") {
     if (Math.abs(a - frameA) < 0.005) return { src: null, bars: null };
@@ -453,16 +459,16 @@ export function placeInFrame(photoW, photoH, frameA, fit, color = "#000000") {
       : { src: null, bars: { color, y: 0, h: 1, w: a / frameA, x: (1 - a / frameA) / 2 } };
   }
   if (Math.abs(a - frameA) < 0.005) return { src: null, bars: null };
-  if (a > frameA) { const w = photoH * frameA; return { src: { x: (photoW - w) / 2, y: 0, w, h: photoH }, bars: null }; }
+  if (a > frameA) { const w = photoH * frameA; return { src: { x: (photoW - w) * fx, y: 0, w, h: photoH }, bars: null }; }
   const h = photoW / frameA;
-  return { src: { x: 0, y: (photoH - h) / 2, w: photoW, h }, bars: null };
+  return { src: { x: 0, y: (photoH - h) * fy, w: photoW, h }, bars: null };
 }
 /** The frame and placement for the cover (slide null) or one carousel photo, given both photos' sizes. Null: no frame. */
 export function carouselPlace(item, slide, cover, photo) {
   if (!hasCarousel(item) || !cover || !photo) return null;
   const frameA = frameAspectOf(cover.w, cover.h);
   const fit = slide ? slideFitOf(slide, frameA, photo.w / photo.h) : "fill";
-  return { frameA, fit, ...placeInFrame(photo.w, photo.h, frameA, fit, item.barColor || "#000000") };
+  return { frameA, fit, ...placeInFrame(photo.w, photo.h, frameA, fit, item.barColor || "#000000", slide ? slide.focus : item.coverFocus) };
 }
 
 /**

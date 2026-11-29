@@ -126,6 +126,17 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: Drafts, and the bee's places in the top bar (part 69, Arjang Nov 29, 12:38 PM items 9 and 15, and call 51)
+
+| Piece | What a port needs |
+| --- | --- |
+| what a draft is (call 51) | A cover or reel she changed that isn't with Pollen yet. Her changes stamp the cover as they save: `changedAt` (ms) for the post, `reelChangedAt` for the reel. A cover is a post draft while it has `changedAt`, isn't rejected, and its `pollen` booking isn't waiting, leased, booked or posted (pollen.js `LOCKED`); a reel draft the same with `reelChangedAt` and `pollenReel`. Newest change first. |
+| what stamps it | A middleware before the item routes (`server/drafts.js` `draftStamp`) wraps `res.json` on these POST routes and, on a 2xx answer, stamps the cover and saves, so the answer carries the stamp. `reelChangedAt`: reel-unlink, reel-style, story-framing. `changedAt`: style, edit (text, song, caption, CTA, undo), quote-toggle, photo, image-edit, swap-photo, restore-original, focus, remix-now, remix-fields, regen/pick, slides (add), slides/from, slides/generate, slides/order, slides/arrange, and slides/:at remove, restore, fit and text. The passes that run by themselves never stamp: the layout pass (/api/items/layouts) and the color pass (auto-color). In a port with worker actions, the same stamp goes in each matching action. Two new nullable fields, no backfill: every cover starts with no drafts. |
+| `GET /api/drafts` | `{ posts, reels }`, each a list of `{ id, status, title, imageUrl, quote, changedAt }`, newest first. `server/draftRules.js` `draftsOf(items, LOCKED)` is the rule. |
+| the Drafts sheet | Opens from the bee's Drafts and from a Drafts button right of Reel (the Post and Reel switch under Schedule Post). Two folders, Post Drafts and Reel Drafts: each a square window with a collage of its newest 4 drafts' photos (2 side by side, 3 with the first tall, 4 in a grid; an icon when empty), its name and how many. A folder opens a grid of its drafts (#id and its list); a tap opens that cover in its own list, in Post for a post draft and in Reel for a reel draft, the way Search opens a cover. |
+| the bee (item 15) | A tap on the bee at the top right turns the top bar into one row of places that loops forever: Drafts, Chats, Beeline, Queue, Refresh, each with its icon (folder, speech bubble, honeycomb cell, a stack of cards, refresh). About 3.4 show at a time; she swipes either way, and past one copy it jumps back by exactly one copy (5 copies, starting in the middle), so it never ends. A tap goes there and the top bar comes back: Drafts opens the sheet, Chats and Beeline switch screens, Queue switches to the Covers screen on the queue. Refresh loads the latest version (the bee's old job). The bee again brings the top bar back. |
+| the screen switch | Covers, Chats, Beeline no longer shows over the review screen; the bee's places do its job there. It still shows on Chats, the Beeline and the list of covers, so she can come back. |
+
 ### Covers: one row for her thumb, swipe up to randomize, and the review screen on one phone screen (part 68, Arjang Nov 29, 12:38 PM item 13 and 13.1, second list items 1, 2, 3, 7)
 
 | Piece | What a port needs |

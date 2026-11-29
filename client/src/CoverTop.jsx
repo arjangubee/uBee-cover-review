@@ -13,7 +13,37 @@ import { symphonyIdOf } from "./songs/songsData.js";
 const LIST_WORDS = { queue: "in queue", approved: "approved", rejected: "passed" };
 
 
-export function CoverHeader({ list, count, position, total, canUndo, canRedo, onBack, onInfo, onSearch, onUndo, onRedo, locked = false, away = false }) {
+// The bee (1.40.0 part 69, Arjang Nov 29, 12:38 PM item 15): a tap turns the top bar into a row of places that loops
+// forever, Drafts, Chats, Beeline, Queue and Refresh, each with its icon. She swipes it either way and taps one to go
+// there; the bee again brings the top bar back. Refresh (the bee's old job since 1.24.0) loads the latest version.
+export const NAV_PLACES = [["drafts", "Drafts", "folder"], ["chats", "Chats", "comment"], ["beeline", "Beeline", "hive"], ["queue", "Queue", "cards"], ["refresh", "Refresh", "refresh"]];
+const NAV_COPIES = 5, NAV_HOME = 2; // the row is the places 5 times over; she starts in the middle copy and never reaches an end
+
+function NavLoop({ onGo }) {
+  const ref = useRef(null);
+  const one = () => (ref.current ? ref.current.scrollWidth / NAV_COPIES : 0);
+  useLayoutEffect(() => { if (ref.current) ref.current.scrollLeft = one() * NAV_HOME; }, []);
+  // Past one copy either way, it jumps back by exactly one copy, which looks the same, so the row never ends.
+  const loop = () => {
+    const el = ref.current, w = one();
+    if (!el || !w) return;
+    if (el.scrollLeft < w * (NAV_HOME - 1)) el.scrollLeft += w;
+    else if (el.scrollLeft > w * (NAV_HOME + 1)) el.scrollLeft -= w;
+  };
+  return (
+    <nav className="navLoop" ref={ref} onScroll={loop} aria-label="Go to">
+      {Array.from({ length: NAV_COPIES }, (_, c) => NAV_PLACES.map(([id, label, icon]) => (
+        <button key={`${c}-${id}`} type="button" className="navPlace" onClick={() => onGo(id)}
+          tabIndex={c === NAV_HOME ? 0 : -1} aria-hidden={c === NAV_HOME ? undefined : "true"}>
+          <Icon name={icon} size={22} /> <span>{label}</span>
+        </button>
+      )))}
+    </nav>
+  );
+}
+
+export function CoverHeader({ list, count, position, total, canUndo, canRedo, onBack, onInfo, onSearch, onUndo, onRedo, onNav, locked = false, away = false }) {
+  const [navOpen, setNavOpen] = useState(false);
   // "Cover 12 of 172" when it fits, "12 of 172" when the row is tight.
   const countRef = useRef(null);
   useLayoutEffect(() => {
@@ -27,36 +57,49 @@ export function CoverHeader({ list, count, position, total, canUndo, canRedo, on
     const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
     ro?.observe(el);
     return () => ro?.disconnect();
-  }, [position, total, count, list]);
+  }, [position, total, count, list, navOpen]);
+  const go = (id) => {
+    if (id === "refresh") { hardRefresh(); return; }
+    setNavOpen(false);
+    onNav?.(id);
+  };
   return (
-    <header className={away ? "topbar away" : "topbar"} inert={away ? true : undefined}>
-      <button type="button" className="iconBtn" onClick={onBack} disabled={locked} aria-label="All covers"><Icon name="back" /></button>
-      <button type="button" className={`queuePill ${list}`} onClick={onBack} disabled={locked} aria-label={`${count} ${LIST_WORDS[list]}. Show all covers`}>
-        <span className="pillFace">
-          <span className="dot" aria-hidden="true" />
-          <span>{count}<span className="pillWords"> {LIST_WORDS[list]}</span></span>
-        </span>
-      </button>
-      <button type="button" className="iconBtn info" onClick={onInfo} disabled={locked} aria-label="Setup and help"><Icon name="info" /></button>
-      {/* Search covers by a word or a number (1.33.0, Arjang Nov 26). */}
-      <button type="button" className="iconBtn search" onClick={onSearch} disabled={locked} aria-label="Search covers"><Icon name="search" /></button>
-      <span className="coverCount" ref={countRef} aria-live="polite">{total ? <><span className="word">Cover </span>{position} of {total}</> : null}</span>
-      {/* Undo and redo work with the editor open too (1.13.5), so they follow the stack, not the editor. */}
-      <button type="button" className="iconBtn small" onClick={onUndo} disabled={!canUndo} aria-label="Undo"><Icon name="undo" size={22} /></button>
-      <button type="button" className="iconBtn small" onClick={onRedo} disabled={!canRedo} aria-label="Redo"><Icon name="redo" size={22} /></button>
-      {/* One tap loads the latest version (1.24.0, Arjang #1121). */}
-      <button type="button" className="beeBtn" onClick={hardRefresh} aria-label="Refresh to latest version">
+    <header className={["topbar", away && "away", navOpen && "navOpen"].filter(Boolean).join(" ")} inert={away ? true : undefined}>
+      {navOpen ? <NavLoop onGo={go} /> : (
+        <>
+          <button type="button" className="iconBtn" onClick={onBack} disabled={locked} aria-label="All covers"><Icon name="back" /></button>
+          <button type="button" className={`queuePill ${list}`} onClick={onBack} disabled={locked} aria-label={`${count} ${LIST_WORDS[list]}. Show all covers`}>
+            <span className="pillFace">
+              <span className="dot" aria-hidden="true" />
+              <span>{count}<span className="pillWords"> {LIST_WORDS[list]}</span></span>
+            </span>
+          </button>
+          <button type="button" className="iconBtn info" onClick={onInfo} disabled={locked} aria-label="Setup and help"><Icon name="info" /></button>
+          {/* Search covers by a word or a number (1.33.0, Arjang Nov 26). */}
+          <button type="button" className="iconBtn search" onClick={onSearch} disabled={locked} aria-label="Search covers"><Icon name="search" /></button>
+          <span className="coverCount" ref={countRef} aria-live="polite">{total ? <><span className="word">Cover </span>{position} of {total}</> : null}</span>
+          {/* Undo and redo work with the editor open too (1.13.5), so they follow the stack, not the editor. */}
+          <button type="button" className="iconBtn small" onClick={onUndo} disabled={!canUndo} aria-label="Undo"><Icon name="undo" size={22} /></button>
+          <button type="button" className="iconBtn small" onClick={onRedo} disabled={!canRedo} aria-label="Redo"><Icon name="redo" size={22} /></button>
+        </>
+      )}
+      <button type="button" className={navOpen ? "beeBtn on" : "beeBtn"} onClick={() => setNavOpen((o) => !o)} disabled={locked && !navOpen}
+        aria-expanded={navOpen} aria-label={navOpen ? "Back to the top bar" : "Go to Drafts, Chats, Beeline, Queue or Refresh"}>
         <img src="/brand/ubee-bee-chartreuse.png" alt="" className="bee" />
       </button>
     </header>
   );
 }
 
-export function ModeSwitch({ story, setStory, disabled, away = false }) {
+// Drafts sits right of Reel (part 69, item 9): it opens the Post Drafts and Reel Drafts folders.
+export function ModeSwitch({ story, setStory, disabled, away = false, onDrafts }) {
   return (
-    <div className={away ? "modeSwitch away" : "modeSwitch"} role="tablist" aria-label="View" inert={away ? true : undefined}>
-      <button type="button" role="tab" aria-selected={!story} className={!story ? "on" : ""} onClick={() => setStory(false)}>Post</button>
-      <button type="button" role="tab" aria-selected={story} className={story ? "on" : ""} disabled={disabled} onClick={() => setStory(true)}>Reel</button>
+    <div className={["modeSwitch", onDrafts && "withDrafts", away && "away"].filter(Boolean).join(" ")} inert={away ? true : undefined}>
+      <div className="modeTabs" role="tablist" aria-label="View">
+        <button type="button" role="tab" aria-selected={!story} className={!story ? "on" : ""} onClick={() => setStory(false)}>Post</button>
+        <button type="button" role="tab" aria-selected={story} className={story ? "on" : ""} disabled={disabled} onClick={() => setStory(true)}>Reel</button>
+      </div>
+      {onDrafts && <button type="button" className="draftsBtn" onClick={onDrafts} aria-haspopup="dialog"><Icon name="folder" size={20} /> Drafts</button>}
     </div>
   );
 }

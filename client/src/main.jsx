@@ -40,6 +40,9 @@ function Screens() {
   });
   const [chatsOpened, setChatsOpened] = useState(screen === "chats");
   const [beelineOpened, setBeelineOpened] = useState(screen === "beeline");
+  // On the review screen the bee's places do this switch's job (1.40.0 part 69, Arjang Nov 29, 12:38 PM item 15), so it
+  // shows only on Chats, the Beeline and the list of covers.
+  const [coversView, setCoversView] = useState("cover");
   const show = (id) => {
     setScreen(id);
     try { sessionStorage.setItem("cr.screen", id); } catch { /* a page that can't keep it opens on Covers */ }
@@ -53,13 +56,15 @@ function Screens() {
     <>
       {versionTag}
       <div className="shellTop"><UpdateBanner inUse={busy} /></div>
-      <nav className="screenSwitch" aria-label="Covers, Chats or Beeline">
-        {tab("covers", "Covers")}
-        {tab("chats", "Chats")}
-        {tab("beeline", "Beeline")}
-      </nav>
+      {!(screen === "covers" && coversView === "cover") && (
+        <nav className="screenSwitch" aria-label="Covers, Chats or Beeline">
+          {tab("covers", "Covers")}
+          {tab("chats", "Chats")}
+          {tab("beeline", "Beeline")}
+        </nav>
+      )}
       <div hidden={screen !== "covers"}>
-        <App />
+        <App onScreen={show} onView={setCoversView} />
       </div>
       <div hidden={screen !== "chats"} className="dm-root">
         {chatsOpened && (

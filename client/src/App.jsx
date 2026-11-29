@@ -14,6 +14,7 @@ import { CoverHeader, ModeSwitch, SongRow } from "./CoverTop.jsx";
 import Icon from "./icons.jsx";
 import InfoSheet from "./InfoSheet.jsx";
 import SearchSheet from "./SearchSheet.jsx";
+import DraftsSheet from "./DraftsSheet.jsx";
 import LibraryView from "./LibraryView.jsx";
 import RemixSheet from "./RemixSheet.jsx";
 import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu, FormatMenu } from "./QueuePicker.jsx";
@@ -58,7 +59,7 @@ const placeBox = (item, m) => (m.index === -1 ? { ...item, ...placed(m) }
 const whenIdle = () => new Promise((done) => (typeof window !== "undefined" && window.requestIdleCallback
   ? window.requestIdleCallback(() => done(), { timeout: 1000 }) : setTimeout(done, 50)));
 
-export default function App() {
+export default function App({ onScreen, onView } = {}) {
   const [status, setStatus] = useState(null);
   const [list, setList] = useState("queue");
   const [items, setItems] = useState([]);
@@ -392,9 +393,9 @@ export default function App() {
     window.addEventListener("resize", onResize);
     // A notice above the photo, or a row under it that grows, moves the rows: fit again. The stage's own height never
     // changes what it measures, so this settles at once.
-    const main = document.querySelector("main");
-    const ro = typeof ResizeObserver === "undefined" || !main ? null : new ResizeObserver(() => measure());
-    ro?.observe(main);
+    const root = document.getElementById("root") || document.body; // the screen switch above the app counts too (part 69)
+    const ro = typeof ResizeObserver === "undefined" || !root ? null : new ResizeObserver(() => measure());
+    ro?.observe(root);
     return () => { window.removeEventListener("resize", onResize); ro?.disconnect(); };
   }, [hasCover, view, story, activeSlides.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   // The editor belongs to one cover: if that cover leaves the screen, the editor closes with it.
@@ -1813,6 +1814,20 @@ export default function App() {
     const at = items.findIndex((i) => i.id === pendingOpen.current);
     if (at >= 0) { setIndex(at); pendingOpen.current = null; }
   }, [items]);
+  // Drafts (1.40.0 part 69, call 51): a draft opens in its own list, in Post or Reel by its folder.
+  const [draftsOpen, setDraftsOpen] = useState(false);
+  function openDraft(item, kind) {
+    setDraftsOpen(false);
+    setStory(kind === "reel");
+    openFound(item);
+  }
+  // The bee's places (part 69, item 15). Chats and Beeline are the other screens; Queue is this one, on the queue.
+  function goPlace(id) {
+    if (id === "drafts") { setDraftsOpen(true); return; }
+    if (id === "chats" || id === "beeline") { onScreen?.(id); return; }
+    if (id === "queue") { onScreen?.("covers"); switchList("queue"); setView("cover"); }
+  }
+  useEffect(() => { onView?.(view); }, [view]); // eslint-disable-line react-hooks/exhaustive-deps
   function openFound(item) {
     setSearchOpen(false);
     if (item.status === list) { openFromLibrary(item); return; }
@@ -1896,7 +1911,7 @@ export default function App() {
         <main className="review" inert={zoom || remixOpen || addMenu || queuePick || theater || postSheet || reelPick || reorder || photoEditor || replacePick || regenPick || washAsk ? true : undefined}>
           <CoverHeader list={list} count={counts?.[list] ?? items.length} position={index + 1} total={items.length}
             canUndo={history.current.canUndo()} canRedo={history.current.canRedo()} locked={Boolean(draft)} away={playerUp}
-            onBack={showLibrary} onInfo={() => setInfoOpen(true)} onSearch={() => setSearchOpen(true)} onUndo={() => step("undo")} onRedo={() => step("redo")} />
+            onBack={showLibrary} onInfo={() => setInfoOpen(true)} onSearch={() => setSearchOpen(true)} onUndo={() => step("undo")} onRedo={() => step("redo")} onNav={goPlace} />
           {!current ? (
             loadError?.items ? (
             <div className="emptyCover">{loadErrorBar}</div>
@@ -1950,7 +1965,7 @@ export default function App() {
                 {/* Below the fold (part 68, Arjang Nov 29, 12:38 PM second list items 1, 2): Schedule Post or Schedule Reel, the
                     Post | Reel switch under it, then the caption on one line. */}
                 <SchedulePostButton item={current} onOpen={openPostSheet} reel={story} />
-                <ModeSwitch story={story} setStory={setStory} />
+                <ModeSwitch story={story} setStory={setStory} onDrafts={() => setDraftsOpen(true)} />
                 <CaptionRow item={current} ctas={ctas} onCta={setCta} onCtaLine={setCtaLine} onSave={saveCaption} onRedo={() => regenerate("caption")} onDraft={(v) => setPending(current.id, "caption", v)} />
                 <NoteComposer item={current} onPost={postNote} onDraft={(v) => setPending(current.id, "note", v)} inputRef={noteRef} />
                 {/* Rate Quality first, then the Compose check, folded (1.40.0 part 59, Arjang Nov 29 item 24). */}
@@ -2001,6 +2016,7 @@ export default function App() {
       )}
 
       {searchOpen && <SearchSheet onPick={openFound} onClose={() => setSearchOpen(false)} />}
+      {draftsOpen && <DraftsSheet onOpen={openDraft} onClose={() => setDraftsOpen(false)} />}
       {infoOpen && (
         <InfoSheet status={status} pollen={pollen} quotesStatus={quotesStatus} quizQuotes={quizQuotes} list={list} currentId={current?.id}
           onClose={() => setInfoOpen(false)} onUpload={uploadPhotos}

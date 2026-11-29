@@ -16,6 +16,7 @@ import { askCss, fmt, pokeReach, why } from "../client/src/beeline/beelineText.j
 import { SYMPHONY_REASONS, composePasses, hookRange, rankedPicks, symphonyPick, symphonyWhy } from "../client/src/reviewMath.js";
 import { deckKey, frontPlace, inRandomOrder, placeAfter } from "../server/deckOrder.js";
 import { overlayTextOf, rankPhotos } from "../server/photoMatch.js";
+import { draftsOf } from "../server/draftRules.js";
 import { offlineQuote, quoteDraftProblems, quotePrompt, stockText } from "../server/quoteFill.js";
 import { callsFolded, cleanKey, decide, fileUrl, forgetDevice, looksLikeKey, saveDevice, savedDevice, setCallsFolded } from "../client/src/beeline/beelineApi.js";
 
@@ -3958,6 +3959,37 @@ try {
     assert(off.item.slides[0].textOff === true, "the T turns its text off");
     const on = await postJson(`/api/items/${it.id}/slides/0/text`, { on: true });
     assert(!on.item.slides[0].textOff, "and back on");
+  });
+  await check("v1.40 part69 Drafts: her changes make a cover a draft, the passes that run by themselves don't (Arjang's call 51)", async () => {
+    const it = await newItem("draft69.png");
+    const ids = async () => { const d = await getJson("/api/drafts"); return { posts: d.posts.map((x) => x.id), reels: d.reels.map((x) => x.id) }; };
+    let d = await ids();
+    assert(!d.posts.includes(it.id) && !d.reels.includes(it.id), "a new cover isn't a draft");
+    await postJson(`/api/items/${it.id}/auto-color`, { textColor: "#FFFFFF" });
+    d = await ids();
+    assert(!d.posts.includes(it.id), "the color pass doesn't make a draft");
+    const s = await postJson(`/api/items/${it.id}/style`, { textAlign: "left" });
+    assert(Number.isFinite(s.item.changedAt), "a change she makes stamps it, in the answer too");
+    d = await ids();
+    assert(d.posts[0] === it.id && !d.reels.includes(it.id), `a post draft, newest first: ${JSON.stringify(d)}`);
+    await postJson(`/api/items/${it.id}/reel-style`, { textAlign: "right" });
+    d = await ids();
+    assert(d.reels[0] === it.id, "the reel's own text makes a reel draft");
+    const missing = await fetch(`${base}/api/items/999999/style`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
+    assert(missing.status === 404, "a cover that isn't there stamps nothing");
+  });
+  await check("v1.40 part69 Drafts: a format with Pollen, or a rejected cover, isn't a draft", () => {
+    const LOCKED = ["waiting", "leased", "booked", "posted"];
+    const items = [
+      { id: 1, status: "queue", changedAt: 5 },
+      { id: 2, status: "queue", changedAt: 9, pollen: { status: "booked" }, reelChangedAt: 3, pollenReel: { status: "not_sent" } },
+      { id: 3, status: "rejected", changedAt: 7, reelChangedAt: 7 },
+      { id: 4, status: "approved", changedAt: 8, reelChangedAt: 8, pollenReel: { status: "posted" } },
+      { id: 5, status: "queue" },
+    ];
+    const d = draftsOf(items, LOCKED);
+    assert(JSON.stringify(d.posts.map((x) => x.id)) === "[4,1]", `posts: ${JSON.stringify(d.posts)}`);
+    assert(JSON.stringify(d.reels.map((x) => x.id)) === "[2]", `reels: ${JSON.stringify(d.reels)}`);
   });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;

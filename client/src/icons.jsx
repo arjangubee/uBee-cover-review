@@ -45,6 +45,10 @@ const PATHS = {
   // 1.40.0 part 66: Swipe to pick, a card flicked to the side
   swipe: <><rect x="6" y="4" width="10" height="14" rx="2" transform="rotate(-12 11 11)" /><path d="M17.5 8.5c1.6 1 2.6 2.6 2.8 4.5" /><path d="M18.6 14.8l1.8-1.6 1.3 2" /></>,
   collage: <><rect x="3.5" y="3.5" width="11" height="13" rx="1.8" /><rect x="9.5" y="8.5" width="11" height="12" rx="1.8" /></>,
+  // 1.40.0 part 69: the bee's places. Drafts is a folder, Beeline a honeycomb cell, Queue a stack of cards.
+  folder: <path d="M3.5 7.5a2 2 0 0 1 2-2h4l2 2.2h7a2 2 0 0 1 2 2v7.8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z" />,
+  hive: <><path d="M12 3.2l7.6 4.4v8.8L12 20.8l-7.6-4.4V7.6z" /><path d="M12 8.2l3.3 1.9v3.8L12 15.8l-3.3-1.9v-3.8z" /></>,
+  cards: <><rect x="6.5" y="7" width="11" height="13.5" rx="2" /><path d="M8.5 4.5h7a2 2 0 0 1 2 2" /></>,
   photoEdit: <><rect x="3.5" y="4.5" width="13" height="12" rx="2" /><path d="M3.5 13.5l3.5-3.5 3 3 2-2 4.5 4.5" /><path d="M19.5 9v11" /><path d="M17 12h5" /><path d="M17 17.5h5" /></>,
   chevronDown: <path d="M6 9.5l6 6 6-6" />,
   copy: <><rect x="8.5" y="8.5" width="11" height="11" rx="2" /><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" /></>,

@@ -17,6 +17,7 @@ import { cleanCtaLine, ctaFor } from "./captionCtas.js";
 import { pollenStatus, registerPollen, startPollenSync } from "./pollen.js";
 import { registerRemix } from "./remix.js";
 import { registerRegenerate } from "./regenerate.js";
+import { draftStamp, registerDrafts } from "./drafts.js";
 import { folderItems, foldersOf, registerFolders, skippedItems } from "./folders.js";
 import { shuffleSong } from "./songPick.js";
 import { registerBrand } from "./brand.js";
@@ -41,6 +42,7 @@ app.use(express.json({ limit: "10mb" }));
 // photos need a session; the session, the update status and a health check without personal data answer without one.
 app.use(sessionMiddleware);
 app.use(requireSession);
+app.use(draftStamp); // Drafts (1.40.0 part 69): her changes stamp the cover
 app.post("/api/session", signInLimit()); // a cap on sign-ins per address (1.40.0)
 registerAccounts(app);
 
@@ -460,6 +462,7 @@ registerBrand(app); // her colors, the queue's text lock and her fonts (1.20.0)
 registerFull(app, upload);
 registerRemix(app); // the remix menu (1.17.0)
 registerRegenerate(app); // Regenerate in the photo editor (1.40.0 part 64): Higgsfield Soul 2, 8 at a time
+registerDrafts(app); // Drafts (1.40.0 part 69, call 51)
 registerFolders(app); // Skipped, her own folders and saved keywords (1.40.0 part 50)
 
 // ---------- Downloaded songs: Symphony's folder of hook clips (1.11) ----------

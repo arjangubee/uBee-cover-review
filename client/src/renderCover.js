@@ -86,7 +86,7 @@ export const STYLE_DEFAULTS = {
   horizontalPosition: 50, verticalPosition: 50, lineCount: 0,
   textWidth: 84, textHeight: 100, widthScale: 30, heightScale: 30,
   layoutV: 1, // 1.40.0 part 57: 2 draws the box at its exact size, set by the editorial layout (editorialLayout.js)
-  textBlur: -1, textStroke: -1, // 1.40.0 part 60: px; -1 is the default, 1 on an exact box and 0 on an older one
+  textBlur: -1, textStroke: -1, // 1.40.0 part 59: px; -1 is the default, 1 on an exact box and 0 on an older one
 };
 /** A box's blur and stroke in preview px (1.40.0 part 60, Arjang Nov 29 item 20): both start subtle at 1 px on a box at its
  * exact size (layoutV 2). An older box starts at 0, so a cover already decided draws as it always did. */

@@ -3,7 +3,7 @@ import CoverCanvas from "./CoverCanvas.jsx";
 import { ZOOM_REST, zoomPan, zoomSettle, zoomTo } from "./reviewMath.js";
 
 // The magnifier (1.7): Arjang's spec, on the original's zoom state ({ scale 1 to 4, x and y: the zoom center in % }).
-// The photo flies up from where it sits to fill the view, over a dark, blurred background. Pinch zooms 1 to 4 like
+// The photo flies up from where it sits to fill the view, over a dark, blurred background. Pinch zooms 1 to 4 (8 since part 61) like
 // Apple Photos (a trackpad pinch or ctrl + wheel on a computer), a drag moves a zoomed photo, a double tap zooms in
 // or back out. A tap off the photo, or Escape, flies it back to its place. Since 1.20.0 (Big Edit item 17) a pinch zooms
 // only while it's held: letting go puts the photo back to its normal framing, like Instagram. A double tap still stays.
@@ -11,6 +11,9 @@ import { ZOOM_REST, zoomPan, zoomSettle, zoomTo } from "./reviewMath.js";
 // goes back to normal. A trackpad pinch on a computer stays where she left it, until she drags it back out or double
 // taps. Under the photo sits Download photo: the photo alone, without its text, for Apple's clean-up tool.
 // 1.40.0 part 41 (Arjang's call 20): a finger pinch holds too, with no bounce back, until a double tap. No Reset zoom.
+// 1.40.0 part 61 (Arjang Nov 29 item 30): twice the zoom (a pinch goes to 8, a tap to 5), and a zoomed photo follows her
+// finger or the mouse wherever she drags it, the finger left on the glass after a pinch included.
+const TAP_ZOOM = 5;
 
 const FLY_MS = 320;
 const TAP = 8; // a press that moves less than this is a tap
@@ -130,7 +133,10 @@ export default function ZoomView({ item, quoteOn, slideUrl, slideAt = null, sour
       if (Math.abs(e.clientX - g.x0) > TAP || Math.abs(e.clientY - g.y0) > TAP) g.moved = true;
       if (g.moved && zoomRef.current.scale > 1) {
         setGesturing(true);
-        setZoom((z) => zoomPan(z, e.clientX - g.last.x, e.clientY - g.last.y, target.w, target.h));
+        // The step is read now: the update runs later, after g.last has moved on, so reading g.last inside it saw no
+        // movement and the photo never followed the drag (the bug behind Arjang's Nov 29 item 30, fixed in part 61).
+        const dx = e.clientX - g.last.x, dy = e.clientY - g.last.y;
+        setZoom((z) => zoomPan(z, dx, dy, target.w, target.h));
       }
       g.last = { x: e.clientX, y: e.clientY };
     }
@@ -144,7 +150,9 @@ export default function ZoomView({ item, quoteOn, slideUrl, slideAt = null, sour
       if (pointers.current.size < 2) {
         setGesturing(false);
         setZoom((z) => zoomSettle(z)); // the pinch holds where she left it, until a double tap (1.40.0 part 41, Arjang's call 20)
-        gesture.current = pointers.current.size === 1 ? { kind: "after" } : null; // the last finger lifting is not a tap
+        // The finger still down moves the photo on, and lifting it is never a tap (part 61).
+        const left = [...pointers.current.values()][0];
+        gesture.current = left ? { kind: "press", x0: left.x, y0: left.y, last: { ...left }, moved: true, offPhoto: false } : null;
       }
       return;
     }
@@ -158,7 +166,7 @@ export default function ZoomView({ item, quoteOn, slideUrl, slideAt = null, sour
     const double = now - prev.t < DOUBLE_TAP_MS && Math.abs(prev.x - e.clientX) < 30 && Math.abs(prev.y - e.clientY) < 30;
     lastTap.current = double ? { t: 0, x: 0, y: 0 } : { t: now, x: e.clientX, y: e.clientY };
     if (double) setZoom({ ...ZOOM_REST });
-    else if (zoomRef.current.scale <= 1) setZoom((z) => zoomSettle(zoomTo(z, 2.5, atPoint(e.clientX, e.clientY))));
+    else if (zoomRef.current.scale <= 1) setZoom((z) => zoomSettle(zoomTo(z, TAP_ZOOM, atPoint(e.clientX, e.clientY))));
   }
 
   const scaleLabel = String(Math.round(zoom.scale * 100) / 100);
@@ -167,7 +175,7 @@ export default function ZoomView({ item, quoteOn, slideUrl, slideAt = null, sour
       onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}>
       <button type="button" ref={closeRef} className="zoomClose" onClick={close}>Close the zoomed photo</button>
       <div className="zoomFrame" style={{ left: target.x, top: target.y, width: target.w, height: target.h, transform: phase === "open" ? "none" : from || "none" }}>
-        <div className={gesturing ? "zoomLayer gesturing" : "zoomLayer"} data-scale={scaleLabel}
+        <div className={`zoomLayer${gesturing ? " gesturing" : ""}${zoom.scale > 1 ? " zoomed" : ""}`} data-scale={scaleLabel}
           style={{ transform: `scale(${zoom.scale})`, transformOrigin: `${zoom.x}% ${zoom.y}%` }}>
           {slideAt !== null ? <CoverCanvas item={item} quoteOn={false} slideAt={slideAt} maxW={target.w} maxH={target.h} detail={4} safe free={free} />
             : slideUrl ? <img src={slideUrl} alt="" draggable={false} />

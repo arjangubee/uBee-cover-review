@@ -126,6 +126,14 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the magnifier's drag and twice the zoom (part 61, Arjang Nov 29 items 30, 34)
+
+| Piece | What a port needs |
+| --- | --- |
+| 30: the drag | A zoomed photo now follows a one-finger or mouse drag. Upstream's drag had a bug: the step was read inside the state update (`setZoom((z) => zoomPan(z, e.clientX - g.last.x, ...))`), which runs after `g.last` has moved on, so every step was 0 and the photo never moved. The fix reads `dx` and `dy` first, then updates (`ZoomView.jsx`, `onPointerMove`). A port with the same pattern has the same bug. The finger left on the glass after a pinch also drags now (it was ignored), and lifting it is never a tap. A zoomed photo shows a grab cursor on a computer. |
+| 30: the zoom | `ZOOM_MAX` is 8 (was 4) in `reviewMath.js`, and a tap zooms to 5 (was 2.5). |
+| 34: Open Photos | No change. iOS gives a web page no way to open Photos at particular pictures. `photos-redirect://` opens the Photos app, where her newest saves come last in the Library. |
+
 ### Covers: the Reel's own size and its own text (part 60, Arjang Nov 29 items 26, 27)
 
 | Piece | What a port needs |

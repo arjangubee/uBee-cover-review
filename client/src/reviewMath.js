@@ -93,13 +93,14 @@ export function spotifyEmbedUrl(link) {
   return m ? `https://open.spotify.com/embed/${m[1]}/${m[2]}` : null;
 }
 
-// ---------- The magnifier (1.7), on the original's zoom state: { scale 1 to 4, x and y: the zoom center in % } ----------
-export const ZOOM_MAX = 4;
+// ---------- The magnifier (1.7), on the original's zoom state: { scale 1 to 8, x and y: the zoom center in % } ----------
+// 1.40.0 part 61 (Arjang Nov 29 item 30): twice the zoom, 8 where it was 4.
+export const ZOOM_MAX = 8;
 export const ZOOM_SNAP = 1.08; // the original lets go of anything under 1.08
 export const ZOOM_REST = { scale: 1, x: 50, y: 50 };
 const pct = (v) => Math.min(100, Math.max(0, v));
 
-/** A pinch or wheel step to a raw scale. Clamped to 1..4; from rest the zoom centers on the pinch point. */
+/** A pinch or wheel step to a raw scale. Clamped to 1..8; from rest the zoom centers on the pinch point. */
 export function zoomTo(z, raw, at) {
   const scale = Math.min(ZOOM_MAX, Math.max(1, raw));
   const fromRest = z.scale <= 1 && at;

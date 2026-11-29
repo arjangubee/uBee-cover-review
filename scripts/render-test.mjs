@@ -389,9 +389,10 @@ check("a song's Spotify link becomes the original's embed, and nothing else gets
     assert(spotifyEmbedUrl(bad) === null, `${bad} should get no player`);
 });
 // ---------- v1.7: the magnifier, on the original's zoom state (scale 1 to 4, a zoom center in %) ----------
-check("a pinch zooms between 1 and 4, centered where it started", () => {
-  const z = zoomTo(ZOOM_REST, 5, { x: 30, y: 140 });
-  assert(z.scale === 4 && z.x === 30 && z.y === 100, JSON.stringify(z));
+check("a pinch zooms between 1 and 8 (4 before part 61, Arjang Nov 29 item 30), centered where it started", () => {
+  const z = zoomTo(ZOOM_REST, 10, { x: 30, y: 140 });
+  assert(z.scale === 8 && z.x === 30 && z.y === 100, JSON.stringify(z));
+  assert(zoomTo(ZOOM_REST, 6, { x: 50, y: 50 }).scale === 6, "past the old 4");
   const more = zoomTo({ scale: 2, x: 30, y: 60 }, 3, { x: 80, y: 80 });
   assert(more.scale === 3 && more.x === 30 && more.y === 60, `an already zoomed photo keeps its center: ${JSON.stringify(more)}`);
   assert(zoomTo(ZOOM_REST, 0.5, { x: 10, y: 10 }).scale === 1, "never below 1");

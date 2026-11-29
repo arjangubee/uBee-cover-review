@@ -1102,3 +1102,17 @@ input[type="range"].glassRange::-moz-range-thumb { width: 26px; height: 26px; bo
 .washChecks li.no svg { color: #f5b748; }
 .washGo { min-height: 44px; margin-top: 10px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--accent); color: #101010; font-size: 15px; font-weight: 800; }
 .washGo:disabled { opacity: 0.6; }
+/* The color pages (1.40.0 part 72, Arjang Nov 29, 3:26 PM items 3 and 4): Custom Colors, Text Color and Background Color,
+   swiped sideways. The dots say which page shows and take a tap too. */
+.colorPages { margin-top: 4px; }
+.colorPageHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.colorDots { display: flex; align-items: center; gap: 0; }
+.editor .colorDot { display: grid; place-items: center; width: 26px; min-width: 26px; height: 32px; min-height: 32px; padding: 0; border: 0; border-radius: 8px; background: none; }
+.editor .colorDot::before { content: ""; width: 7px; height: 7px; border-radius: 4px; background: rgba(255, 255, 255, 0.35); transition: width 0.18s ease, background-color 0.18s ease; }
+.editor .colorDot.on::before { width: 16px; background: #fff; }
+.colorPage { animation: colorPageIn 0.18s cubic-bezier(0.2, 0.8, 0.2, 1); }
+@keyframes colorPageIn { from { opacity: 0; transform: translateY(4px); } }
+@media (prefers-reduced-motion: reduce) { .colorPage { animation: none; } .editor .colorDot::before { transition: none; } }
+.colorPage .colorGroupLabel { display: block; margin: 4px 0 8px; color: var(--muted); font-size: 13px; font-weight: 700; letter-spacing: 0.02em; }
+.colorPage .colorGroupLabel + .hint { margin-top: 0; }
+.colorPage .colorGroup + .colorGroup { margin-top: 14px; }

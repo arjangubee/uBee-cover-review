@@ -10,7 +10,7 @@ import { OWNER_SPACE, runIn, store } from "./store.js";
 
 const REEL_ROUTES = /^\/api\/items\/(\d+)\/(?:reel-unlink|reel-style|story-framing)$/;
 const POST_ROUTES = new RegExp("^/api/items/(\\d+)/(?:style|edit|quote-toggle|photo|image-edit|swap-photo|restore-original|focus|remix-now|remix-fields"
-  + "|regen/pick|slides|slides/from|slides/generate|slides/order|slides/arrange|slides/\\d+/(?:remove|restore|fit|text))$");
+  + "|regen/pick|slide-bars|slides|slides/from|slides/generate|slides/order|slides/arrange|slides/\\d+/(?:remove|restore|fit|text))$");
 
 /** Middleware, before the item routes: a change that saves stamps its cover as it answers. */
 export function draftStamp(req, res, next) {

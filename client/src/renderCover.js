@@ -338,6 +338,8 @@ export function autoLineCount(box, measureAt) {
 
 /** True for a text box on the cover itself; a box with a slide sits on that carousel photo (1.20.0, Big Edit item 3). */
 export const onCoverPhoto = (box) => box?.slide === undefined || box?.slide === null;
+/** The cover's font, for a carousel photo's box she hasn't picked a font for (part 72); null when the box keeps its own. */
+export const slideFont = (item, box) => (box && Number.isInteger(box.slide) && !box.fontSet && item?.textFont ? item.textFont : null);
 /**
  * The text boxes a photo draws. The cover (slideAt null): the quote when it's on, then her extra boxes on the cover.
  * A carousel photo (slideAt, its place in the cover's slides): only the boxes she put on it.
@@ -352,7 +354,10 @@ export function textBoxes(item, quoteOn, slideAt = null) {
   if (slideAt === null && quoteOn && String(item.quote || "").trim()) boxes.push({ ...withDefaults(item), quote: String(item.quote), main: true });
   (Array.isArray(item.extraTexts) ? item.extraTexts : []).forEach((extra, extraIndex) => {
     const here = slideAt === null ? onCoverPhoto(extra) : extra?.slide === slideAt;
-    if (extra && here && String(extra.quote || "").trim()) boxes.push({ ...withDefaults(extra), extraIndex });
+    // A carousel photo's box draws in the cover's font until she picks one for it (1.40.0 part 72, Arjang Nov 29, 3:26 PM
+    // item 1), so a carousel or reel starts in the cover's font.
+    const font = slideFont(item, extra);
+    if (extra && here && String(extra.quote || "").trim()) boxes.push({ ...withDefaults(extra), ...(font ? { textFont: font } : {}), extraIndex });
   });
   return boxes;
 }
@@ -471,7 +476,8 @@ export function carouselPlace(item, slide, cover, photo) {
   if (!hasCarousel(item) || !cover || !photo) return null;
   const frameA = frameAspectOf(cover.w, cover.h);
   const fit = slide ? slideFitOf(slide, frameA, photo.w / photo.h) : "fill";
-  return { frameA, fit, ...placeInFrame(photo.w, photo.h, frameA, fit, item.barColor || "#000000", slide ? slide.focus : item.coverFocus) };
+  // A photo's own background color first (1.40.0 part 72), then the carousel's, then black.
+  return { frameA, fit, ...placeInFrame(photo.w, photo.h, frameA, fit, (slide && slide.barColor) || item.barColor || "#000000", slide ? slide.focus : item.coverFocus) };
 }
 
 /**

@@ -99,6 +99,9 @@ export function cleanTextBoxes(list, stored = [], slideCount = 0) {
     delete box.extraTexts; delete box.barColor; delete box.textNegative;
     if (typeof b.textColor === "string" && HEX.test(b.textColor)) box.textColor = b.textColor.toUpperCase();
     if (fontOk(b.textFont)) box.textFont = b.textFont; // her own fonts too (1.20.0)
+    // A carousel photo's box follows the cover's font until she picks one for it (1.40.0 part 72, Arjang Nov 29, 3:26 PM
+    // item 1): fontSet marks her pick.
+    if (b.fontSet === true && Number.isInteger(b.slide)) box.fontSet = true;
     if (ALIGNS.includes(b.textAlign)) box.textAlign = b.textAlign;
     setNumbers(box, b, (Array.isArray(stored) ? stored : [])[i]);
     return box;
@@ -824,7 +827,8 @@ export function registerFull(app, upload) {
     const item = mustItem(req, res); if (!item) return;
     const order = Array.isArray(req.body.order) ? req.body.order.map(Number) : [];
     const active = (item.slides || []).filter((s) => !s.deletedAt);
-    order.forEach((from, to) => { if (active[from]) active[from].position = to; });
+    // A photo that moves is marked (1.40.0 part 72): a background color picked on a photo before it doesn't carry onto it.
+    order.forEach((from, to) => { const s = active[from]; if (s) { if ((s.position ?? from) !== to) s.reorderedAt = Date.now(); s.position = to; } });
     store.saveDb();
     res.json({ item });
   });
@@ -892,13 +896,32 @@ export function registerFull(app, upload) {
     store.saveDb();
     res.json({ item });
   });
+  // A photo's own background color (1.40.0 part 72, Arjang Nov 29, 3:26 PM item 3): the color of the bars around a carousel
+  // photo shown whole. { bars: [{ at, color }] }, each a slide's place and a #RRGGBB, or null to follow the carousel's
+  // color again. The page works out which photos a pick reaches (this one and the ones after it, unless they were moved).
+  app.post("/api/items/:id/slide-bars", (req, res) => {
+    const item = mustItem(req, res); if (!item) return;
+    const bars = Array.isArray(req.body?.bars) ? req.body.bars : null;
+    const slides = item.slides || [];
+    if (!bars || !bars.length || bars.length > 40) return res.status(400).json({ error: "Send the photos and their colors." });
+    if (bars.some((b) => !b || !Number.isInteger(b.at) || !slides[b.at] || (b.color !== null && !(typeof b.color === "string" && HEX.test(b.color))))) {
+      return res.status(400).json({ error: "Each photo needs its place in the carousel and a color like #1A2B3C, or null." });
+    }
+    for (const b of bars) {
+      if (b.color === null) delete slides[b.at].barColor;
+      else slides[b.at].barColor = b.color.toUpperCase();
+    }
+    store.saveDb();
+    res.json({ item });
+  });
   app.post("/api/items/:id/slides/arrange", (req, res) => {
     const item = mustItem(req, res); if (!item) return;
     const ats = Array.isArray(req.body?.ats) ? req.body.ats.map(Number) : null;
     const active = (item.slides || []).map((s, at) => (s.deletedAt ? null : at)).filter((at) => at !== null);
     const same = ats && ats.length === active.length && new Set(ats).size === ats.length && ats.every((at) => active.includes(at));
     if (!same) return res.status(400).json({ error: "Send every photo in the carousel once, in the new order." });
-    ats.forEach((at, i) => { item.slides[at].position = i; });
+    const was = active.map((at) => [at, item.slides[at].position]).sort((a, b) => (a[1] ?? 0) - (b[1] ?? 0) || a[0] - b[0]).map(([at]) => at);
+    ats.forEach((at, i) => { if (was[i] !== at) item.slides[at].reorderedAt = Date.now(); item.slides[at].position = i; }); // part 72
     store.saveDb();
     res.json({ item });
   });

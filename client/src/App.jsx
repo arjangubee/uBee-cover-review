@@ -548,6 +548,7 @@ export default function App({ onScreen, onView } = {}) {
     for (const sl of ch.slides || []) item = (await post(`/api/items/${itemId}/slides/${sl.at}/${sl.state === "removed" ? "remove" : "restore"}`)).item; // 1.37.0
     if (ch.arrange) item = (await post(`/api/items/${itemId}/slides/arrange`, { ats: ch.arrange })).item; // Reorder (1.40.0 part 38)
     if (ch.slideFit) item = (await post(`/api/items/${itemId}/slides/${ch.slideFit.at}/fit`, { fit: ch.slideFit.fit })).item; // 1.40.0 part 39
+    if (ch.slideBars) item = (await post(`/api/items/${itemId}/slide-bars`, { bars: ch.slideBars })).item; // a photo's own background (part 72)
     // A skip, taken back or made again (1.40.0, Quill #1410): the server moves the cover, so its place holds after a reload.
     if (ch.unskip || ch.skip) {
       if (ch.unskip) await post(`/api/items/${itemId}/unskip`, { previous: ch.unskip });
@@ -1287,12 +1288,30 @@ export default function App({ onScreen, onView } = {}) {
   });
   // The carousel's frame (1.40.0 part 39): her bar color for the whole carousel, and one photo's fit. Each is its own step
   // for Undo, and shows in the editor right away.
-  const pickBarColor = (hex) => attempt(async () => {
+  // every: the swap on the bars (part 67) is for every photo, so the photos' own colors (part 72) come off with it.
+  const pickBarColor = (hex, every = false) => attempt(async () => {
     const src = draftNow.current || current;
     const was = src.barColor || "#000000";
-    if (was === hex) return;
-    setDraft((d) => (d && d.id === src.id ? { ...d, barColor: hex } : d));
-    await record("Bar color", src.id, { style: { barColor: was } }, { style: { barColor: hex } });
+    const own = every ? (src.slides || []).map((s, at) => (s.barColor ? { at, color: s.barColor } : null)).filter(Boolean) : [];
+    if (was === hex && !own.length) return;
+    setDraft((d) => (d && d.id === src.id ? { ...d, barColor: hex, slides: every ? (d.slides || []).map(({ barColor, ...s }) => s) : d.slides } : d));
+    const before = { style: { barColor: was } }, after = { style: { barColor: hex } };
+    if (own.length) { before.slideBars = own; after.slideBars = own.map(({ at }) => ({ at, color: null })); }
+    await record("Bar color", src.id, before, after);
+  });
+  // A photo's background color (1.40.0 part 72, Arjang Nov 29, 3:26 PM item 3): picked on a carousel photo, it colors
+  // that photo's bars and becomes the default for every photo after it, except a photo she moved with Reorder.
+  const pickSlideBar = (at, hex) => attempt(async () => {
+    const src = draftNow.current || current;
+    const slides = src.slides || [];
+    const order = slides.map((s, i) => ({ s, i })).filter(({ s }) => !s.deletedAt).sort((a, b) => (a.s.position ?? 0) - (b.s.position ?? 0) || a.i - b.i);
+    const k = order.findIndex(({ i }) => i === at);
+    if (k < 0) return;
+    const reach = order.slice(k).filter(({ s }, n) => n === 0 || !s.reorderedAt).map(({ i }) => i);
+    const before = reach.map((i) => ({ at: i, color: slides[i].barColor || null }));
+    if (before.every((b) => b.color === hex)) return;
+    setDraft((d) => (d && d.id === src.id ? { ...d, slides: (d.slides || []).map((s, i) => (reach.includes(i) ? { ...s, barColor: hex } : s)) } : d));
+    await record("Background color", src.id, { slideBars: before }, { slideBars: reach.map((i) => ({ at: i, color: hex })) });
   });
   // Hold and drag a cropped photo (1.40.0 part 67, Arjang Nov 29, 12:38 PM item 1): it moves inside the carousel's frame as
   // her finger moves, and letting go saves where it sits, as one step for Undo.
@@ -1306,7 +1325,7 @@ export default function App({ onScreen, onView } = {}) {
   const swapBars = () => {
     const was = String(current?.barColor || "#000000").toUpperCase();
     const next = was === "#000000" ? "#FFFFFF" : "#000000";
-    pickBarColor(next);
+    pickBarColor(next, true);
     say(next === "#FFFFFF" ? "The bars are white now, on every photo." : "The bars are black now, on every photo.");
   };
   const pickSlideFit = (at, fit) => attempt(async () => {
@@ -1737,8 +1756,8 @@ export default function App({ onScreen, onView } = {}) {
     const main = effectiveStyle(draft);
     const at = draft.extraTexts.length;
     // A new text box starts in TikTok Sans Medium (1.28.0, room #1194 and #1199: Medium 500, the original's default), with
-    // the rest of the cover's look.
-    const font = (draft.status === "queue" && lookOf(paletteNow.current).textFont) || "tiktok"; // the queue's font, if she picked one (1.20.0)
+    // the rest of the cover's look. On a carousel photo it starts in the cover's font, and follows it (part 72).
+    const font = editSlide !== null ? draft.textFont || "tiktok" : (draft.status === "queue" && lookOf(paletteNow.current).textFont) || "tiktok";
     // Since part 57 a new box is at its exact size (layoutV 2), at the old default size, with no size limit and 100%.
     const box = { ...pickStyle(draft, STYLE_KEYS), textFont: font, fontWeight: 500, quote: "Your text", verticalPosition: main.verticalPosition > 55 ? 22 : 78, lineCount: 0,
       layoutV: 2, fontSize: STYLE_DEFAULTS.fontSize, opacity: 100, textAlign: "center", horizontalPosition: 50,
@@ -1799,10 +1818,13 @@ export default function App({ onScreen, onView } = {}) {
     });
     return saveChain.current;
   }
+  // A font picked in the editor saves at once (1.40.0 part 72, Arjang Nov 29, 3:26 PM item 1); the rest after a pause.
+  const saveNow = useRef(false);
   useEffect(() => {
     draftNow.current = draft;
     if (!draft) return undefined;
-    const t = setTimeout(persistDraft, 600);
+    const t = setTimeout(persistDraft, saveNow.current ? 0 : 600);
+    saveNow.current = false;
     return () => clearTimeout(t);
   }, [draft]); // eslint-disable-line react-hooks/exhaustive-deps
   // Every way out of the editor just closes it: what she changed is saved first. False keeps it open.
@@ -2007,7 +2029,8 @@ export default function App({ onScreen, onView } = {}) {
                     pickMode={pickMode} setPickMode={setPickMode} onRemoveBox={removeBox} photo={editSlide}
                     onNewBox={newBox} onAddMosaic={addMosaic} canAddBox={boxesHere(draft) < MAX_BOXES}
                     savedColors={palette.savedColors} onSaveColor={saveColor} onRemoveSavedColor={removeSavedColor}
-                    onBarColor={pickBarColor} onSlideFit={pickSlideFit} onRandomize={randomizeDraft} />
+                    onBarColor={pickBarColor} onSlideBar={pickSlideBar} onSlideFit={pickSlideFit} onRandomize={randomizeDraft}
+                    onSaveNow={() => { saveNow.current = true; }} />
                 </EditorSheet>
               )}
             </>

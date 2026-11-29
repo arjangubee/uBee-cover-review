@@ -126,6 +126,18 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: a photo's font follows the cover, and the color pages (part 72, Arjang Nov 29, 3:26 PM items 1, 3 and 4)
+
+| Piece | What a port needs |
+| --- | --- |
+| 1: a photo's font | A text box on a carousel photo draws in the cover's font (`item.textFont`) until she picks a font for it; the pick sets `fontSet: true` on that box (kept by `cleanTextBoxes` only for a box on a photo). `slideFont(item, box)` in renderCover.js answers the cover's font for such a box, and `textBoxes` uses it, so the screen, downloads and Pollen's drawings match. A new box on a photo starts in the cover's font. The editor's Font shows that font. |
+| 1: saves at once | A font picked in the editor saves right away (the autosave runs at 0 ms for that change; everything else still waits 600 ms after the last change). |
+| 3 and 4: the color pages | The Text and Background switch and the Custom colors fold are gone. The color section is three pages she swipes between: Text Color in the middle (the wheel, the photo picker, Random and the palette, on the text), Custom Colors to its left (a swipe right: Recents with the two 50% colors, and her saved Custom colors with Remove colors), Background Color to its right (a swipe left: the wheel, the photo picker where the browser has one, Random and the palette, on the bars). The title says which page it is. Three dots beside the title show the page and take a tap. A swipe counts past 40 px sideways and 1.5 times more sideways than up or down; the page still scrolls up and down. On a carousel photo with no text it opens on Background Color; otherwise on Text Color. On a photo set to Fill, Background Color says the photo has no background and to pick Bars. |
+| 3: a photo's own background | Background Color colors the bars around the photo she's on and becomes the default for every photo after it in the carousel, except a photo she moved with Reorder. Kept as `slide.barColor` (#RRGGBB). `carouselPlace` uses `slide.barColor`, then `item.barColor`, then black. `POST /api/items/:id/slide-bars { bars: [{ at, color }] }` sets each (null clears it); the page works out which photos a pick reaches and records it as one step for Undo (before: each photo's own color or null). |
+| reordered photos | `slides/order` and `slides/arrange` set `reorderedAt` on each photo whose place changes. A background pick skips photos after it that carry `reorderedAt`. |
+| the bars swap (part 67) | Holding the bars still swaps the carousel's one color, and now clears every photo's own color with it, in the same step for Undo. |
+| new fields | `fontSet` (on a text box), `barColor` and `reorderedAt` (on a slide). All nullable, no backfill. |
+
 ### Covers: a reel's text stays put, and New Reel makes a new reel (part 71, Arjang Nov 29, 12:38 PM items 7 and 8)
 
 | Piece | What a port needs |

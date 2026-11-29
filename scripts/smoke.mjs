@@ -4007,6 +4007,23 @@ try {
     const none = await fetch(`${base}/api/items/${it.id}/wash-check?slide=9`);
     assert(none.status === 404, "a photo that isn't there");
   });
+  await check("v1.40 part72 a photo's own background, the reorder mark, and a photo's font pick (Arjang Nov 29, 3:26 PM items 1 and 3)", async () => {
+    const it = await newItem("bars72.png");
+    for (const nm of ["b72-1.png", "b72-2.png", "b72-3.png"]) {
+      const f = new FormData(); f.append("slide", new Blob([PNG_1PX], { type: "image/png" }), nm);
+      await fetch(`${base}/api/items/${it.id}/slides`, { method: "POST", body: f });
+    }
+    const a = await postJson(`/api/items/${it.id}/slide-bars`, { bars: [{ at: 1, color: "#1ed760" }, { at: 2, color: "#1ED760" }] });
+    assert(a.item.slides[1].barColor === "#1ED760" && a.item.slides[2].barColor === "#1ED760" && !a.item.slides[0].barColor, `kept per photo: ${JSON.stringify(a.item.slides.map((x) => x.barColor))}`);
+    const c = await postJson(`/api/items/${it.id}/slide-bars`, { bars: [{ at: 2, color: null }] });
+    assert(!c.item.slides[2].barColor, "null clears it");
+    const bad = await fetch(`${base}/api/items/${it.id}/slide-bars`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ bars: [{ at: 9, color: "#000000" }] }) });
+    assert(bad.status === 400, "a photo that isn't there");
+    const moved = await postJson(`/api/items/${it.id}/slides/arrange`, { ats: [0, 2, 1] });
+    assert(!moved.item.slides[0].reorderedAt && moved.item.slides[1].reorderedAt && moved.item.slides[2].reorderedAt, `moved photos are marked: ${JSON.stringify(moved.item.slides.map((x) => x.reorderedAt || 0))}`);
+    const s = await postJson(`/api/items/${it.id}/style`, { extraTexts: [{ quote: "on a photo", slide: 0, textFont: "serif", fontSet: true }, { quote: "on the cover", fontSet: true }] });
+    assert(s.item.extraTexts[0].fontSet === true && s.item.extraTexts[0].textFont === "serif" && !s.item.extraTexts[1].fontSet, "a photo's font pick is kept; a cover box has no use for it");
+  });
   await check("v1.40 part71 New Reel makes a new cover from her picks, the first as its cover, as a reel draft (Arjang Nov 29, 12:38 PM item 8)", async () => {
     const a = await newItem("nr71-a.png"), b = await newItem("nr71-b.png");
     await postJson(`/api/items/${b.id}/edit`, { quote: "the first one's words" });

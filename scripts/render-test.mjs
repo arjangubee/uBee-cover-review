@@ -1,7 +1,7 @@
 // Client logic checked without a browser: the layout math that puts the quote on the posted cover where
 // the review deck shows it, the words the Approved grid uses, and the new-version check for hosted copies.
 // Run: node scripts/render-test.mjs
-import { placeInFrame, REEL_KEYS, reelView, strokeColorFor, textBlurOf, textStrokeOf, LANDSCAPE_MIN_WIDTH, autoLines, rewrapWidth, FONT_CSS, FONT_LABELS, HALF_PRESETS, PREVIEW_WIDTH, STYLE_DEFAULTS, autoLineCount, balanceLines, colorPatch, contrastPixel, coverLayout, drawCover, estimatedLineCount, insideSafeZone, lookOf, mosaicRects, normalizePlacement, presetOn, randomizeLayout, registerFonts, safeZoneFor, textBoxes, textHitBoxes, withLook } from "../client/src/renderCover.js";
+import { carouselPlace, placeInFrame, REEL_KEYS, reelView, strokeColorFor, textBlurOf, textStrokeOf, LANDSCAPE_MIN_WIDTH, autoLines, rewrapWidth, FONT_CSS, FONT_LABELS, HALF_PRESETS, PREVIEW_WIDTH, STYLE_DEFAULTS, autoLineCount, balanceLines, colorPatch, contrastPixel, coverLayout, drawCover, estimatedLineCount, insideSafeZone, lookOf, mosaicRects, normalizePlacement, presetOn, randomizeLayout, registerFonts, safeZoneFor, textBoxes, textHitBoxes, withLook } from "../client/src/renderCover.js";
 import { createHistory } from "../client/src/undo.js";
 import { globalHide, overlayOf, ownQuote, quoteShown } from "../client/src/quoteOverlay.js";
 import { aspectLabel, RANDOM_LAYOUTS, ZOOM_REST, changedFields, displayTitle, parseSong, randomEditorialLayout, spotifyEmbedUrl, starsFor, storyCrop, valueForStars, zoomPan, zoomSettle, zoomTo } from "../client/src/reviewMath.js";
@@ -1018,6 +1018,17 @@ check("v1.40 part71 a reel's text is the cover's on every photo, in the same spo
   const reel = textBoxes({ ...item, reelText: true }, true, 0), cover = textBoxes(item, true, null);
   const spots = (boxes) => JSON.stringify(boxes.map((b) => [b.quote, b.horizontalPosition, b.verticalPosition, Boolean(b.main), b.extraIndex ?? null]));
   assert(reel.length === 2 && spots(reel) === spots(cover), `the reel's photo draws the cover's text in the same spots: ${spots(reel)}`);
+});
+
+check("v1.40 part72 a carousel photo's box follows the cover's font until she picks one, and a photo's own background (Arjang Nov 29, 3:26 PM items 1 and 3)", () => {
+  const item = { textFont: "serif", quote: "q", extraTexts: [{ quote: "a", slide: 0, textFont: "tiktok" }, { quote: "b", slide: 0, textFont: "mono", fontSet: true }, { quote: "c", textFont: "tiktok" }] };
+  const onPhoto = textBoxes(item, true, 0);
+  assert(onPhoto[0].textFont === "serif" && onPhoto[1].textFont === "mono", `follows the cover until picked: ${onPhoto.map((b) => b.textFont)}`);
+  assert(textBoxes(item, true, null).find((b) => b.quote === "c").textFont === "tiktok", "a box on the cover keeps its own");
+  const car = { barColor: "#FFFFFF", slides: [{ mediaUrl: "/uploads/a.jpg", mediaType: "image" }] };
+  const p = carouselPlace(car, { barColor: "#1ED760", fit: "bars" }, { w: 800, h: 1000 }, { w: 1000, h: 500 });
+  const q = carouselPlace(car, { fit: "bars" }, { w: 800, h: 1000 }, { w: 1000, h: 500 });
+  assert(p.bars && JSON.stringify(p).includes("#1ED760") && JSON.stringify(q).includes("#FFFFFF"), `a photo's own color, else the carousel's: ${JSON.stringify(p)}`);
 });
 
 check("v1.40 part70 the wash check finds a location, an AI label and an AI name, and the location wash keeps the rest (Arjang Nov 29, 12:38 PM, second list item 5)", () => {

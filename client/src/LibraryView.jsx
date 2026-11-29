@@ -8,11 +8,13 @@ import TileCover from "./TileCover.jsx";
 // All covers, behind the back arrow: Queue, Approved and Passed as grids. Approved keeps Select and
 // Schedule with Pollen. Tapping a cover opens it.
 
-const TABS = [["queue", "Queue"], ["approved", "Approved"], ["rejected", "Rejected"]]; // "Rejected" officially (1.40.0 part 48, call 24)
+// Four lists (1.40.0 part 50, Damiana via Rose #1989): Queue, Approved, Skipped (the covers waiting out a skip) and
+// Rejected (the Burn pile, part 48). Her own folders follow, then + to make one.
+const TABS = [["queue", "Queue"], ["approved", "Approved"], ["skipped", "Skipped"], ["rejected", "Rejected"]];
 const ORDERS = [["random", "Random", "A new random order"], ["recent", "Recent", "The queue's own order"]];
 
 export default function LibraryView({ list, setList, items, counts, pollenOn, onOpen, onSchedule, onUpload, onClose, canClose, onSongs,
-  look = null, quoteOverlay = null, quotesUnlocked = false, loadError = null, listFailed = false, deckOrder = "random", onDeckOrder = null, onReshuffle = null }) {
+  look = null, quoteOverlay = null, quotesUnlocked = false, loadError = null, listFailed = false, deckOrder = "random", onDeckOrder = null, onReshuffle = null, folders = [], onNewFolder = null, onEditFolder = null }) {
   // Each preview shows its text the way its cover does (1.20.0, Big Edit item 19): the overlay rule, and the queue's look.
   const tile = (item) => {
     const it = withLook(item, look);
@@ -31,13 +33,25 @@ export default function LibraryView({ list, setList, items, counts, pollenOn, on
           <input type="file" accept="image/*" multiple hidden onChange={(e) => { const files = [...e.target.files]; e.target.value = ""; if (files.length) onUpload(files); }} />
         </label>
       </header>
-      <div className="modeSwitch three" role="tablist" aria-label="Which covers">
-        {TABS.map(([id, name]) => (
-          <button type="button" key={id} role="tab" aria-selected={list === id} className={list === id ? "on" : ""} onClick={() => setList(id)}>
-            {name}{counts ? ` (${counts[id] ?? 0})` : ""}
+      <div className="listTabs" role="tablist" aria-label="Which covers">
+        {[...TABS, ...folders.map((f) => [`folder:${f.id}`, f.name])].map(([id, name]) => (
+          <button type="button" key={id} role="tab" aria-selected={list === id} className={list === id ? "on" : ""} onClick={() => setList(id)}
+            ref={list === id ? (el) => el?.scrollIntoView?.({ block: "nearest", inline: "nearest" }) : undefined}>
+            {name}{counts ? <span className="tabCount">{counts[id] ?? 0}</span> : null}
           </button>
         ))}
+        {onNewFolder && <button type="button" className="newFolder" onClick={onNewFolder} aria-label="New folder"><Icon name="plus" size={18} /></button>}
       </div>
+      {list.startsWith("folder:") && (() => {
+        const f = folders.find((x) => `folder:${x.id}` === list);
+        return f ? (
+          <div className="folderBar">
+            <p className="hint">{f.keywords}</p>
+            {onEditFolder && <button type="button" className="linkBtn" onClick={() => onEditFolder(f)}>Edit</button>}
+          </div>
+        ) : null;
+      })()}
+      {list === "skipped" && <p className="hint folderBar">Skipped covers wait out 25 swipes, then go back into the shuffle. They're still in the queue.</p>}
       {/* The deck's order (1.40.0 part 18, room #1583): Random shuffles the deck, Recent keeps the queue's order. */}
       {list === "queue" && onDeckOrder && (
         <div className="deckOrder" role="radiogroup" aria-label="Deck order">
@@ -58,7 +72,8 @@ export default function LibraryView({ list, setList, items, counts, pollenOn, on
       {loadError /* 1.27.1: a call that didn't load says so and stays until it does, never an empty list */}
       {!items.length && !listFailed && (
         <div className="emptyState">
-          <p>{list === "queue" ? "Nothing to review right now." : list === "approved" ? "No approved covers yet." : "Nothing rejected yet."}</p>
+          <p>{list === "queue" ? "Nothing to review right now." : list === "approved" ? "No approved covers yet." : list === "skipped" ? "Nothing skipped right now."
+            : list === "rejected" ? "Nothing rejected yet." : "No covers match this folder's keywords yet."}</p>
           {list === "queue" && <p className="hint">Add photos here, or ask your Muse to bring in your Drive photos. No connectors needed.</p>}
         </div>
       )}

@@ -15,6 +15,7 @@ import LibraryView from "./LibraryView.jsx";
 import RemixSheet from "./RemixSheet.jsx";
 import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu, FormatMenu } from "./QueuePicker.jsx";
 import ReorderTheater from "./ReorderTheater.jsx";
+import FolderSheet from "./FolderSheet.jsx";
 import ShuffleTheater from "./ShuffleTheater.jsx";
 import { STYLE_DEFAULTS, canvasMeasureAt, colorPatch, ensureFonts, lookOf, normalizePlacement, randomizeLayout, registerFonts, renderCover, textBoxes, withDefaults, withLook } from "./renderCover.js";
 import { changedFields, displayTitle, valueForStars } from "./reviewMath.js";
@@ -96,6 +97,7 @@ export default function App() {
   const [reorder, setReorder] = useState(false); // the hold-and-drag reorder (1.40.0 part 38)
   const [reelPick, setReelPick] = useState(false); // New Reel's picker (1.40.0 part 44)
   const [formatAsk, setFormatAsk] = useState(false); // Single, Carousel or Reel, asked by a right swipe (1.40.0 part 45)
+  const [folderEdit, setFolderEdit] = useState(null); // a folder sheet: { folder } to edit, { folder: null } for a new one (part 50)
   // The reel's safe zone in Story view (1.40.0 part 43): on or off, and how strong, kept on this device.
   const [reelSafe, setReelSafeNow] = useState(() => {
     try { const v = JSON.parse(localStorage.getItem("cr-reel-safe") || "null"); if (v && typeof v === "object") return { on: Boolean(v.on), opacity: Number(v.opacity) || 0.6 }; } catch { /* fine */ }
@@ -1465,6 +1467,7 @@ export default function App() {
           look={look} quoteOverlay={quotesStatus?.quoteOverlay ?? null} quotesUnlocked={Boolean(quotesStatus?.unlocked)}
           onOpen={openFromLibrary} onUpload={uploadPhotos} onClose={() => setView("cover")} onSongs={symphony?.connected ? () => showSongs("library") : null}
           deckOrder={deckOrder} onDeckOrder={changeDeckOrder} onReshuffle={reshuffle}
+          folders={status?.folders || []} onNewFolder={() => setFolderEdit({ folder: null })} onEditFolder={(f) => setFolderEdit({ folder: f })}
           onSchedule={(ids, stop) => setSheet({ items: items.filter((i) => ids.includes(i.id)), stop })} loadError={loadErrorBar} listFailed={Boolean(loadError?.items)} />
       ) : (
         <>
@@ -1597,6 +1600,11 @@ export default function App() {
       {queuePick && current && view === "cover" && (
         <QueuePicker currentId={current.id} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addFromQueue} onClose={closeQueuePick}
           shapes={pickShapes} onShapes={setPickShapes} />
+      )}
+      {folderEdit && (
+        <FolderSheet folder={folderEdit.folder} onClose={() => setFolderEdit(null)}
+          onSaved={async (f) => { setFolderEdit(null); if (list !== `folder:${f.id}`) switchList(`folder:${f.id}`); else await load(); say(`${f.name} holds ${f.count} ${f.count === 1 ? "cover" : "covers"}.`); }}
+          onRemoved={async (f) => { setFolderEdit(null); if (list === `folder:${f.id}`) switchList("queue"); else await load(); say(`${f.name} is removed. Its covers stay where they were.`); }} />
       )}
       {formatAsk && current && view === "cover" && (
         <FormatMenu onSingle={pickSingle} onCarousel={() => { setFormatAsk(false); setAddMenu(true); }}

@@ -878,3 +878,33 @@ input[type="range"].glassRange::-moz-range-thumb { width: 26px; height: 26px; bo
 .rejectedPart + .rejectedPart { margin-top: 18px; }
 .rejectedHint { margin: -4px 0 10px; }
 .burnsAt { position: absolute; right: 4px; bottom: 4px; padding: 2px 6px; border-radius: 6px; background: rgba(16, 16, 16, 0.85); color: var(--text-2); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+/* All covers' lists (1.40.0 part 50): Queue, Approved, Skipped, Rejected and her folders, in one row that scrolls sideways,
+   with + at the end. A folder shows its keywords and Edit above its covers. */
+.listTabs { display: flex; gap: 8px; margin: 12px 0 12px; overflow-x: auto; scrollbar-width: none; }
+.listTabs::-webkit-scrollbar { display: none; }
+.listTabs button { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 14px; border: 1px solid transparent; border-radius: 12px; background: var(--surface); color: var(--muted); font-size: 15px; font-weight: 600; white-space: nowrap; }
+.listTabs button.on { background: var(--bg); color: #fff; border-color: #f5f5f5; }
+.tabCount { color: var(--muted); font-weight: 500; font-variant-numeric: tabular-nums; }
+.listTabs .newFolder { width: 44px; padding: 0; justify-content: center; color: var(--text-2); border: 1px dashed var(--line-strong); background: none; }
+.folderBar { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin: -4px 0 12px; }
+.folderBar .hint { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folderSheet .field + .fieldLabel { margin-top: 12px; }
+.tagGroup { margin-top: 10px; }
+.tagGroupName { display: block; margin-bottom: 6px; color: var(--muted); font-size: 13px; font-weight: 600; }
+.tagRow { display: flex; flex-wrap: wrap; gap: 6px; }
+.tagChip { min-height: 44px; padding: 0 12px; border: 1px solid var(--line-strong); border-radius: 999px; background: none; color: var(--text-2); font-size: 14px; }
+.tagChip.on { border-color: #fff; background: #fff; color: #000; }
+.folderFoot { display: flex; align-items: center; justify-content: flex-end; gap: 16px; margin-top: 16px; }
+.folderFoot .danger { margin-right: auto; color: var(--red); }
+/* Search's saved keywords (1.40.0 part 50): Save beside the field, then a chip each with its own small x. */
+.searchRow { display: flex; gap: 8px; }
+.searchRow .field { flex: 1; min-width: 0; }
+.saveKey { flex: none; min-height: 44px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 12px; background: none; color: var(--text); font-size: 15px; font-weight: 600; }
+.saveKey:disabled { color: var(--off); }
+.keyChips { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0 4px; }
+.keyChip { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: 999px; overflow: hidden; }
+.keyChip.on { border-color: #fff; background: #fff; }
+.keyChipWord { min-height: 44px; padding: 0 6px 0 14px; border: 0; background: none; color: var(--text-2); font-size: 14px; }
+.keyChip.on .keyChipWord { color: #000; font-weight: 600; }
+.keyChipX { display: grid; place-items: center; width: 36px; min-height: 44px; border: 0; background: none; color: var(--muted); }
+.keyChip.on .keyChipX { color: #555; }

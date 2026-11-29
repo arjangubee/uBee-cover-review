@@ -16,6 +16,7 @@ import { searchCovers } from "../client/src/searchCovers.js";
 import { cleanCtaLine, ctaFor } from "./captionCtas.js";
 import { pollenStatus, registerPollen, startPollenSync } from "./pollen.js";
 import { registerRemix } from "./remix.js";
+import { folderItems, foldersOf, registerFolders, skippedItems } from "./folders.js";
 import { shuffleSong } from "./songPick.js";
 import { registerBrand } from "./brand.js";
 import { SONG_SOURCES, cleanHook, cleanSongFile, matchSongClip, registerSongs } from "./songs.js";
@@ -115,7 +116,9 @@ app.get("/api/setup/status", (_req, res) => {
     },
     voiceProfile: store.settings.voiceProfile,
     setupComplete: store.settings.setupComplete,
-    counts: Object.fromEntries(["queue", "approved", "rejected"].map((st) => [st, store.db.items.filter((i) => i.status === st).length])),
+    counts: { ...Object.fromEntries(["queue", "approved", "rejected"].map((st) => [st, store.db.items.filter((i) => i.status === st).length])),
+      skipped: skippedItems().length, ...Object.fromEntries(foldersOf().map((f) => [`folder:${f.id}`, folderItems(f).length])) },
+    folders: foldersOf(),
     import: getImportStatus(),
   });
 });
@@ -163,6 +166,12 @@ app.get("/api/items", (req, res) => {
   burnSweep();
   if (status === "rejected") return res.json({ items: store.db.items.filter((i) => i.status === status).map((i) => ({ ...i, used: usedPhoto(i), burnsAt: usedPhoto(i) ? null
     : Math.max(Number(i.decidedAt) || 0, store.settings.burnClockFrom) + BURN_DAYS * 86400000 })) });
+  // Skipped and her own folders (1.40.0 part 50): views over the covers, each cover still in its own list.
+  if (status === "skipped") return res.json({ items: skippedItems() });
+  if (String(status).startsWith("folder:")) {
+    const f = foldersOf().find((x) => x.id === String(status).slice(7));
+    return f ? res.json({ items: folderItems(f), folder: f }) : res.status(404).json({ error: "folder not found" });
+  }
   if (status !== "queue") return res.json({ items: store.db.items.filter((i) => i.status === status) });
   // The queue reads in review order (1.20.1): a Drive batch sits at the front, in the order it was sent. A cover leads
   // only once its compose check passes (1.25.0, Arjang #1104): the rest wait behind, in their own order. The deck checks
@@ -442,6 +451,7 @@ app.get("/api/voice/profile", (_req, res) => res.json({ voiceProfile: store.sett
 registerBrand(app); // her colors, the queue's text lock and her fonts (1.20.0)
 registerFull(app, upload);
 registerRemix(app); // the remix menu (1.17.0)
+registerFolders(app); // Skipped, her own folders and saved keywords (1.40.0 part 50)
 
 // ---------- Downloaded songs: Symphony's folder of hook clips (1.11) ----------
 app.post("/api/songs/folder", ownerOnly); // the copy's shared music library: only its owner changes it (1.15.0)

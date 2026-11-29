@@ -3620,6 +3620,37 @@ try {
       assert(left.length === 1 && left[0].burnsAt > Date.now() + 29 * day, "a cover rejected before this landed gets the full 30 days from today");
     });
   });
+  await check("v1.40 part50 Skipped is its own list, her folders pick covers by keywords, and Search keeps her keywords (Damiana via Rose #1989)", async () => {
+    const a = await newItem("folder-a.png"), b = await newItem("folder-b.png");
+    await postJson(`/api/items/${a.id}/description`, { text: "snowy porch with a cozy sweater" });
+    await postJson(`/api/items/${b.id}/description`, { text: "beach sunset" });
+    await postJson(`/api/items/${b.id}/skip`, {});
+    const skipped = (await (await fetch(`${base}/api/items?status=skipped`)).json()).items;
+    assert(skipped.some((i) => i.id === b.id) && skipped.every((i) => i.status === "queue" && i.skippedAt), "Skipped lists the covers waiting out a skip");
+    const bad = await fetch(`${base}/api/folders`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ name: "Empty" }) });
+    assert(bad.status === 400, `a folder needs keywords: ${bad.status}`);
+    const made = (await postJson("/api/folders", { name: "Cozy winter", keywords: "snowy, sweater, fireplace" })).folder;
+    assert(made.id && made.count >= 1, `the folder counts its covers: ${JSON.stringify(made)}`);
+    let inIt = (await (await fetch(`${base}/api/items?status=folder:${made.id}`)).json()).items;
+    assert(inIt[0].id === a.id && !inIt.some((i) => i.id === b.id), "the cover matching two keywords leads; the beach isn't in it");
+    const st = await (await fetch(`${base}/api/setup/status`)).json();
+    assert(st.counts[`folder:${made.id}`] === inIt.length && typeof st.counts.skipped === "number" && st.folders.some((f) => f.id === made.id), "status counts the folder and Skipped");
+    await postJson(`/api/items/${a.id}/decide`, { decision: "rejected" });
+    inIt = (await (await fetch(`${base}/api/items?status=folder:${made.id}`)).json()).items;
+    assert(!inIt.some((i) => i.id === a.id), "a Rejected cover leaves every folder");
+    await postJson(`/api/items/${a.id}/decide`, { decision: "queue" });
+    const edited = await (await fetch(`${base}/api/folders/${made.id}`, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ keywords: "sunset" }) })).json();
+    assert(edited.folder.keywords === "sunset", "she can change its keywords");
+    assert((await (await fetch(`${base}/api/folders/${made.id}`, { method: "DELETE" })).json()).ok, "and remove it");
+    let k = await postJson("/api/search/keywords", { keyword: "Snowy" });
+    k = await postJson("/api/search/keywords", { keyword: "sunset" });
+    assert(JSON.stringify(k.keywords) === '["snowy","sunset"]', `saved keywords: ${JSON.stringify(k.keywords)}`);
+    k = await (await fetch(`${base}/api/search/keywords?keyword=snowy`, { method: "DELETE" })).json();
+    assert(JSON.stringify(k.keywords) === '["sunset"]', "its x removes it");
+    const tags = await (await fetch(`${base}/api/search/tags`)).json();
+    assert(["emotions", "things", "actions", "quotes", "songs"].every((g) => Array.isArray(tags[g])), `seed tags in groups: ${Object.keys(tags)}`);
+    await postJson(`/api/items/${b.id}/decide`, { decision: "queue" });
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

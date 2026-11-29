@@ -126,6 +126,15 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: Skipped, her own folders and saved keywords (part 50, Damiana via Rose #1989)
+
+| Piece | What a port needs |
+| --- | --- |
+| four lists | All covers' tabs are Queue, Approved, Skipped and Rejected, then her folders, then + to make one, in one row that scrolls sideways. `GET /api/items?status=skipped` answers the queued covers with `skippedAt`, newest skip first; they stay in the queue too. `/api/setup/status` counts `skipped` and each `folder:<id>`, and lists `folders`. |
+| her folders (`server/folders.js`) | Kept in `settings.coverFolders` as `{ id, name, keywords }`, at most 30. `GET/POST /api/folders`, `PUT/DELETE /api/folders/:id`. A folder needs a name (40 characters) and keywords (1000). `GET /api/items?status=folder:<id>` answers every cover that isn't Rejected and matches any keyword (`searchScore`, comma separated), most keywords matched first. Removing a folder moves no cover. The page's folder sheet has Name, Keywords, one-tap tags, and Remove folder when editing. A space with a model may pick a folder's covers with it, from the same keywords. |
+| saved keywords | `settings.savedKeywords`, at most 40, lower case. `GET/POST /api/search/keywords`, `DELETE /api/search/keywords?keyword=`. In Search, Save (or Enter) keeps what she typed as a chip with its own x; chips that are on join what she types, so they combine. |
+| seed tags | `GET /api/search/tags` answers `{ emotions, things, actions, quotes, songs }` from her covers that aren't Rejected: feelings from a fixed list found in them, frequent photo-description words (actions are the -ing ones), quote words and artists, each seen at least twice. Search shows them when nothing is typed, and the folder sheet offers them as one-tap keywords. |
+
 ### Covers: the third container and Rejected (part 48, Arjang #1928, #1933, calls 24 and 25)
 
 | Piece | What a port needs |

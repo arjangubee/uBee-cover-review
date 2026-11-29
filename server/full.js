@@ -652,9 +652,32 @@ export function registerFull(app, upload) {
       mirror: Boolean(e.mirror),
       ratio: ["original", "free", "4:5", "1:1", "9:16", "3:4", "16:9"].includes(e.ratio) ? e.ratio : "original",
       filter: ["none", "vivid", "warm", "cool", "fade", "film", "mono", "noir"].includes(e.filter) ? e.filter : "none",
+      // Collage layers (part 65): photos on top of hers, each from this app's own uploads.
+      collage: (Array.isArray(e.collage) ? e.collage : []).slice(0, 8).map((l) => {
+        if (!l || !/^(\/uploads\/|\/api\/)/.test(String(l.src || ""))) return null;
+        const lc = l.crop || {};
+        const cw = Math.min(1, Math.max(0.06, n(lc.w, 1))), chh = Math.min(1, Math.max(0.06, n(lc.h, 1)));
+        const lw = Math.min(2, Math.max(0.05, n(l.w, 0.4)));
+        return { src: String(l.src).slice(0, 500), x: Math.min(1, Math.max(-lw, n(l.x, 0.3))), y: Math.min(1, Math.max(-2, n(l.y, 0.3))), w: lw,
+          crop: { x: Math.min(1 - cw, Math.max(0, n(lc.x, 0))), y: Math.min(1 - chh, Math.max(0, n(lc.y, 0))), w: cw, h: chh },
+          aspect: Math.min(20, Math.max(0.05, n(l.aspect, 1))) };
+      }).filter(Boolean),
       editedAt: Date.now(),
     };
   }
+  // A photo for a collage layer (part 65): her own upload, or a copy of a queue or approved cover's photo. It lives in
+  // this app's uploads, so the editor's canvas can read it and a later edit still finds it.
+  app.post("/api/collage-photo", upload.single("photo"), async (req, res) => {
+    const drop = () => { if (req.file?.path) rmSync(req.file.path, { force: true }); };
+    if (req.file) {
+      if (!String(req.file.mimetype).startsWith("image/")) { drop(); return res.status(400).json({ error: "A collage takes photos. Pick a photo, not a video." }); }
+      return res.json({ url: `/uploads/${req.file.filename}` });
+    }
+    const from = store.getItem(req.body?.fromItemId);
+    if (!from || !["queue", "approved"].includes(from.status) || !from.imageUrl) return res.status(400).json({ error: "Pick a cover from the queue or approved." });
+    try { res.json({ url: await photoAsSlide(from) }); }
+    catch (e) { res.status(502).json({ error: `The photo didn't come through: ${e.message}. Try again.` }); }
+  });
 
   // Save image edit notes/adjustments: saveimageedit in the original.
   app.post("/api/items/:id/image-edit", (req, res) => {

@@ -17,7 +17,7 @@ import { HOUSE, contrastOf, hexToHsv, pickHouseColor, randomTextColor, randomWhe
 import { LAYOUT_V, MARGIN_X, MARGIN_Y, REEL_SAFE, coverFrameAspect, editorialLayout, seededRand, textArea } from "../client/src/editorialLayout.js";
 import { composePasses, driveLinkFor, pickScore, rankedPicks, symphonyPick, whyProblem } from "../client/src/reviewMath.js";
 import { searchCovers } from "../client/src/searchCovers.js";
-import { DEFAULT_EDIT, FULL, applyFilter, cleanEdit, dragCrop, fitRatio, isPlain, mirrorEdit, rotateEdit, turnCrop, turned } from "../client/src/photoEdit.js";
+import { DEFAULT_EDIT, FULL, applyFilter, cleanEdit, dragCrop, dragLayer, fitRatio, isPlain, layerHeight, mirrorEdit, newLayer, rotateEdit, turnCrop, turned } from "../client/src/photoEdit.js";
 import { SWIPE, WHEEL, flyFor, progressFor, releaseFor, stampFor, tiltFor, velocityOf, wheelStep } from "../client/src/swipe.js";
 
 let failed = 0;
@@ -1006,6 +1006,21 @@ check("v1.40 part64 the Pressure-Wash keeps only what draws the picture, in PNG 
   const wt = ww.buf.toString("latin1");
   assert(ww.ext === "webp" && wt.includes("VP8 ") && !wt.includes("made-by") && !wt.includes("xmpmeta") && ww.buf[20] === 0 && ww.buf.readUInt32LE(4) === ww.buf.length - 8, "WebP: EXIF and XMP off, their flags cleared, the size right");
   assert(imageKind(Buffer.from("hello there!")) === null && /^[0-9a-f]{18}\.jpg$/.test(washedName("jpg")), "only images, and names that say nothing");
+});
+
+check("v1.40 part65 collage layers: placed in the middle, moved, resized around the opposite corner, kept clean (Arjang Nov 29 item 29)", () => {
+  const l = newLayer("/uploads/a.jpg", 0.75, 800, 1000);
+  assert(l.w === 0.4 && l.x === 0.3 && Math.abs(layerHeight(l, 800, 1000) - (0.4 * 800 / 0.75) / 1000) < 1e-9 && Math.abs(l.y + layerHeight(l, 800, 1000) / 2 - 0.5) < 1e-9, `centered: ${JSON.stringify(l)}`);
+  const m = dragLayer(l, "move", 0.1, -0.05, 800, 1000);
+  assert(Math.abs(m.x - 0.4) < 1e-9 && Math.abs(m.y - (l.y - 0.05)) < 1e-9 && m.w === l.w, "a drag moves it");
+  const big = dragLayer(l, "nw", -0.1, 0, 800, 1000);
+  const h0 = layerHeight(l, 800, 1000), h1 = layerHeight(big, 800, 1000);
+  assert(Math.abs(big.w - 0.5) < 1e-9 && Math.abs(big.x + big.w - (l.x + l.w)) < 1e-9 && Math.abs(big.y + h1 - (l.y + h0)) < 1e-9, `the opposite corner stays: ${JSON.stringify(big)}`);
+  const cropped = { ...l, crop: { x: 0, y: 0, w: 0.5, h: 1 } };
+  assert(Math.abs(layerHeight(cropped, 800, 1000) - 2 * h0) < 1e-9, "a crop to half its width makes it twice as tall at the same width");
+  const c = cleanEdit({ collage: [{ src: "/uploads/b.jpg", w: 9 }, { src: "https://elsewhere.example/x.jpg" }, { src: "/api/items/3/image" }] });
+  assert(c.collage.length === 2 && c.collage[0].w === 2 && c.collage[1].src === "/api/items/3/image", `only this app's photos, sizes kept sane: ${JSON.stringify(c.collage)}`);
+  assert(!isPlain({ collage: [l] }) && isPlain({ collage: [] }), "a collage is an edit");
 });
 
 console.log(failed ? "RENDER TEST FAILED" : "RENDER TEST OK");

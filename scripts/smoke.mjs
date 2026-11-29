@@ -3927,6 +3927,21 @@ try {
       });
     } finally { hfServer.close(); }
   });
+  await check("v1.40 part65 collage: a layer's photo comes from her upload or a queue cover, and the layers are kept with the edit (Arjang Nov 29 item 29)", async () => {
+    const it = await newItem("collage65.png"), other = await newItem("collage65b.png");
+    const f = new FormData(); f.append("photo", new Blob([PNG_1PX], { type: "image/png" }), "mine.png");
+    const mine = await (await fetch(`${base}/api/collage-photo`, { method: "POST", body: f })).json();
+    assert(/^\/uploads\//.test(mine.url) && (await fetch(`${base}${mine.url}`)).ok, `her upload is kept: ${JSON.stringify(mine)}`);
+    const fromQ = await postJson("/api/collage-photo", { fromItemId: other.id });
+    assert(/^\/uploads\//.test(fromQ.url), `a queue cover's photo: ${JSON.stringify(fromQ)}`);
+    const bad = await fetch(`${base}/api/collage-photo`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ fromItemId: 999999 }) });
+    assert(bad.status === 400, "a cover that isn't there is refused");
+    const ef = new FormData();
+    ef.append("photoEdit", JSON.stringify({ source: it.imageUrl, collage: [{ src: mine.url, x: 0.1, y: 0.2, w: 0.5, aspect: 1, crop: { x: 0, y: 0, w: 1, h: 1 } }, { src: "file:///etc/passwd" }] }));
+    ef.append("photo", new Blob([TINY_JPEG], { type: "image/jpeg" }), "edited-photo.jpg");
+    const r = await (await fetch(`${base}/api/items/${it.id}/photo`, { method: "POST", body: ef })).json();
+    assert(r.item.photoEdit.collage.length === 1 && r.item.photoEdit.collage[0].src === mine.url && r.item.photoEdit.collage[0].w === 0.5, `the layers are kept, the bad one dropped: ${JSON.stringify(r.item.photoEdit.collage)}`);
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

@@ -74,6 +74,7 @@ export default function App() {
   const [regenInfo, setRegenInfo] = useState(null); // Regenerate (part 64): whether it can run here, and about how long it takes
   const [regenPick, setRegenPick] = useState(false); // the 8 new photos' picker
   const [washAsk, setWashAsk] = useState(null); // a download while a new photo is still being washed: { list, fn, waiting }
+  const [collagePick, setCollagePick] = useState(null); // Collage from the queue (part 65): { resolve } while the picker is open
   const [activeBox, setActiveBox] = useState(-1);
   const [editSlide, setEditSlide] = useState(null); // the photo the editor is on: null is the cover, a number a carousel photo (1.20.0)
   const [pickMode, setPickMode] = useState(false);
@@ -1360,6 +1361,18 @@ export default function App() {
       say(mosaics.length ? "Photo saved. The text stayed, and the face mosaics came off with the old framing." : plain ? "The original photo is back." : "Photo saved. The text stayed the same.");
     });
   };
+  // Collage (1.40.0 part 65, Arjang Nov 29 item 29): a photo to lay over hers, from her queue or her own upload. It's kept
+  // in this app's uploads, so the editor can draw it and a later edit still has it.
+  const collagePhoto = (kind, file) => new Promise((resolve, reject) => {
+    if (kind === "file") { upload("/api/collage-photo", "photo", file).then((r) => resolve(r.url), reject); return; }
+    setCollagePick({ resolve });
+  });
+  const pickCollage = async (ids) => {
+    const p = collagePick;
+    try { const r = await post("/api/collage-photo", { fromItemId: ids[0] }); setCollagePick(null); p?.resolve(r.url); return null; }
+    catch (e) { return e.message; }
+  };
+  const closeCollagePick = () => { const p = collagePick; setCollagePick(null); p?.resolve(null); };
   // Regenerate (1.40.0 part 64, Arjang Nov 29 item 29): 8 new photos of her from her prompt, made while she keeps working.
   // The slide stepper glows until they're ready; she picks any, and each joins the carousel, Pressure-Washed a moment later.
   const startRegen = async (prompt, aspect) => {
@@ -1869,11 +1882,14 @@ export default function App() {
         </main>
         {photoEditor && (
           <PhotoEditor key={`${photoEditor.itemId}-${photoEditor.at}`} sourceUrl={photoEditor.sourceUrl} initial={photoEditor.initial} label={photoEditor.label}
-            onCancel={closePhotoEditor} onSave={savePhotoEdit} onMedia={photoMedia} onRegen={startRegen}
+            onCancel={closePhotoEditor} onSave={savePhotoEdit} onMedia={photoMedia} onRegen={startRegen} onCollage={collagePhoto}
             regen={regenInfo && { ...regenInfo, running: current?.regen?.status === "running", prompt: current?.regen?.prompt || current?.description || "" }}
             carousel={{ count: activeSlides.length,
               canRemove: photoEditor.at !== null || (activeSlides.length > 0 && activeSlides[0].mediaType !== "video"),
               removeNote: activeSlides.length ? "The next photo is a video, and a video can't be the cover. Reorder first." : "A cover needs its photo. Use Replace instead." }} />
+        )}
+        {collagePick && current && (
+          <QueuePicker currentId={current.id} room={1} collage onAdd={pickCollage} onClose={closeCollagePick} />
         )}
         {regenPick && current?.regen?.status === "ready" && (
           <RegenPicker regen={current.regen} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={pickRegen} onClose={() => setRegenPick(false)} />

@@ -40,6 +40,7 @@ const PATHS = {
   mirror: <><path d="M12 3v18" strokeDasharray="2 2.5" /><path d="M9 7 4 17h5z" /><path d="M15 7l5 10h-5z" /></>,
   resize: <><rect x="4" y="4" width="16" height="16" rx="2" /><path d="M8 13v3h3" /><path d="M16 11V8h-3" /><path d="M8 16l8-8" /></>,
   filter: <><circle cx="9" cy="9.5" r="5" /><circle cx="15" cy="9.5" r="5" /><circle cx="12" cy="14.5" r="5" /></>,
+  collage: <><rect x="3.5" y="3.5" width="11" height="13" rx="1.8" /><rect x="9.5" y="8.5" width="11" height="12" rx="1.8" /></>,
   photoEdit: <><rect x="3.5" y="4.5" width="13" height="12" rx="2" /><path d="M3.5 13.5l3.5-3.5 3 3 2-2 4.5 4.5" /><path d="M19.5 9v11" /><path d="M17 12h5" /><path d="M17 17.5h5" /></>,
   chevronDown: <path d="M6 9.5l6 6 6-6" />,
   copy: <><rect x="8.5" y="8.5" width="11" height="11" rx="2" /><path d="M15.5 8.5V6.5a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" /></>,

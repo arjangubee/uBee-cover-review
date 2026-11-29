@@ -216,4 +216,3 @@ export function registerRegenerate(app) {
     try { res.json({ item: clearRegen(item) }); } catch (e) { fail(res, e); }
   });
 }
-

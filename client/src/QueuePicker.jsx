@@ -125,7 +125,9 @@ export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onU
 // Shuffle (a truly random order, again on every tap) and Match (best fit to the cover's text first). Camera roll adds from
 // the phone; uBee videos waits for the Drive folders. What she adds opens in Story view, the reel editor, with no bars.
 // replace (1.40.0 part 62's Photos tool, part 63): one photo, to go in place of the photo she's on.
-export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: sharedShapes = [], onShapes: setSharedShapes, reel = null, replace = false }) {
+// collage (part 65): one photo to lay over hers in the photo editor, shown above the editor.
+export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: sharedShapes = [], onShapes: setSharedShapes, reel = null, replace = false, collage = false }) {
+  const single = replace || collage;
   const [lists, setLists] = useState(null);
   const [failed, setFailed] = useState(null);
   const [picked, setPicked] = useState([]);
@@ -160,7 +162,7 @@ export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: s
   const full = picked.length >= room;
   const toggle = (id) => {
     if (picked.includes(id)) { setPicked(picked.filter((x) => x !== id)); setNote(""); return; }
-    if (replace) { setPicked([id]); setNote(""); return; } // one photo: a new pick takes the old one's place
+    if (single) { setPicked([id]); setNote(""); return; } // one photo: a new pick takes the old one's place
     if (full) { setNote(`A carousel holds ${CAROUSEL_MAX} photos. This one has room for ${room} more.`); return; }
     setPicked([...picked, id]);
     setNote("");
@@ -260,15 +262,16 @@ export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: s
     ? [["library", "Library", ordered(byShape(all, aspects, shapes).filter(found))]]
     : [["queue", "Queue", byShape(lists.queue, aspects, shapes)], ["approved", "Approved", byShape(lists.approved, aspects, shapes)]];
   return (
-    <div className="sheetBackdrop" onClick={(e) => { if (e.target === e.currentTarget && !adding) onClose(); }}>
+    <div className={collage ? "sheetBackdrop above" : "sheetBackdrop"} onClick={(e) => { if (e.target === e.currentTarget && !adding) onClose(); }}>
       <div className="sheet qpSheet" role="dialog" aria-modal="true" aria-labelledby="pickTitle" aria-describedby="qpHint">
         <div className="qpHead">
-          <h2 id="pickTitle">{reel ? "New Reel" : replace ? "Replace With" : "Choose From Queue"}</h2>
+          <h2 id="pickTitle">{reel ? "New Reel" : replace ? "Replace With" : collage ? "Add to Collage" : "Choose From Queue"}</h2>
           <button ref={closeRef} type="button" className="iconBtn" onClick={onClose} disabled={adding} aria-label="Close"><Icon name="close" /></button>
         </div>
         <p className="hint qpHint" id="qpHint">{reel
           ? "Tap photos for the reel, in the order you want them. Each fills the reel's 9:16 frame, with no bars."
           : replace ? "Tap the photo to put in this one's place. Hold one to see it whole. The text stays, and the old photo goes back to your queue."
+            : collage ? "Tap a photo to lay it over yours. Hold one to see it whole."
             : "Tap a photo to pick it, and tap again to let it go. Hold one to see it whole. They join in the order you tap them."}</p>
         {reel && (
           <>
@@ -302,9 +305,9 @@ export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: s
           ))}
         </div>
         <div className="qpFoot">
-          <p className="hint" role="status" aria-live="polite">{note || (replace ? (picked.length ? "1 picked." : "Pick one photo.") : picked.length ? `${picked.length} of ${room} picked.` : `Pick up to ${room}.`)}</p>
+          <p className="hint" role="status" aria-live="polite">{note || (single ? (picked.length ? "1 picked." : "Pick one photo.") : picked.length ? `${picked.length} of ${room} picked.` : `Pick up to ${room}.`)}</p>
           <button type="button" className="qpAdd" disabled={!picked.length || adding} onClick={add}>
-            {replace ? (adding ? "Replacing" : "Replace") : adding ? "Adding" : picked.length ? `Add ${picked.length}` : "Add"}
+            {replace ? (adding ? "Replacing" : "Replace") : collage ? (adding ? "Adding" : "Add") : adding ? "Adding" : picked.length ? `Add ${picked.length}` : "Add"}
           </button>
         </div>
       </div>

@@ -35,7 +35,42 @@ export const FILTERS = [
 ];
 const FILTER_IDS = FILTERS.map((f) => f.id);
 
-export const DEFAULT_EDIT = { crop: FULL, rotate: 0, mirror: false, ratio: "free", filter: "none" };
+export const DEFAULT_EDIT = { crop: FULL, rotate: 0, mirror: false, ratio: "free", filter: "none", collage: [] };
+
+// Collage (1.40.0 part 65): photos laid over hers. Each layer: { src, x, y, w } in fractions of the edited photo (x and y
+// its top left, w its width), crop { x, y, w, h } in fractions of its own photo, aspect its own width over height.
+export const COLLAGE_MAX = 8;
+const LAYER_SRC = /^(\/uploads\/|\/api\/)/;
+function cleanLayer(l) {
+  if (!l || !LAYER_SRC.test(String(l.src || ""))) return null;
+  const c = l.crop || FULL;
+  const cw = clamp(num(c.w, 1), MIN_CROP, 1), chh = clamp(num(c.h, 1), MIN_CROP, 1);
+  const w = clamp(num(l.w, 0.4), 0.05, 2);
+  return { src: String(l.src), x: clamp(num(l.x, 0.3), -w, 1), y: clamp(num(l.y, 0.3), -2, 1), w,
+    crop: { x: clamp(num(c.x, 0), 0, 1 - cw), y: clamp(num(c.y, 0), 0, 1 - chh), w: cw, h: chh }, aspect: clamp(num(l.aspect, 1), 0.05, 20) };
+}
+/** A layer's height, in fractions of the edited photo's height (rw x rh), from its width, its crop and its own shape. */
+export function layerHeight(l, rw, rh) {
+  const shown = (l.crop.w * l.aspect) / l.crop.h; // the cropped layer's width over height
+  return (l.w * rw) / shown / rh;
+}
+/** A new layer in the middle of the photo, 40% across. */
+export function newLayer(src, aspect, rw, rh) {
+  const l = cleanLayer({ src, aspect, w: 0.4, x: 0.3, y: 0, crop: FULL });
+  l.y = (1 - layerHeight(l, rw, rh)) / 2;
+  return l;
+}
+/** A drag on a layer: the middle moves it; a corner resizes it, keeping its shape, around the opposite corner. */
+export function dragLayer(l, handle, dx, dy, rw, rh) {
+  if (handle === "move") return { ...l, x: l.x + dx, y: l.y + dy };
+  const h = layerHeight(l, rw, rh);
+  const grow = handle.includes("e") ? dx : -dx;
+  const w = clamp(l.w + grow, 0.05, 2);
+  const nh = h * (w / l.w);
+  const x = handle.includes("w") ? l.x + l.w - w : l.x;
+  const y = handle.includes("n") ? l.y + h - nh : l.y;
+  return { ...l, w, x, y };
+}
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const num = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
@@ -50,13 +85,14 @@ export function cleanEdit(e = {}) {
     mirror: Boolean(e.mirror),
     ratio: RATIOS.some((r) => r.id === e.ratio) ? e.ratio : "free",
     filter: FILTER_IDS.includes(e.filter) ? e.filter : "none",
+    collage: (Array.isArray(e.collage) ? e.collage : []).map(cleanLayer).filter(Boolean).slice(0, COLLAGE_MAX),
   };
 }
 
 /** True when the edit changes nothing: saving it just puts the original back. */
 export function isPlain(e) {
   const x = cleanEdit(e);
-  return x.rotate === 0 && !x.mirror && x.filter === "none" && x.crop.x < 1e-4 && x.crop.y < 1e-4 && x.crop.w > 1 - 1e-4 && x.crop.h > 1 - 1e-4;
+  return x.rotate === 0 && !x.mirror && x.filter === "none" && !x.collage.length && x.crop.x < 1e-4 && x.crop.y < 1e-4 && x.crop.w > 1 - 1e-4 && x.crop.h > 1 - 1e-4;
 }
 
 /** The photo's size once turned: a quarter turn swaps its sides. */
@@ -163,7 +199,7 @@ export function applyFilter(data, id) {
  * Draws the edited photo into a new canvas: turned, mirrored, cropped, filtered. maxSide caps the longest side (the
  * preview draws small; the saved photo keeps the crop's own pixels, up to 4096). crop: null draws the whole turned photo.
  */
-export function bakePhoto(img, edit, { maxSide = 4096, crop = undefined, doc = globalThis.document } = {}) {
+export function bakePhoto(img, edit, { maxSide = 4096, crop = undefined, doc = globalThis.document, layers = null } = {}) {
   const e = cleanEdit(edit);
   const W = img.naturalWidth || img.width, H = img.naturalHeight || img.height;
   const t = turned(W, H, e.rotate);
@@ -187,6 +223,18 @@ export function bakePhoto(img, edit, { maxSide = 4096, crop = undefined, doc = g
     const px = ctx.getImageData(0, 0, canvas.width, canvas.height);
     applyFilter(px.data, e.filter);
     ctx.putImageData(px, 0, 0);
+  }
+  // The collage's layers go on top, as they are (the filter is the photo's own). layers maps each src to its loaded image.
+  if (layers && crop !== null) {
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    const RW = canvas.width, RH = canvas.height;
+    for (const l of e.collage) {
+      const li = layers.get(l.src);
+      if (!li) continue;
+      const nw = li.naturalWidth || li.width, nh = li.naturalHeight || li.height;
+      const h = layerHeight(l, RW, RH);
+      ctx.drawImage(li, l.crop.x * nw, l.crop.y * nh, l.crop.w * nw, l.crop.h * nh, l.x * RW, l.y * RH, l.w * RW, h * RH);
+    }
   }
   return canvas;
 }

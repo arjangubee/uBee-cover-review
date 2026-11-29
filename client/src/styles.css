@@ -383,6 +383,13 @@ img { max-width: 100%; }
 .peHandle.nw::after, .peHandle.ne::after, .peHandle.sw::after, .peHandle.se::after { width: 18px; height: 18px; background: none; border: 0 solid #fff; border-radius: 0; }
 .peHandle.nw::after { left: 19px; top: 19px; border-width: 4px 0 0 4px; } .peHandle.ne::after { left: 7px; top: 19px; border-width: 4px 4px 0 0; }
 .peHandle.sw::after { left: 19px; top: 7px; border-width: 0 0 4px 4px; } .peHandle.se::after { left: 7px; top: 7px; border-width: 0 4px 4px 0; }
+/* Collage layers (part 65): each photo on hers, clipped to its own crop; the one she's on has a white edge and corners. */
+.peLayer { position: absolute; touch-action: none; cursor: move; }
+.peLayer.still { pointer-events: none; }
+.peLayerClip { position: absolute; inset: 0; overflow: hidden; }
+.peLayerClip img { position: absolute; max-width: none; display: block; -webkit-user-select: none; user-select: none; }
+.peLayer.on { outline: 1.5px solid #fff; }
+.peLayer:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
 .peControls { flex: none; min-height: 64px; display: flex; align-items: center; padding: 0 16px; }
 .peRow { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
 .peScroll { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; padding: 4px 0; touch-action: pan-x; }
@@ -642,6 +649,7 @@ button.mini, button.ghost.mini { min-height: 34px; padding: 0 12px; font-size: 1
 .state.bad { color: #ff6961; }
 .state.wait { color: var(--muted); }
 .selectBar { position: fixed; z-index: 40; left: 50%; bottom: calc(12px + var(--host-bar) + env(safe-area-inset-bottom)); transform: translateX(-50%); width: min(528px, calc(100% - 24px)); display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 10px 10px 16px; background: #141414; border: 1px solid #333; border-radius: 14px; box-shadow: 0 8px 28px rgba(0, 0, 0, 0.55); font-weight: 600; }
+.sheetBackdrop.above { z-index: 95; } /* over the photo editor (part 65) */
 .sheetBackdrop { position: fixed; inset: 0; z-index: 60; background: rgba(0, 0, 0, 0.66); display: flex; align-items: flex-end; justify-content: center; }
 .sheet { width: 100%; max-width: 560px; max-height: 92vh; overflow: auto; background: #111; border: 1px solid #2c2c2c; border-radius: 20px 20px 0 0; padding: 16px 16px calc(16px + var(--host-bar) + env(safe-area-inset-bottom)); }
 @media (min-width: 700px) { .sheetBackdrop { align-items: center; } .sheet { border-radius: 20px; padding-bottom: 20px; } }

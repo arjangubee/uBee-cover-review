@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Icon from "./icons.jsx";
 import { loadImage } from "./CoverCanvas.jsx";
-import { DEFAULT_EDIT, FILTERS, FULL, RATIOS, applyFilter, bakePhoto, cleanEdit, dragCrop, fitRatio, isPlain, mirrorEdit, ratioValue, rotateEdit, turned } from "./photoEdit.js";
+import { COLLAGE_MAX, DEFAULT_EDIT, FILTERS, FULL, RATIOS, applyFilter, bakePhoto, cleanEdit, dragCrop, dragLayer, fitRatio, isPlain, layerHeight, mirrorEdit, newLayer, ratioValue, rotateEdit, turned } from "./photoEdit.js";
 
 // The photo editor (1.40.0 part 62, Arjang Nov 29 item 29): the tool row left of the pencil opens it on the photo she's
 // on, the cover's own photo or a carousel photo. Crop dims the rest of the photo and has sides and corners to drag, with
@@ -15,6 +15,7 @@ const TOOLS = [
   { id: "mirror", label: "Mirror", icon: "mirror", action: true },
   { id: "resize", label: "Resize", icon: "resize" },
   { id: "filter", label: "Filter", icon: "filter" },
+  { id: "collage", label: "Collage", icon: "collage" }, // part 65: photos laid over hers
   { id: "regen", label: "Regenerate", icon: "sparkle" }, // part 64: new photos of her from Higgsfield
   { id: "photos", label: "Photos", icon: "photoAdd" }, // part 63: Add, Remove, Replace
   { id: "reorder", label: "Reorder", icon: "reorder", action: true }, // part 63: the hold-and-drag reorder
@@ -25,7 +26,8 @@ const PREVIEW_SIDE = 1600;
 // carousel (part 63): { count, canRemove, removeNote } for the Photos tool. onMedia(kind, file) runs Add, Remove, Replace
 // (from the queue, or a file) and Reorder; they act on the carousel, so they wait until her photo edit is saved or reset.
 // regen (part 64): { ready, problem, etaSeconds, running, prompt } and onRegen(prompt, aspect) start 8 new photos.
-export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSave, carousel = null, onMedia = null, regen = null, onRegen = null }) {
+// onCollage(kind, file) (part 65): "queue" or "file", answers the new layer's photo address, or null.
+export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSave, carousel = null, onMedia = null, regen = null, onRegen = null, onCollage = null }) {
   const [img, setImg] = useState(null);
   const [failed, setFailed] = useState(false);
   const [edit, setEdit] = useState(() => cleanEdit({ ...DEFAULT_EDIT, ...(initial || {}) }));
@@ -39,6 +41,11 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
   const fileRef = useRef(null);
   const [replacing, setReplacing] = useState(false);
   const [prompt, setPrompt] = useState(() => regen?.prompt || "");
+  const [selected, setSelected] = useState(null); // the collage layer she's on
+  const [layerCrop, setLayerCrop] = useState(null); // the collage layer being cropped
+  const [layerImgs, setLayerImgs] = useState(() => new Map());
+  const [adding, setAdding] = useState(false);
+  const layerFile = useRef(null);
   const [sending, setSending] = useState(false);
   const [note, setNote] = useState("");
 
@@ -47,6 +54,18 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
     loadImage(sourceUrl).then((i) => live && setImg(i)).catch(() => live && setFailed(true));
     return () => { live = false; };
   }, [sourceUrl]);
+  // Every collage photo, loaded, for the bake.
+  const layerSrcs = edit.collage.map((l) => l.src).join("|");
+  useEffect(() => {
+    let live = true;
+    const srcs = [...new Set(edit.collage.map((l) => l.src))].filter((x) => !layerImgs.has(x));
+    if (!srcs.length) return undefined;
+    Promise.all(srcs.map((x) => loadImage(x).then((i) => [x, i]).catch(() => null))).then((got) => {
+      if (!live) return;
+      setLayerImgs((m) => { const n = new Map(m); got.filter(Boolean).forEach(([k, v]) => n.set(k, v)); return n; });
+    });
+    return () => { live = false; };
+  }, [layerSrcs]); // eslint-disable-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const el = stageRef.current;
     if (!el) return undefined;
@@ -57,7 +76,8 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
     return () => ro.disconnect();
   }, []);
   useEffect(() => {
-    const onKey = (e) => { if (e.key === "Escape") { e.stopPropagation(); e.preventDefault(); onCancel(); } };
+    // Escape closes the editor, unless a picker sits over it (the collage's), which closes first.
+    const onKey = (e) => { if (e.key === "Escape" && !document.querySelector(".sheetBackdrop.above")) { e.stopPropagation(); e.preventDefault(); onCancel(); } };
     window.addEventListener("keydown", onKey, true);
     doneRef.current?.focus({ preventScroll: true });
     return () => window.removeEventListener("keydown", onKey, true);
@@ -86,6 +106,11 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
   const full = { w: t.w * k, h: t.h * k, left: -region.x * t.w * k, top: -region.y * t.h * k };
   const box = { left: edit.crop.x * full.w, top: edit.crop.y * full.h, width: edit.crop.w * full.w, height: edit.crop.h * full.h };
   const want = edit.ratio === "free" ? null : ratioValue(edit.ratio, t.w, t.h);
+  // A collage layer's own crop (part 65): its whole photo fit in the stage, with its box.
+  const cropLayer = layerCrop !== null ? edit.collage[layerCrop] : null;
+  const cropImg = cropLayer ? layerImgs.get(cropLayer.src) : null;
+  const lk = cropImg && stage.w ? Math.min(stage.w / cropImg.naturalWidth, stage.h / cropImg.naturalHeight) : 0;
+  const lfit = cropImg ? { w: cropImg.naturalWidth * lk, h: cropImg.naturalHeight * lk } : { w: 0, h: 0 };
 
   // Filter swatches: her photo, small and cropped, in each look.
   const swatches = useMemo(() => {
@@ -106,7 +131,7 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
     if (id === "rotate") setEdit((e) => rotateEdit(e, W, H));
     else if (id === "mirror") setEdit((e) => mirrorEdit(e));
     else if (id === "reorder") media("reorder");
-    else { setTool(id); setReplacing(false); }
+    else { setTool(id); setReplacing(false); setSelected(null); setLayerCrop(null); }
   }
   // Add, Remove, Replace and Reorder change the carousel itself, so an unsaved edit has to be saved or reset first.
   function media(kind, file) {
@@ -125,15 +150,61 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
     e.preventDefault();
     e.stopPropagation();
     e.currentTarget.setPointerCapture?.(e.pointerId);
-    drag.current = { id: e.pointerId, handle, x: e.clientX, y: e.clientY, from: edit.crop };
+    const from = layerCrop !== null ? edit.collage[layerCrop]?.crop : edit.crop;
+    drag.current = { id: e.pointerId, handle, x: e.clientX, y: e.clientY, from, layer: layerCrop };
   }
   function move(e) {
     const d = drag.current;
-    if (!d || d.id !== e.pointerId || !full.w) return;
+    if (!d || d.id !== e.pointerId) return;
+    if (d.kind === "layer") { moveLayer(e); return; }
+    if (d.layer !== null && d.layer !== undefined) { // a collage layer's own crop (part 65)
+      if (!lfit.w) return;
+      const crop = dragCrop(d.from, d.handle, (e.clientX - d.x) / lfit.w, (e.clientY - d.y) / lfit.h);
+      setEdit((x) => ({ ...x, collage: x.collage.map((l, i) => (i === d.layer ? { ...l, crop } : l)) }));
+      return;
+    }
+    if (!full.w) return;
     const dx = (e.clientX - d.x) / full.w, dy = (e.clientY - d.y) / full.h;
     const crop = dragCrop(d.from, d.handle, dx, dy, want, t.w, t.h);
     setEdit((x) => ({ ...x, crop }));
   }
+  // ---------- Collage layers: tap to pick one, drag to move it, a corner to resize it (part 65) ----------
+  function downLayer(e, i, handle) {
+    e.preventDefault();
+    e.stopPropagation();
+    e.currentTarget.setPointerCapture?.(e.pointerId);
+    setSelected(i);
+    setNote("");
+    drag.current = { id: e.pointerId, kind: "layer", i, handle, x: e.clientX, y: e.clientY, from: edit.collage[i] };
+  }
+  function moveLayer(e) {
+    const d = drag.current;
+    if (!d || d.id !== e.pointerId || d.kind !== "layer" || !view.w) return;
+    const l = dragLayer(d.from, d.handle, (e.clientX - d.x) / view.w, (e.clientY - d.y) / view.h, view.w, view.h);
+    setEdit((x) => ({ ...x, collage: x.collage.map((o, j) => (j === d.i ? l : o)) }));
+  }
+  async function addLayer(kind, file) {
+    if (!onCollage || adding) return;
+    if (edit.collage.length >= COLLAGE_MAX) { setNote(`A collage holds ${COLLAGE_MAX} photos on top of yours.`); return; }
+    setAdding(true);
+    setNote("");
+    try {
+      const src = await onCollage(kind, file);
+      if (!src) return;
+      const li = await loadImage(src);
+      setLayerImgs((m) => new Map(m).set(src, li));
+      const nl = newLayer(src, (li.naturalWidth || 1) / (li.naturalHeight || 1), view.w || 1, view.h || 1);
+      setEdit((x) => ({ ...x, collage: [...x.collage, nl] }));
+      setSelected(edit.collage.length);
+    } catch (err) { setNote(err.message || "That photo didn't come through."); }
+    finally { setAdding(false); }
+  }
+  const layerAct = (kind) => {
+    if (selected === null) return;
+    if (kind === "crop") { setLayerCrop(selected); return; }
+    if (kind === "front") { setEdit((x) => { const c = [...x.collage]; const [l] = c.splice(selected, 1); c.push(l); return { ...x, collage: c }; }); setSelected(edit.collage.length - 1); return; }
+    if (kind === "remove") { setEdit((x) => ({ ...x, collage: x.collage.filter((_, j) => j !== selected) })); setSelected(null); }
+  };
   function up(e) { if (drag.current?.id === e.pointerId) drag.current = null; }
   // Arrow keys move the box from a keyboard; with Shift they grow it.
   function key(e) {
@@ -150,7 +221,7 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
     try {
       const clean = cleanEdit(edit);
       if (isPlain(clean)) { await onSave({ plain: true, edit: clean }); return; }
-      const canvas = bakePhoto(img, clean);
+      const canvas = bakePhoto(img, clean, { layers: layerImgs });
       const blob = await new Promise((resolve, reject) => canvas.toBlob((b) => (b ? resolve(b) : reject(new Error("The photo couldn't be saved."))), "image/jpeg", 0.92));
       await onSave({ blob, edit: clean, width: canvas.width, height: canvas.height });
     } finally { setSaving(false); }
@@ -170,9 +241,43 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
       <div className="peStage" ref={stageRef}>
         {failed && <p className="problem peNote">The photo didn't load. Close the editor and try again.</p>}
         {!img && !failed && <p className="hint peNote">Opening the photo.</p>}
-        {img && k > 0 && (
-          <div className={boxing ? "pePhoto boxing" : "pePhoto"} style={{ width: view.w, height: view.h }}>
+        {cropLayer && lk > 0 && (
+          <div className="pePhoto boxing" style={{ width: lfit.w, height: lfit.h }}>
+            <img className="pePreview" src={cropLayer.src} alt="" draggable={false} />
+            <div className="peCrop" style={{ left: cropLayer.crop.x * lfit.w, top: cropLayer.crop.y * lfit.h, width: cropLayer.crop.w * lfit.w, height: cropLayer.crop.h * lfit.h }}
+              tabIndex={0} role="group" aria-label="Crop box for this collage photo. Drag a side or a corner, or the middle to move it."
+              onPointerDown={(e) => down(e, "move")} onPointerMove={move} onPointerUp={up} onPointerCancel={up}>
+              <span className="peGrid" aria-hidden="true" />
+              {HANDLES.map((h) => (
+                <span key={h} className={`peHandle ${h}`} aria-hidden="true" onPointerDown={(e) => down(e, h)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+              ))}
+            </div>
+          </div>
+        )}
+        {img && k > 0 && !cropLayer && (
+          <div className={boxing ? "pePhoto boxing" : "pePhoto"} style={{ width: view.w, height: view.h }}
+            onPointerDown={() => { if (tool === "collage") setSelected(null); }}>
             <div className="peFull" ref={holdPreview} style={{ width: full.w, height: full.h, left: full.left, top: full.top }} />
+            {tool === "collage" && edit.collage.map((l, i) => {
+              const lw = l.w * view.w, lh = layerHeight(l, view.w, view.h) * view.h;
+              const iw = lw / l.crop.w, ih = iw / l.aspect;
+              return (
+                <div key={`${l.src}-${i}`} className={selected === i ? "peLayer on" : "peLayer"} style={{ left: l.x * view.w, top: l.y * view.h, width: lw, height: lh }}
+                  onPointerDown={(e) => downLayer(e, i, "move")} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
+                  role="button" tabIndex={0} aria-label={`Collage photo ${i + 1}${selected === i ? ", picked" : ""}`} aria-pressed={selected === i}
+                  onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); setSelected(i); } }}>
+                  <span className="peLayerClip"><img src={l.src} alt="" draggable={false} style={{ width: iw, height: ih, left: -l.crop.x * iw, top: -l.crop.y * ih }} /></span>
+                  {selected === i && ["nw", "ne", "sw", "se"].map((h) => (
+                    <span key={h} className={`peHandle ${h}`} aria-hidden="true" onPointerDown={(e) => downLayer(e, i, h)} onPointerMove={move} onPointerUp={up} onPointerCancel={up} />
+                  ))}
+                </div>
+              );
+            })}
+            {tool !== "collage" && edit.collage.length > 0 && !boxing && edit.collage.map((l, i) => {
+              const lw = l.w * view.w, lh = layerHeight(l, view.w, view.h) * view.h, iw = lw / l.crop.w, ih = iw / l.aspect;
+              return <span key={`${l.src}-v${i}`} className="peLayer still" aria-hidden="true" style={{ left: l.x * view.w, top: l.y * view.h, width: lw, height: lh }}>
+                <span className="peLayerClip"><img src={l.src} alt="" draggable={false} style={{ width: iw, height: ih, left: -l.crop.x * iw, top: -l.crop.y * ih }} /></span></span>;
+            })}
             {boxing && (
               <div className="peCrop" style={box} tabIndex={0} role="group" aria-label="Crop box. Drag a side or a corner, or the middle to move it. Arrow keys move it; Shift and an arrow resize it."
                 onPointerDown={(e) => down(e, "move")} onPointerMove={move} onPointerUp={up} onPointerCancel={up} onKeyDown={key}>
@@ -217,6 +322,24 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
             <input ref={fileRef} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) media("replace-file", f); }} />
           </div>
         )}
+        {tool === "collage" && (
+          <div className="peRow peScroll" role="group" aria-label="Collage">
+            {layerCrop !== null ? (
+              <button type="button" className="peChip on" onClick={() => setLayerCrop(null)}>Done cropping</button>
+            ) : (
+              <>
+                {selected !== null && <>
+                  <button type="button" className="peChip" onClick={() => layerAct("crop")}><Icon name="crop" size={18} /> Crop</button>
+                  <button type="button" className="peChip" onClick={() => layerAct("front")}>To front</button>
+                  <button type="button" className="peChip" onClick={() => layerAct("remove")}><Icon name="minus" size={18} /> Remove</button>
+                </>}
+                <button type="button" className="peChip" disabled={adding} onClick={() => addLayer("queue")}><Icon name="plus" size={18} /> From your queue</button>
+                <button type="button" className="peChip" disabled={adding} onClick={() => layerFile.current?.click()}>Upload a photo</button>
+                <input ref={layerFile} type="file" accept="image/*" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) addLayer("file", f); }} />
+              </>
+            )}
+          </div>
+        )}
         {tool === "regen" && (
           <form className="peRegen" onSubmit={async (e) => {
             e.preventDefault();
@@ -247,7 +370,7 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
       </div>
       {note && <p className="hint peHint" role="status" aria-live="polite">{note}</p>}
       <nav className="peTools" role="toolbar" aria-label="Photo tools">
-        {TOOLS.filter((x) => (onMedia || !["photos", "reorder"].includes(x.id)) && (onRegen || x.id !== "regen")).map((x) => (
+        {TOOLS.filter((x) => (onMedia || !["photos", "reorder"].includes(x.id)) && (onRegen || x.id !== "regen") && (onCollage || x.id !== "collage")).map((x) => (
           <button key={x.id} type="button" className={!x.action && tool === x.id ? "peTool on" : "peTool"} onClick={() => act(x.id)}
             aria-pressed={x.action ? undefined : tool === x.id}>
             <Icon name={x.icon} size={24} /><span>{x.label}</span>

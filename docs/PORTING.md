@@ -126,6 +126,15 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: Collage in the photo editor (part 65, Arjang Nov 29 item 29)
+
+| Piece | What a port needs |
+| --- | --- |
+| the tool | Collage, between Filter and Regenerate. From your queue (the queue picker as "Add to Collage", one pick, shown over the editor) or Upload a photo adds a layer: 40% across, in the middle. Tap a layer to pick it (a white edge and 4 corners); drag it to move; a corner resizes it, keeping its shape, around the opposite corner; a tap on the photo lets it go. With one picked: Crop (its whole photo with the same crop box as the main Crop, then Done cropping), To front, Remove. Up to 8 layers. Other tools show the layers in place, without handles. |
+| `POST /api/collage-photo` | A file (`photo`, images only) or `{ fromItemId }` (a queue or approved cover; its photo is copied in as Choose From Queue does). Answers `{ url }` under `/uploads/`, so the canvas can read it and a later edit still finds it. |
+| the data | `photoEdit.collage`: up to 8 `{ src, x, y, w, crop: { x, y, w, h }, aspect }`. x, y and w are fractions of the edited photo (x and y its top left, w its width, from 0.05 to 2, and a layer may hang off the edge); crop is in fractions of the layer's own photo; aspect is its own width over height. Its height is worked out: `w * RW / ((crop.w * aspect) / crop.h) / RH`. Only `/uploads/` and `/api/` sources are kept. |
+| the bake | The photo is turned, mirrored, cropped and filtered as before, then each layer is drawn on top, cropped, in order. The filter is the photo's own; layers keep their own colors. A collage counts as an edit, so a second edit opens with the layers where she left them. |
+
 ### Covers: Regenerate, and the Pressure-Wash for new photos (part 64, Arjang Nov 29 item 29, call 46)
 
 | Piece | What a port needs |

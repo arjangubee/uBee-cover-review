@@ -350,6 +350,56 @@ img { max-width: 100%; }
 .zoomClose:focus-visible { clip-path: none; outline: 2px solid var(--ring); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { .zoomView, .zoomFrame, .zoomLayer { transition: none; } }
 
+/* ---------- The photo editor (1.40.0 part 62, Arjang Nov 29 item 29) ---------- */
+.photoEditor { position: fixed; inset: 0; z-index: 85; display: flex; flex-direction: column; background: #000; color: var(--text); touch-action: none; overscroll-behavior: none;
+  padding-bottom: calc(var(--host-bar) + env(safe-area-inset-bottom)); }
+.peTop { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 8px; height: 56px; padding: 0 8px; padding-top: env(safe-area-inset-top); }
+.peTitle { flex: 1; min-width: 0; text-align: center; font-size: 16px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.peTopEnd { display: flex; align-items: center; gap: 4px; }
+.peText { min-height: 44px; padding: 0 12px; border: 0; border-radius: 12px; background: transparent; color: var(--text); font-size: 16px; font-weight: 600; }
+.peText:disabled { color: var(--off); }
+.peDone { min-height: 36px; padding: 0 16px; border: 0; border-radius: 999px; background: var(--accent); color: #101010; font-size: 16px; font-weight: 800; }
+.peDone:disabled { opacity: 0.5; }
+.peStage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; margin: 8px 16px; }
+.peNote { margin: 0; text-align: center; }
+.pePhoto { position: relative; overflow: hidden; transition: width 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.peFull { position: absolute; transition: left 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), top 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), width 0.24s cubic-bezier(0.2, 0.8, 0.2, 1), height 0.24s cubic-bezier(0.2, 0.8, 0.2, 1); }
+.pePreview { display: block; width: 100%; height: 100%; }
+/* The box: everything outside it dims, the photo inside stays bright. */
+.peCrop { position: absolute; border: 1.5px solid #fff; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, 0.6); cursor: move; touch-action: none; }
+.peCrop:focus-visible { outline: 2px solid var(--ring); outline-offset: 3px; }
+.peGrid { position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(to right, transparent calc(33.333% - 0.5px), rgba(255, 255, 255, 0.45) calc(33.333% - 0.5px), rgba(255, 255, 255, 0.45) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px), transparent calc(66.666% - 0.5px), rgba(255, 255, 255, 0.45) calc(66.666% - 0.5px), rgba(255, 255, 255, 0.45) calc(66.666% + 0.5px), transparent calc(66.666% + 0.5px)),
+    linear-gradient(to bottom, transparent calc(33.333% - 0.5px), rgba(255, 255, 255, 0.45) calc(33.333% - 0.5px), rgba(255, 255, 255, 0.45) calc(33.333% + 0.5px), transparent calc(33.333% + 0.5px), transparent calc(66.666% - 0.5px), rgba(255, 255, 255, 0.45) calc(66.666% - 0.5px), rgba(255, 255, 255, 0.45) calc(66.666% + 0.5px), transparent calc(66.666% + 0.5px)); }
+/* Each handle is a 44 px target; the mark it shows is a corner or a short bar. */
+.peHandle { position: absolute; width: 44px; height: 44px; margin: -22px 0 0 -22px; touch-action: none; }
+.peHandle::after { content: ""; position: absolute; background: #fff; border-radius: 2px; }
+.peHandle.n, .peHandle.s { left: 50%; cursor: ns-resize; } .peHandle.e, .peHandle.w { top: 50%; cursor: ew-resize; }
+.peHandle.n { top: 0; } .peHandle.s { top: 100%; } .peHandle.w { left: 0; } .peHandle.e { left: 100%; }
+.peHandle.n::after, .peHandle.s::after { left: 10px; width: 24px; height: 4px; top: 20px; }
+.peHandle.e::after, .peHandle.w::after { top: 10px; height: 24px; width: 4px; left: 20px; }
+.peHandle.nw { left: 0; top: 0; cursor: nwse-resize; } .peHandle.se { left: 100%; top: 100%; cursor: nwse-resize; }
+.peHandle.ne { left: 100%; top: 0; cursor: nesw-resize; } .peHandle.sw { left: 0; top: 100%; cursor: nesw-resize; }
+.peHandle.nw::after, .peHandle.ne::after, .peHandle.sw::after, .peHandle.se::after { width: 18px; height: 18px; background: none; border: 0 solid #fff; border-radius: 0; }
+.peHandle.nw::after { left: 19px; top: 19px; border-width: 4px 0 0 4px; } .peHandle.ne::after { left: 7px; top: 19px; border-width: 4px 4px 0 0; }
+.peHandle.sw::after { left: 19px; top: 7px; border-width: 0 0 4px 4px; } .peHandle.se::after { left: 7px; top: 7px; border-width: 0 4px 4px 0; }
+.peControls { flex: none; min-height: 64px; display: flex; align-items: center; padding: 0 16px; }
+.peRow { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; }
+.peScroll { justify-content: flex-start; overflow-x: auto; scrollbar-width: none; padding: 4px 0; touch-action: pan-x; }
+.peScroll::-webkit-scrollbar { display: none; }
+.peChip { flex: none; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0 16px; border: 1px solid var(--line-strong); border-radius: 999px; background: var(--surface); color: var(--text); font-size: 15px; font-weight: 600; }
+.peChip.on { border-color: var(--accent); background: var(--accent); color: #101010; }
+.peFilters { gap: 10px; }
+.peSwatch { flex: none; display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 0; border: 0; background: transparent; color: var(--text-2); font-size: 12px; font-weight: 600; }
+.peSwatch img, .peSwatchBlank { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 10px; border: 2px solid transparent; background: var(--surface); }
+.peSwatch.on { color: var(--text); }
+.peSwatch.on img, .peSwatch.on .peSwatchBlank { border-color: var(--accent); }
+.peTools { flex: none; display: flex; justify-content: space-around; gap: 4px; padding: 6px 8px 10px; border-top: 1px solid var(--line); }
+.peTool { flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 56px; padding: 6px 0; border: 0; border-radius: 12px; background: transparent; color: var(--muted); font-size: 12px; font-weight: 600; }
+.peTool.on { color: var(--accent); }
+.peTool:active { color: var(--text); }
+@media (prefers-reduced-motion: reduce) { .pePhoto, .peFull { transition: none; } }
+
 /* ---------- The editor sheet, like the original ----------
    Bottom-anchored, 56% of the screen at rest and 88% swiped up (1.8), a 1.5% black background so the review screen
    shows through. A transparent layer behind it catches taps outside, which close it and keep the edits (1.8); the

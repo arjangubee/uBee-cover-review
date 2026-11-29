@@ -16,6 +16,7 @@ import { HOUSE, contrastOf, hexToHsv, pickHouseColor, randomTextColor, randomWhe
 import { LAYOUT_V, MARGIN_X, MARGIN_Y, REEL_SAFE, coverFrameAspect, editorialLayout, seededRand, textArea } from "../client/src/editorialLayout.js";
 import { composePasses, driveLinkFor, pickScore, rankedPicks, symphonyPick, whyProblem } from "../client/src/reviewMath.js";
 import { searchCovers } from "../client/src/searchCovers.js";
+import { DEFAULT_EDIT, FULL, applyFilter, cleanEdit, dragCrop, fitRatio, isPlain, mirrorEdit, rotateEdit, turnCrop, turned } from "../client/src/photoEdit.js";
 import { SWIPE, WHEEL, flyFor, progressFor, releaseFor, stampFor, tiltFor, velocityOf, wheelStep } from "../client/src/swipe.js";
 
 let failed = 0;
@@ -956,6 +957,37 @@ check("v1.40 part60 an unlinked reel draws with its own text; a linked one draws
   assert(own.quote === "reel words" && own.showQuote === false && own.showQuoteSet === true && own.textColor === "#3D2BE6" && own.extraTexts.length === 0, JSON.stringify(own));
   assert(own.fontSize === 90 && own.imageUrl === "x.jpg", "fields the reel never set come from the post, and the photo is the same");
   assert(REEL_KEYS.includes("textBlur") && REEL_KEYS.includes("layoutV") && !REEL_KEYS.includes("quote"), "the reel keeps every text style");
+});
+
+check("v1.40 part62 the photo editor's numbers: a clean edit, frame sizes, crop drags, turns and mirrors (Arjang Nov 29 item 29)", () => {
+  assert(isPlain(DEFAULT_EDIT) && isPlain({}) && !isPlain({ rotate: 90 }) && !isPlain({ filter: "warm" }) && !isPlain({ crop: { x: 0.1, y: 0, w: 0.8, h: 1 } }), "plain means nothing changed");
+  const c = cleanEdit({ crop: { x: -1, y: 0.99, w: 0.01, h: 5 }, rotate: 45, filter: "sepia", ratio: "2:3" });
+  assert(c.crop.x === 0 && c.crop.w === 0.06 && c.crop.h === 1 && c.crop.y === 0 && c.rotate === 0 && c.filter === "none" && c.ratio === "free", JSON.stringify(c));
+  const r = fitRatio("4:5", 1000, 1000);
+  assert(Math.abs(r.w - 0.8) < 1e-9 && r.h === 1 && Math.abs(r.x - 0.1) < 1e-9, `4:5 on a square: ${JSON.stringify(r)}`);
+  const wide = fitRatio("1:1", 2000, 1000);
+  assert(Math.abs(wide.w - 0.5) < 1e-9 && wide.h === 1, `1:1 on a wide photo: ${JSON.stringify(wide)}`);
+  const moved = dragCrop({ x: 0.1, y: 0.1, w: 0.5, h: 0.5 }, "move", 0.9, -0.5);
+  assert(moved.x === 0.5 && moved.y === 0 && moved.w === 0.5, `a moved box stays on the photo: ${JSON.stringify(moved)}`);
+  const se = dragCrop(FULL, "se", -0.3, -0.2);
+  assert(Math.abs(se.w - 0.7) < 1e-9 && Math.abs(se.h - 0.8) < 1e-9 && se.x === 0 && se.y === 0, `a corner pulls two sides: ${JSON.stringify(se)}`);
+  const tiny = dragCrop(FULL, "w", 0.99, 0);
+  assert(Math.abs(tiny.w - 0.06) < 1e-9, "never under 6%");
+  const kept = dragCrop({ x: 0.1, y: 0, w: 0.8, h: 1 }, "e", -0.2, 0, 4 / 5, 1000, 1000);
+  assert(Math.abs(kept.w / kept.h - 0.8) < 1e-9, `a set shape stays: ${JSON.stringify(kept)}`);
+  const t = turnCrop({ x: 0.1, y: 0.2, w: 0.3, h: 0.4 });
+  assert(Math.abs(t.x - 0.4) < 1e-9 && Math.abs(t.y - 0.1) < 1e-9 && t.w === 0.4 && t.h === 0.3, `a quarter turn moves the box with the photo: ${JSON.stringify(t)}`);
+  assert(turned(400, 300, 90).w === 300 && turned(400, 300, 180).w === 400, "a quarter turn swaps the sides");
+  assert(rotateEdit({}, 400, 300).rotate === 90 && rotateEdit({ mirror: true }, 400, 300).rotate === 270, "Rotate turns clockwise as she sees it, mirrored too");
+  const m = mirrorEdit({ crop: { x: 0.1, y: 0, w: 0.3, h: 1 } });
+  assert(m.mirror === true && Math.abs(m.crop.x - 0.6) < 1e-9, `Mirror flips the box: ${JSON.stringify(m)}`);
+  const px = new Uint8ClampedArray([200, 100, 50, 255]);
+  applyFilter(px, "mono");
+  assert(px[0] === px[1] && px[1] === px[2], "Mono is gray");
+  const warm = applyFilter(new Uint8ClampedArray([128, 128, 128, 255]), "warm");
+  assert(warm[0] > warm[2] && warm[3] === 255, `Warm leans red, alpha kept: ${[...warm]}`);
+  const none = applyFilter(new Uint8ClampedArray([1, 2, 3, 4]), "none");
+  assert([...none].join() === "1,2,3,4", "Original changes nothing");
 });
 
 console.log(failed ? "RENDER TEST FAILED" : "RENDER TEST OK");

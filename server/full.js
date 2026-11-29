@@ -553,14 +553,42 @@ export function registerFull(app, upload) {
       if (!/^(\/uploads\/|\/api\/library\/|https?:\/\/|data:image\/)/i.test(mediaUrl)) return res.status(400).json({ error: "Send a photo file, or a photo this cover has had." });
       photo = { mediaUrl, mediaType: slide && req.body?.mediaType === "video" ? "video" : "image", title: String(req.body?.title ?? "") };
     }
-    if (slide) Object.assign(slide, { mediaUrl: photo.mediaUrl, mediaType: photo.mediaType, ...(photo.title ? { title: photo.title } : {}) });
-    else {
+    // The photo editor (1.40.0 part 62) sends what it did with the photo, and the original it started from. Any other
+    // new photo has no edit. Undo sends back what the photo had.
+    const photoEdit = cleanPhotoEdit(req.body?.photoEdit);
+    if (photoEdit) photo.photoEdit = photoEdit;
+    if (slide) {
+      Object.assign(slide, { mediaUrl: photo.mediaUrl, mediaType: photo.mediaType, ...(photo.title ? { title: photo.title } : {}) });
+      if (photoEdit) slide.photoEdit = photoEdit; else delete slide.photoEdit;
+    } else {
       item.originalImageUrl = item.originalImageUrl || item.imageUrl;
       item.imageUrl = photo.mediaUrl;
+      if (photoEdit) item.photoEdit = photoEdit; else delete item.photoEdit;
     }
     store.saveDb();
-    res.json({ item, photo: slide ? { slide: at, ...photo } : { mediaUrl: photo.mediaUrl } });
+    res.json({ item, photo: slide ? { slide: at, ...photo } : { mediaUrl: photo.mediaUrl, ...(photoEdit ? { photoEdit } : {}) } });
   });
+
+  // What the photo editor did (1.40.0 part 62): the original it started from, and the numbers to draw it again from
+  // there. Sent as JSON, or as a JSON string inside an upload.
+  const EDIT_SOURCE = /^(\/uploads\/|\/api\/library\/|https?:\/\/)/i;
+  function cleanPhotoEdit(raw) {
+    let e = raw;
+    if (typeof e === "string") { try { e = JSON.parse(e); } catch { return null; } }
+    if (!e || typeof e !== "object" || !EDIT_SOURCE.test(String(e.source || ""))) return null;
+    const n = (v, d) => (Number.isFinite(Number(v)) ? Number(v) : d);
+    const c = e.crop || {};
+    const w = Math.min(1, Math.max(0.06, n(c.w, 1))), h = Math.min(1, Math.max(0.06, n(c.h, 1)));
+    return {
+      source: String(e.source).slice(0, 2000),
+      crop: { x: Math.min(1 - w, Math.max(0, n(c.x, 0))), y: Math.min(1 - h, Math.max(0, n(c.y, 0))), w, h },
+      rotate: [0, 90, 180, 270].includes(Number(e.rotate)) ? Number(e.rotate) : 0,
+      mirror: Boolean(e.mirror),
+      ratio: ["original", "free", "4:5", "1:1", "9:16", "3:4", "16:9"].includes(e.ratio) ? e.ratio : "original",
+      filter: ["none", "vivid", "warm", "cool", "fade", "film", "mono", "noir"].includes(e.filter) ? e.filter : "none",
+      editedAt: Date.now(),
+    };
+  }
 
   // Save image edit notes/adjustments: saveimageedit in the original.
   app.post("/api/items/:id/image-edit", (req, res) => {

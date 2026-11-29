@@ -3790,6 +3790,30 @@ try {
     const r2 = await postJson("/api/items/layouts", { layouts: [{ id: mine.id, fields }] });
     assert(r2.saved[0].textColor === "#000000", "black she picked herself stays hers");
   });
+  await check("v1.40 part62 the photo editor: a photo keeps what was done to it and its original, a plain Replace Photo drops it, and Undo puts it back (Arjang Nov 29 item 29)", async () => {
+    const it = await newItem("edit62.png");
+    await postJson(`/api/items/${it.id}/edit`, { quote: "the text stays" });
+    const original = it.imageUrl;
+    const src = await fetch(`${base}/api/items/${it.id}/photo-source`);
+    assert(src.ok && (await src.arrayBuffer()).byteLength > 0, "the editor reads the photo from this app");
+    const f = new FormData();
+    f.append("photoEdit", JSON.stringify({ source: original, crop: { x: 0.1, y: 0, w: 0.8, h: 1 }, rotate: 90, mirror: true, ratio: "4:5", filter: "warm" }));
+    f.append("photo", new Blob([TINY_JPEG], { type: "image/jpeg" }), "edited-photo.jpg");
+    const r = await (await fetch(`${base}/api/items/${it.id}/photo`, { method: "POST", body: f })).json();
+    assert(r.item.imageUrl !== original && r.item.photoEdit && r.item.photoEdit.source === original && r.item.photoEdit.rotate === 90 && r.item.photoEdit.filter === "warm"
+      && r.item.quote === "the text stays" && r.photo.photoEdit, `the edit is kept with its original: ${JSON.stringify(r.item.photoEdit)}`);
+    const back = await fetch(`${base}/api/items/${it.id}/photo-source`);
+    assert(back.ok && !Buffer.from(await back.arrayBuffer()).equals(TINY_JPEG), "a second edit starts from the original, not the edited copy");
+    const bad = new FormData();
+    bad.append("photoEdit", JSON.stringify({ source: "file:///etc/passwd", rotate: 90 }));
+    bad.append("photo", new Blob([TINY_JPEG], { type: "image/jpeg" }), "x.jpg");
+    const rb = await (await fetch(`${base}/api/items/${it.id}/photo`, { method: "POST", body: bad })).json();
+    assert(!rb.item.photoEdit, "an edit with a source this app can't serve isn't kept");
+    const undo = await postJson(`/api/items/${it.id}/photo`, { mediaUrl: r.item.imageUrl, photoEdit: r.item.photoEdit });
+    assert(undo.item.photoEdit?.filter === "warm" && undo.item.photoEdit.source === original, "Undo puts the edit back with the photo");
+    const plain = await postJson(`/api/items/${it.id}/photo`, { mediaUrl: original });
+    assert(plain.item.imageUrl === original && !plain.item.photoEdit, "the original back, with no edit");
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

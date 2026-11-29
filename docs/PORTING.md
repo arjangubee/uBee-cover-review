@@ -126,6 +126,16 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the photo editor, first tools (part 62, Arjang Nov 29 item 29)
+
+| Piece | What a port needs |
+| --- | --- |
+| where | A new button in the action row, left of the pencil: "Edit the photo" (`photoEdit` icon). It opens the editor on the photo she's on: the cover's photo on slide 1, else that carousel photo. A video says the editor works on photos. |
+| the editor (`PhotoEditor.jsx`) | Full screen. Top: Cancel, the title, Reset (only once something changed), Done. A tool row at the bottom: Crop, Rotate, Mirror, Resize, Filter. Crop and Resize show the whole photo with the box on it and the rest dimmed (60% black), thirds lines, 44 px handles on the 4 sides and 4 corners, the middle drags the box, arrow keys move it and Shift plus an arrow grows it. Under Crop: Resize (opens the frame sizes) and Fit (the biggest box of the shape she has). Rotate turns a quarter clockwise as she sees it; Mirror flips left to right; both act at once. Resize: Original, Free, 4:5, 1:1, 9:16, 3:4, 16:9. Filter: Original, Vivid, Warm, Cool, Fade, Film, Mono, Noir, each shown on her own photo. The other tools show the photo as it will be. |
+| the math (`photoEdit.js`) | An edit is `{ crop: { x, y, w, h } (fractions of the turned photo), rotate: 0/90/180/270, mirror, ratio, filter }`. The photo is turned, then mirrored, then cropped, then filtered. Filters are pixel math (lookup tables plus saturation), not canvas `filter`, which Safari doesn't have. A side never goes under 6%. The saved photo keeps the crop's own pixels, up to 4096 on a side and about 16 million pixels. |
+| saving | Done draws the photo again from its original and sends it to `POST /api/items/:id/photo` (the Replace Photo route) with `slide` for a carousel photo and `photoEdit` (a JSON string: the edit plus `source`, the original's address). The server keeps it on the cover (`item.photoEdit`) or the slide (`slide.photoEdit`); a photo sent without one has none. Reset then Done sends the original back (`{ mediaUrl: source }`). One step for Undo, which sends the old photo with its old `photoEdit`. On the cover photo, face mosaics come off, as with Replace Photo. The text never changes. |
+| `GET /api/items/:id/photo-source` | `?slide=N` for a carousel photo. Serves the photo's original when it was edited before, else the photo, through the same path as `/image`, so the canvas can read it and a second crop can reach what the first one cut. |
+
 ### Covers: the magnifier's drag and twice the zoom (part 61, Arjang Nov 29 items 30, 34)
 
 | Piece | What a port needs |

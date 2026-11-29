@@ -39,7 +39,7 @@ export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLi
   );
 }
 
-export function ActionRow({ item, onRemix, onDownload, onDownloadAll, onComment, onEdit, onZoom, busy, quote }) {
+export function ActionRow({ item, onRemix, onDownload, onDownloadAll, onComment, onEdit, onZoom, onPhotoEdit, busy, quote }) {
   return (
     // Order from the original, with dislike and repost swapped (Arjang, Nov 18): download, repost, comment, then the T
     // icon (1.13.9), the magnifier (1.14.1, Arjang #790 item 2) and edit. Like, dislike and skip moved to the swipe row
@@ -50,6 +50,8 @@ export function ActionRow({ item, onRemix, onDownload, onDownloadAll, onComment,
       <button type="button" className="iconBtn act" onClick={onComment} aria-label="Write a note for the next revision"><Icon name="comment" size={28} /></button>
       {quote && <QuoteButton {...quote} />}
       <button type="button" className="iconBtn act zoomBtn" onClick={onZoom} disabled={!onZoom} aria-label="Zoom in on the photo"><Icon name="zoom" size={28} /></button>
+      {/* The photo editor (1.40.0 part 62, Arjang Nov 29 item 29), left of the pencil: crop, rotate, mirror, resize, filter. */}
+      {onPhotoEdit && <button type="button" className="iconBtn act photoEditBtn" onClick={onPhotoEdit} disabled={busy} aria-label="Edit the photo" aria-haspopup="dialog"><Icon name="photoEdit" size={28} /></button>}
       <button type="button" className="iconBtn act" onClick={onEdit} aria-label="Edit the text on the cover"><Icon name="edit" size={28} /></button>
     </div>
   );

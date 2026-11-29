@@ -528,4 +528,15 @@ export function registerPollen(app) {
     if (!item) return res.status(404).json({ error: "item not found" });
     await sendImage(item, res);
   });
+  // The photo the editor starts from (1.40.0 part 62): a photo's own original when it was edited before, else the photo
+  // itself, from this app's own address so the editor's canvas can read it. ?slide=N is a carousel photo.
+  app.get("/api/items/:id/photo-source", async (req, res) => {
+    const item = store.getItem(req.params.id);
+    if (!item) return res.status(404).json({ error: "item not found" });
+    const raw = req.query.slide;
+    const slide = raw == null || raw === "" ? null : (item.slides || [])[Number(raw)];
+    if (raw != null && raw !== "" && !slide) return res.status(404).json({ error: "slide not found" });
+    const edit = slide ? slide.photoEdit : item.photoEdit;
+    await sendImage({ imageUrl: edit?.source || (slide ? slide.mediaUrl : item.imageUrl) }, res);
+  });
 }

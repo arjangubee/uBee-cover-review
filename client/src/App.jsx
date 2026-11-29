@@ -4,6 +4,7 @@ import { ActionRow, BrandFoot, CaptionRow, ComposeCheck, NoteComposer, RateQuali
 import CoverEditor from "./CoverEditor.jsx";
 import EditorSheet from "./EditorSheet.jsx";
 import ZoomView from "./ZoomView.jsx";
+import PhotoEditor from "./PhotoEditor.jsx";
 import { imageUrlFor, loadImage } from "./CoverCanvas.jsx";
 import { photoTone, pickHouseColor, randomTextColor, seeded } from "./houseColor.js";
 import { coverFrameAspect, editorialLayout, seededRand } from "./editorialLayout.js";
@@ -67,6 +68,7 @@ export default function App() {
   const [slide, setSlide] = useState(0);
   const [draft, setDraft] = useState(null);
   const [zoom, setZoom] = useState(null); // the magnifier (1.7): { source, slideUrl } while the photo is flown up
+  const [photoEditor, setPhotoEditor] = useState(null); // the photo editor (1.40.0 part 62): the photo it's on, while open
   const [activeBox, setActiveBox] = useState(-1);
   const [editSlide, setEditSlide] = useState(null); // the photo the editor is on: null is the cover, a number a carousel photo (1.20.0)
   const [pickMode, setPickMode] = useState(false);
@@ -1228,10 +1230,15 @@ export default function App() {
   // it's the cover photo; on a carousel photo it's that photo. Quote, font, color, places, song and caption stay exactly
   // as they are. Face mosaics were placed on the old photo, so they go with it. Undo brings both back, as one step.
   const replacePhoto = (file) => attempt(() => replacePhotoNow(file, slide > 0 ? activeSlides[slide - 1] || null : null));
+  // What a photo is now, for Undo: its address, and what the photo editor did to it (part 62), so Undo puts that back too.
+  const photoNow = (src, s) => {
+    const pe = s ? s.photoEdit : src.photoEdit;
+    return { ...(s ? { slide: s.at, mediaUrl: s.mediaUrl, mediaType: s.mediaType, title: s.title ?? "" } : { mediaUrl: src.imageUrl }), ...(pe ? { photoEdit: pe } : {}) };
+  };
   // s is the carousel photo to replace, or null for the cover photo. Answers the cover as it is after.
   const replacePhotoNow = async (file, s) => {
     const src = current;
-    const before = { photo: s ? { slide: s.at, mediaUrl: s.mediaUrl, mediaType: s.mediaType, title: s.title ?? "" } : { mediaUrl: src.imageUrl } };
+    const before = { photo: photoNow(src, s) };
     say("Replacing the photo.");
     const r = await upload(`/api/items/${src.id}/photo`, "photo", file, s ? { slide: s.at } : {});
     let item = r.item;
@@ -1247,6 +1254,52 @@ export default function App() {
     bumpHistory();
     say(mosaics.length ? "Photo replaced. The text stayed, and the face mosaics came off with the old photo." : "Photo replaced. The text stayed the same.");
     return item;
+  };
+  // The photo editor (1.40.0 part 62, Arjang Nov 29 item 29): it opens on the photo she's on, from that photo's original,
+  // and Done puts the edited photo in its place behind the same text, as one step for Undo.
+  const openPhotoEditor = () => {
+    if (!current) return;
+    const s = slide > 0 ? activeSlides[slide - 1] || null : null;
+    if (s?.mediaType === "video") { say("The photo editor works on photos. This one is a video."); return; }
+    const pe = s ? s.photoEdit : current.photoEdit;
+    const v = encodeURIComponent(String(pe?.source || (s ? s.mediaUrl : current.imageUrl) || "").slice(-80));
+    setPhotoEditor({ itemId: current.id, at: s ? s.at : null, initial: pe || null,
+      sourceUrl: `/api/items/${current.id}/photo-source?${s ? `slide=${s.at}&` : ""}v=${v}`,
+      label: s ? `photo ${slide + 1}` : activeSlides.length ? "the cover photo" : "the photo" });
+  };
+  const closePhotoEditor = () => { setPhotoEditor(null); requestAnimationFrame(() => document.querySelector(".photoEditBtn")?.focus({ preventScroll: true })); };
+  const savePhotoEdit = async ({ blob, plain, edit }) => {
+    const pe = photoEditor;
+    const src = items.find((i) => i.id === pe?.itemId);
+    if (!pe || !src) return;
+    const s = pe.at === null ? null : (src.slides || [])[pe.at] || null;
+    const was = s ? s.photoEdit : src.photoEdit;
+    if (plain && !was) { closePhotoEditor(); return; } // nothing changed
+    await attempt(async () => {
+      const before = { photo: photoNow(src, s) };
+      let r;
+      if (plain) { // Reset, then Done: the original comes back as it was
+        r = await post(`/api/items/${src.id}/photo`, s ? { slide: s.at, mediaUrl: was.source, mediaType: "image", title: s.title ?? "" } : { mediaUrl: was.source });
+      } else {
+        const source = was?.source || (s ? s.mediaUrl : src.imageUrl);
+        r = await upload(`/api/items/${src.id}/photo`, "photo", new File([blob], "edited-photo.jpg", { type: "image/jpeg" }),
+          { ...(s ? { slide: s.at } : {}), photoEdit: JSON.stringify({ ...edit, source }) });
+      }
+      let item = r.item;
+      const after = { photo: r.photo };
+      // Face mosaics sit on the cover photo's old spots, so they come off with it, as with Replace Photo.
+      const mosaics = s ? [] : src.imageEdit?.mosaics || [];
+      if (mosaics.length) {
+        item = (await post(`/api/items/${src.id}/image-edit`, { mosaics: [] })).item;
+        before.imageEdit = { mosaics };
+        after.imageEdit = { mosaics: [] };
+      }
+      patchItem(item);
+      history.current.push({ label: "Edit photo", itemId: src.id, before, after });
+      bumpHistory();
+      closePhotoEditor();
+      say(mosaics.length ? "Photo saved. The text stayed, and the face mosaics came off with the old framing." : plain ? "The original photo is back." : "Photo saved. The text stayed the same.");
+    });
   };
   // Upload your own (1.40.0 part 20, room #1582, Arjang #1596): her photo goes in as this cover's photo, and with Get quote
   // on, a quote from her list for it follows, each its own step for Undo. A short note stays up while the quote is found.
@@ -1646,7 +1699,7 @@ export default function App() {
                   onDownloadAll={activeSlides.length ? downloadAll : null}
                   quote={{ on: quoteOn, locked: !quotesStatus?.unlocked, onTap: tapQuote, onHold: holdQuotes }}
                   onComment={() => { noteRef.current?.focus(); noteRef.current?.scrollIntoView({ block: "center", behavior: "smooth" }); }} onEdit={() => startEdit(-1)}
-                  onZoom={zoomable ? () => zoomRef.current?.() : null} />
+                  onZoom={zoomable ? () => zoomRef.current?.() : null} onPhotoEdit={openPhotoEditor} />
                 {remixing.length > 0 && (
                   <p className="remixMarker" role="status"><span className="loadingDot" aria-hidden="true" />
                     {remixing.length === 1 ? "Your remix is on its way. It comes next." : `${remixing.length} remixes are on their way. They come next.`}</p>
@@ -1685,6 +1738,10 @@ export default function App() {
           )}
           <BrandFoot />
         </main>
+        {photoEditor && (
+          <PhotoEditor key={`${photoEditor.itemId}-${photoEditor.at}`} sourceUrl={photoEditor.sourceUrl} initial={photoEditor.initial} label={photoEditor.label}
+            onCancel={closePhotoEditor} onSave={savePhotoEdit} />
+        )}
         {zoom && current && (
           <ZoomView item={shown} quoteOn={quoteOn} slideUrl={zoom.slideUrl} slideAt={zoom.slideAt ?? null} source={zoom.source} free={free}
             onDownloadPhoto={() => downloadPhoto(zoom)}

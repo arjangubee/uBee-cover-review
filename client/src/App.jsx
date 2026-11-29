@@ -360,7 +360,8 @@ export default function App({ onScreen, onView } = {}) {
   const drawnNow = withLook(current, look);
   // The Reel tab draws the reel's own text once it's unlinked (1.40.0 part 60, Arjang Nov 29 item 27).
   const reelOwn = Boolean(story && current?.reel?.unlinked);
-  const viewNow = reelOwn ? reelView(drawnNow) : drawnNow;
+  // In the Reel the text stays on every photo, in the same spot (part 71, Arjang Nov 29, 12:38 PM item 7).
+  const viewNow = story && drawnNow ? { ...(reelOwn ? reelView(drawnNow) : drawnNow), reelText: true } : drawnNow;
   const shown = draft && current && draft.id === current.id ? draft
     : moving && current && moving.id === current.id ? placeBox(viewNow, moving) : viewNow;
   const quoteOn = Boolean(quoteShown(shown, quotesStatus?.quoteOverlay) && quotesStatus?.unlocked) && !theater; // 1.13.9: global hide, else the post's own (on by default); off in theater mode (1.40.0 part 19)
@@ -1029,8 +1030,11 @@ export default function App({ onScreen, onView } = {}) {
       form.append("image", blob, "image.jpg");
       await api(path, { method: "POST", body: form });
     };
-    // A reel with its own text (1.40.0 part 60) is drawn a second time with that text, for the reel's own request.
-    const reel = current.reel?.unlinked ? reelView(cover) : null, reelOn = reel ? quoteOnFor(reel) : false;
+    // A reel with its own text (1.40.0 part 60) is drawn a second time with that text, for the reel's own request. A
+    // reel of more than one photo is too (part 71, item 7): its text is the cover's, on every photo in the same spot.
+    const own = Boolean(current.reel?.unlinked);
+    const reel = own || activeSlides.length ? { ...(own ? reelView(cover) : cover), reelText: true } : null;
+    const reelOn = own ? quoteOnFor(reel) : on;
     setPostSheet({
       item: current, slides: activeSlides, mode: story ? "reel" : "post",
       drawCover: async () => {
@@ -1196,6 +1200,28 @@ export default function App({ onScreen, onView } = {}) {
   const toReel = () => { setReelPick(false); setSlide(0); setStory(true); if (current) unlinkReel(current.id); };
   const addReelPhotos = async (ids) => { const why = await addFromQueue(ids); if (!why) toReel(); return why; };
   const addReelFile = async (file) => { setReelPick(false); await addSlide(file); toReel(); };
+  // New Reel in the Reel (1.40.0 part 71, Arjang Nov 29, 12:38 PM item 8): a new cover, the first photo she picks as its
+  // cover and the rest as its photos, opened in the Reel. Answers why it wasn't made, for the picker.
+  const openNewReel = async (item) => {
+    setReelPick(false);
+    setStory(true);
+    pendingOpen.current = item.id;
+    if (list !== "queue") switchList("queue"); else await load();
+    setView("cover");
+    say("Your new reel is ready. Its first photo is the cover.");
+  };
+  const makeNewReel = async (ids) => {
+    try { const { item } = await post("/api/items/new-reel", { itemIds: ids }); await openNewReel(item); return null; } catch (e) { return e.message; }
+  };
+  const makeNewReelFile = async (file) => {
+    setReelPick(false);
+    await attempt(async () => {
+      const made = (await upload("/api/items/upload", "photos", file)).created?.[0];
+      if (!made) throw new Error("That photo didn't upload. Try again.");
+      const { item } = await post(`/api/items/${made.id}/reel-unlink`, {}); // a reel draft from the start (part 69)
+      await openNewReel(item || made);
+    });
+  };
   const matchFor = async (ids) => (await post(`/api/items/${current.id}/match`, { ids })).ranked || [];
   const closeTheater = () => { setTheater(false); backToPlus(); };
   // Choose From Queue: the photos she picked join this carousel, in the order she tapped them, as one step for Undo. They
@@ -1620,6 +1646,7 @@ export default function App({ onScreen, onView } = {}) {
   function startEdit(box = -1, at) {
     if (!current) return;
     let photo = null;
+    if (story) at = null; // the Reel's text is the cover's, on every photo (part 71): it's edited on the cover's photo
     if (at !== undefined && at !== null) photo = at;
     else if (at === undefined && !story && slide > 0) {
       const s = activeSlides[slide - 1];
@@ -2051,7 +2078,7 @@ export default function App({ onScreen, onView } = {}) {
       {addMenu && current && view === "cover" && (
         <AddSlideMenu room={CAROUSEL_MAX - 1 - activeSlides.length} onFile={addSlide} onClose={closeAddMenu} onGenerate={generateSlides}
           onQueue={() => { setAddMenu(false); setQueuePick(true); }} onShuffle={() => { setAddMenu(false); setTheater(true); }} onUploadOwn={uploadOwn}
-          onNewReel={() => { setAddMenu(false); setReelPick(true); }} onSolid={addSolidSlide}
+          onNewReel={() => { setAddMenu(false); setReelPick(story ? "new" : true); }} newReelHere={story} onSolid={addSolidSlide}
           colors={[...palette.brandColors, ...palette.palette.filter((c) => !palette.brandColors.some((b) => b.hex.toUpperCase() === c.hex.toUpperCase()))]} />
       )}
       {queuePick && current && view === "cover" && (
@@ -2068,8 +2095,13 @@ export default function App({ onScreen, onView } = {}) {
           onReel={() => { setFormatAsk(false); setReelPick(true); }} onClose={() => setFormatAsk(false)} />
       )}
       {reelPick && current && view === "cover" && (
-        <QueuePicker currentId={current.id} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addReelPhotos} onClose={() => { setReelPick(false); backToPlus(); }}
-          reel={{ cover: current, onMatch: matchFor, onFile: addReelFile }} />
+        reelPick === "new" ? (
+          <QueuePicker currentId={null} room={CAROUSEL_MAX} onAdd={makeNewReel} onClose={() => { setReelPick(false); backToPlus(); }}
+            reel={{ cover: current, onMatch: matchFor, onFile: makeNewReelFile, fresh: true }} />
+        ) : (
+          <QueuePicker currentId={current.id} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addReelPhotos} onClose={() => { setReelPick(false); backToPlus(); }}
+            reel={{ cover: current, onMatch: matchFor, onFile: addReelFile }} />
+        )
       )}
       {theater && current && view === "cover" && (
         <ShuffleTheater cover={current} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addFromQueue} onClose={closeTheater}

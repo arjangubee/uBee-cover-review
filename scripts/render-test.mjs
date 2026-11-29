@@ -1009,6 +1009,17 @@ check("v1.40 part64 the Pressure-Wash keeps only what draws the picture, in PNG 
   assert(imageKind(Buffer.from("hello there!")) === null && /^[0-9a-f]{18}\.jpg$/.test(washedName("jpg")), "only images, and names that say nothing");
 });
 
+check("v1.40 part71 a reel's text is the cover's on every photo, in the same spot (Arjang Nov 29, 12:38 PM item 7)", () => {
+  const item = { quote: "the words", extraTexts: [{ quote: "cover box" }, { quote: "photo box", slide: 0 }], slides: [{ mediaUrl: "/uploads/a.jpg", textOff: true }] };
+  const post = textBoxes(item, true, 0);
+  assert(post.length === 0, "a post's photo with its text off shows none");
+  const onSlide = textBoxes({ ...item, slides: [{ mediaUrl: "/uploads/a.jpg" }] }, true, 0);
+  assert(onSlide.length === 1 && onSlide[0].quote === "photo box", "a post's photo shows its own box");
+  const reel = textBoxes({ ...item, reelText: true }, true, 0), cover = textBoxes(item, true, null);
+  const spots = (boxes) => JSON.stringify(boxes.map((b) => [b.quote, b.horizontalPosition, b.verticalPosition, Boolean(b.main), b.extraIndex ?? null]));
+  assert(reel.length === 2 && spots(reel) === spots(cover), `the reel's photo draws the cover's text in the same spots: ${spots(reel)}`);
+});
+
 check("v1.40 part70 the wash check finds a location, an AI label and an AI name, and the location wash keeps the rest (Arjang Nov 29, 12:38 PM, second list item 5)", () => {
   // A JPEG with EXIF (a camera make and a GPS directory with a latitude) and an XMP block with the AI source type.
   const tiff = Buffer.alloc(96);

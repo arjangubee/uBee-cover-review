@@ -11,7 +11,7 @@ const PEEK_MS = 350; // a press this long shows the photo whole; a shorter one i
 // Pick from shuffle. Generate takes as many photos as she sets, the ones that best match the text on the cover. Pick is
 // Choose From Queue. Add is her phone's own picker (Photo Library, Take Photo or Video, Choose File, and Google Drive under
 // Browse when its app is on the phone). Pick from shuffle swipes through the queue one photo at a time.
-export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onUploadOwn, onNewReel, onSolid = null, colors = [], onClose }) {
+export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onUploadOwn, onNewReel, newReelHere = false, onSolid = null, colors = [], onClose }) {
   const fileRef = useRef(null);
   const ownRef = useRef(null);
   const [wantQuote, setWantQuote] = useState(true);
@@ -85,9 +85,9 @@ export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onU
           </>
         )}
         {onNewReel && (
-          <button type="button" className="addSlideOption" disabled={full || generating} onClick={onNewReel}>
+          <button type="button" className="addSlideOption" disabled={(full && !newReelHere) || generating} onClick={onNewReel}>
             <Icon name="play" size={22} /> New Reel
-            <span className="optionHint">Photos for the reel, no bars</span>
+            <span className="optionHint">{newReelHere ? "A new reel. The first photo you pick is its cover" : "Photos for the reel, no bars"}</span>
           </button>
         )}
         <input ref={fileRef} type="file" accept="image/*,video/*" hidden
@@ -270,7 +270,7 @@ export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: s
           <button ref={closeRef} type="button" className="iconBtn" onClick={onClose} disabled={adding} aria-label="Close"><Icon name="close" /></button>
         </div>
         <p className="hint qpHint" id="qpHint">{reel
-          ? "Tap photos for the reel, in the order you want them. Each fills the reel's 9:16 frame, with no bars."
+          ? (reel.fresh ? "Tap photos for a new reel, in the order you want them. The first one is its cover." : "Tap photos for the reel, in the order you want them. Each fills the reel's 9:16 frame, with no bars.")
           : replace ? "Tap the photo to put in this one's place. Hold one to see it whole. The text stays, and the old photo goes back to your queue."
             : collage ? "Tap a photo to lay it over yours. Hold one to see it whole."
             : "Tap a photo to pick it, and tap again to let it go. Hold one to see it whole. They join in the order you tap them."}</p>
@@ -308,7 +308,8 @@ export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: s
         <div className="qpFoot">
           <p className="hint" role="status" aria-live="polite">{note || (single ? (picked.length ? "1 picked." : "Pick one photo.") : picked.length ? `${picked.length} of ${room} picked.` : `Pick up to ${room}.`)}</p>
           <button type="button" className="qpAdd" disabled={!picked.length || adding} onClick={add}>
-            {replace ? (adding ? "Replacing" : "Replace") : collage ? (adding ? "Adding" : "Add") : adding ? "Adding" : picked.length ? `Add ${picked.length}` : "Add"}
+            {replace ? (adding ? "Replacing" : "Replace") : collage ? (adding ? "Adding" : "Add") : reel?.fresh ? (adding ? "Making it" : "Make the reel")
+              : adding ? "Adding" : picked.length ? `Add ${picked.length}` : "Add"}
           </button>
         </div>
       </div>

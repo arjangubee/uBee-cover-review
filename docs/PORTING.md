@@ -126,6 +126,14 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: a reel's text stays put, and New Reel makes a new reel (part 71, Arjang Nov 29, 12:38 PM items 7 and 8)
+
+| Piece | What a port needs |
+| --- | --- |
+| 7: the reel's text | In the Reel, every photo draws the cover's text (the quote when it's on, and the boxes on the cover's photo), in the same spot from the first photo to the last. A photo's own boxes and its crossed T don't apply in the Reel. `textBoxes` treats every photo as the cover when the item carries `reelText: true`; the page adds it to what it shows in the Reel (the reel's own text once it's unlinked, else the post's). In the Reel the editor opens on the cover's photo, so a change lands on every photo. |
+| 7: the reel's drawings | Schedule Post draws a reel of more than one photo a second time with that text (`render?kind=reel` and `render-slide/:at?kind=reel`), as part 60 did for an unlinked reel. The server asks for the reel's own drawings when the reel is unlinked or has photos (`item.reel?.unlinked \|\| (sendSlides && photos.length > 0)` in the reel branch of schedule-post), and answers 409 "The reel wasn't drawn yet" until they're there. A one-photo reel still goes with the post's drawing. |
+| 8: New Reel in the Reel | In the Reel, the +'s New Reel says "A new reel. The first photo you pick is its cover" (it works with a full carousel too) and opens the reel picker in a new mode: every cover is there to pick, this one included, up to 20, and the button reads Make the reel. `POST /api/items/new-reel { itemIds }` makes a new queue cover: the first pick's photo is its cover and the rest are its photos in pick order (copied the way slides/from copies them); it starts with the first pick's words, song, caption, comment CTA and look (its cover-photo boxes only), `reelFrom` set to the first pick's id and `reelChangedAt` set, so it's a reel draft. Camera roll uploads the photo as a new cover and unlinks its reel (a reel draft). Either way the page opens the new cover in the Reel. Outside the Reel, New Reel works as before. |
+
 ### Covers: the title scrolls, and the wash check (part 70, Arjang Nov 29, 12:38 PM, second list item 5)
 
 | Piece | What a port needs |

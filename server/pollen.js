@@ -381,7 +381,9 @@ export async function schedulePost(itemId, body = {}) {
       song = sc;
     }
     // A reel with its own text (part 60) goes with its own drawings: the cover and each photo drawn with the reel's text.
-    if (format === "reel" && item.reel?.unlinked) {
+    // So does a reel of more than one photo (part 71, Arjang Nov 29, 12:38 PM item 7): each photo carries the cover's
+    // text in the same spot, which the post's own photos don't.
+    if (format === "reel" && (item.reel?.unlinked || (sendSlides && photos.length > 0))) {
       const rr = item.pollenReelRender;
       if (!rr || !existsSync(join(rendersDir(), rr.file))) throw new HiveError("The reel wasn't drawn yet. Try again.", 409);
       const reelDrawn = photos.map((s) => item.pollenReelSlides?.[s.at]);

@@ -344,6 +344,9 @@ export const onCoverPhoto = (box) => box?.slide === undefined || box?.slide === 
  */
 export function textBoxes(item, quoteOn, slideAt = null) {
   const boxes = [];
+  // A reel's text stays on every photo, in the same spot from start to finish (1.40.0 part 71, Arjang Nov 29, 12:38 PM
+  // item 7): each photo of a reel draws the cover's own text.
+  if (item?.reelText) slideAt = null;
   // A carousel photo's text can be off (1.40.0 part 67, Arjang Nov 29, 12:38 PM item 3): the crossed T on that photo.
   if (slideAt !== null && item.slides?.[slideAt]?.textOff) return boxes;
   if (slideAt === null && quoteOn && String(item.quote || "").trim()) boxes.push({ ...withDefaults(item), quote: String(item.quote), main: true });

@@ -743,6 +743,35 @@ export function registerFull(app, upload) {
     store.saveDb();
     res.json({ item, added: photos.length });
   });
+  // New Reel (1.40.0 part 71, Arjang Nov 29, 12:38 PM item 8): in the Reel, New Reel makes a new cover from the photos she
+  // picks. The first is its cover, the rest its photos in the order she picked them. It starts with the first cover's
+  // words, song, caption and look (its cover-photo text only), and as a reel draft (part 69).
+  const REEL_COPY = ["quote", "showQuote", "showQuoteSet", "song", "songSource", "songFile", "songHook", "songSpotifyUrl", "songPreviewUrl", "symphony",
+    "caption", "captionSource", "cta", "ctaLine", "description", "textColor", "textColorSet", "textFont", "textAlign", "fontSize", "fontWeight", "fontWeightSet",
+    "opacity", "horizontalPosition", "verticalPosition", "lineCount", "textWidth", "textHeight", "widthScale", "heightScale", "layoutV", "textPlacementVersion",
+    "textBlur", "textStroke", "textNegative", "barColor"];
+  app.post("/api/items/new-reel", async (req, res) => {
+    const ids = Array.isArray(req.body?.itemIds) ? req.body.itemIds.map(Number) : [];
+    if (!ids.length || new Set(ids).size !== ids.length) return res.status(400).json({ error: "Pick one or more photos, each once." });
+    if (ids.length > CAROUSEL_MAX) return res.status(409).json({ error: `A reel holds ${CAROUSEL_MAX} photos, its cover included.` });
+    const sources = ids.map((id) => store.getItem(id));
+    if (sources.some((s) => !s || !["queue", "approved"].includes(s.status) || !s.imageUrl)) {
+      return res.status(400).json({ error: "Pick covers from the queue or approved." });
+    }
+    let photos;
+    try { photos = await Promise.all(sources.map(photoAsSlide)); }
+    catch (e) { return res.status(502).json({ error: `A photo didn't come through: ${e.message}. Try again.` }); }
+    const first = sources[0];
+    const item = store.addItem({ title: String(first.title || "reel"), imageUrl: photos[0], source: "reel" });
+    for (const k of REEL_COPY) if (first[k] !== undefined) item[k] = structuredClone(first[k]);
+    item.extraTexts = (first.extraTexts || []).filter((x) => x && (x.slide === undefined || x.slide === null)).map((x) => ({ ...x }));
+    item.slides = photos.slice(1).map((mediaUrl, i) => ({ mediaUrl, mediaType: "image", title: String(sources[i + 1].title || "photo"),
+      fromItemId: sources[i + 1].id, position: i, deletedAt: null }));
+    item.reelFrom = first.id;
+    item.reelChangedAt = Date.now();
+    store.saveDb();
+    res.json({ item });
+  });
   // Generate (1.40.0 part 19, room #1582): she picks how many, and the photos that best match the text on the cover join
   // the carousel, best first. Candidates are covers in the queue and approved with a photo, other than this one and any
   // already in it. A plain word match, no model (photoMatch.js). text is the overlay text as the page shows it; without

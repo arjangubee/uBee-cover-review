@@ -1505,6 +1505,13 @@ try {
       assert(ytOnlyPost.status === 400 && /photo post/.test((await ytOnlyPost.json()).error), "a post needs a photo channel");
       const queued = (await (await fetch(`${base}/api/items?status=queue`)).json()).items.find((i) => i.id === item.id);
       assert(queued, "a refused send leaves the cover in the queue");
+      const reelSf = new FormData(), reelCf = new FormData(); // a reel of more than one photo goes with its own drawings (part 71)
+      reelCf.append("image", new Blob([TINY_JPEG], { type: "image/jpeg" }), "reel.jpg");
+      reelSf.append("image", new Blob([TINY_JPEG], { type: "image/jpeg" }), "reel-slide.jpg");
+      const reelFirst = await send({ reel: { at: at(27), trial: true } });
+      assert(reelFirst.status === 409 && /reel wasn't drawn/.test((await reelFirst.json()).error), "a reel of more than one photo is drawn first");
+      await fetch(`${base}/api/items/${item.id}/render?kind=reel`, { method: "POST", body: reelCf });
+      await fetch(`${base}/api/items/${item.id}/render-slide/0?kind=reel`, { method: "POST", body: reelSf });
       const before = hive.submits;
       const out = await (await send({ post: { at: at(26) }, reel: { at: at(27), trial: true } })).json();
       assert(out.ok && out.approved === true && out.item.status === "approved", `her final approval: ${JSON.stringify(out).slice(0, 300)}`);
@@ -3999,6 +4006,22 @@ try {
     assert(twice.washed === false && twice.item.imageUrl === w.item.imageUrl, "a clean photo isn't washed again");
     const none = await fetch(`${base}/api/items/${it.id}/wash-check?slide=9`);
     assert(none.status === 404, "a photo that isn't there");
+  });
+  await check("v1.40 part71 New Reel makes a new cover from her picks, the first as its cover, as a reel draft (Arjang Nov 29, 12:38 PM item 8)", async () => {
+    const a = await newItem("nr71-a.png"), b = await newItem("nr71-b.png");
+    await postJson(`/api/items/${b.id}/edit`, { quote: "the first one's words" });
+    await postJson(`/api/items/${b.id}/style`, { textColor: "#FAFFB4", extraTexts: [{ quote: "on the cover" }, { quote: "on a photo", slide: 0 }] });
+    const r = await postJson("/api/items/new-reel", { itemIds: [b.id, a.id] });
+    const n = r.item;
+    assert(n.id !== a.id && n.id !== b.id && n.status === "queue" && n.imageUrl === b.imageUrl && n.reelFrom === b.id, `a new cover with the first photo: ${JSON.stringify(n).slice(0, 300)}`);
+    assert(n.slides.length === 1 && n.slides[0].mediaUrl === a.imageUrl && n.slides[0].fromItemId === a.id, "the rest are its photos, in order");
+    assert(n.quote === "the first one's words" && n.textColor === "#FAFFB4" && n.extraTexts.length === 1 && n.extraTexts[0].quote === "on the cover", "it starts with the first one's words and look, cover text only");
+    const d = await getJson("/api/drafts");
+    assert(d.reels.some((x) => x.id === n.id), "a reel draft from the start");
+    const twice = await fetch(`${base}/api/items/new-reel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemIds: [a.id, a.id] }) });
+    assert(twice.status === 400, "each photo once");
+    const gone = await fetch(`${base}/api/items/new-reel`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ itemIds: [999999] }) });
+    assert(gone.status === 400, "only covers that are there");
   });
   await check("v1.40 part69 Drafts: a format with Pollen, or a rejected cover, isn't a draft", () => {
     const LOCKED = ["waiting", "leased", "booked", "posted"];

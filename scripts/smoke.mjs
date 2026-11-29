@@ -3978,6 +3978,28 @@ try {
     const missing = await fetch(`${base}/api/items/999999/style`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" });
     assert(missing.status === 404, "a cover that isn't there stamps nothing");
   });
+  await check("v1.40 part70 the wash check reads the cover's photo, and Wash it takes the location off (Arjang Nov 29, 12:38 PM, second list item 5)", async () => {
+    const tiff = Buffer.alloc(80);
+    tiff.write("II", 0, "latin1"); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(8, 4);
+    tiff.writeUInt16LE(1, 8); tiff.writeUInt16LE(0x8825, 10); tiff.writeUInt16LE(4, 12); tiff.writeUInt32LE(1, 14); tiff.writeUInt32LE(26, 18);
+    tiff.writeUInt16LE(1, 26); tiff.writeUInt16LE(2, 28); tiff.writeUInt16LE(5, 30); tiff.writeUInt32LE(3, 32); tiff.writeUInt32LE(44, 36);
+    const exifData = Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]);
+    const app1 = Buffer.concat([Buffer.from([0xff, 0xe1, 0, 0]), exifData]); app1.writeUInt16BE(exifData.length + 2, 2);
+    const jpg = Buffer.concat([Buffer.from([0xff, 0xd8]), app1, Buffer.from([0xff, 0xda, 0, 2, 1, 2, 3, 0xff, 0xd9])]);
+    const form = new FormData();
+    form.append("photos", new Blob([jpg], { type: "image/jpeg" }), "garden70.jpg");
+    const it = (await (await fetch(`${base}/api/items/upload`, { method: "POST", body: form })).json()).created[0];
+    const c = await getJson(`/api/items/${it.id}/wash-check`);
+    assert(c.kind === "jpg" && c.place === true && c.ai === false && c.clean === false, `the location is found: ${JSON.stringify(c)}`);
+    const w = await postJson(`/api/items/${it.id}/wash`, {});
+    assert(w.washed === true && w.report.clean === true && w.item.imageUrl !== it.imageUrl && w.item.imageUrl.startsWith("/uploads/"), `washed into a new file: ${JSON.stringify(w.report)}`);
+    const again = await getJson(`/api/items/${it.id}/wash-check`);
+    assert(again.clean === true, "clean on the next check");
+    const twice = await postJson(`/api/items/${it.id}/wash`, {});
+    assert(twice.washed === false && twice.item.imageUrl === w.item.imageUrl, "a clean photo isn't washed again");
+    const none = await fetch(`${base}/api/items/${it.id}/wash-check?slide=9`);
+    assert(none.status === 404, "a photo that isn't there");
+  });
   await check("v1.40 part69 Drafts: a format with Pollen, or a rejected cover, isn't a draft", () => {
     const LOCKED = ["waiting", "leased", "booked", "posted"];
     const items = [

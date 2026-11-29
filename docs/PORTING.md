@@ -126,6 +126,15 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the title scrolls, and the wash check (part 70, Arjang Nov 29, 12:38 PM, second list item 5)
+
+| Piece | What a port needs |
+| --- | --- |
+| 5.1: the title scrolls | When the cover's name (with its ratio) is wider than its row, it slides slowly to its end and back, resting a moment at each end (ease-in-out, alternate, about 22 px a second plus 3 s, at least 5 s), with a soft fade at the right edge. A name that fits stays still. Measured on the title's box, again when it resizes. No motion with reduced motion. |
+| 5.2: the wash check | A check right after the title: grey while it reads, green when the photo carries nothing to wash, amber with an i when it does. A tap opens a panel like Symphony's shield: Pressure-washed or Not washed yet, then five lines, each ticked or crossed: location (EXIF GPS latitude or longitude, or an XMP place), AI content credentials (C2PA: JPEG APP11 JUMBF, PNG caBX, WebP C2PA, or c2pa in metadata), an AI label (the IPTC digital source type trainedAlgorithmicMedia and the like, "AI generated", "made with AI", SynthID), an AI tool named in its metadata, an AI tool in its file name or the cover's title (Higgsfield and hf_ names, Midjourney, DALL-E, Stable Diffusion, Firefly, OpenAI, Sora, Ideogram, Flux, Imagen, Gemini, Nano Banana, Runway, Kling, Seedream, Seedance, ComfyUI and others; the list is `AI_TOOLS` in server/pressureWash.js). The file's name shows at the bottom. |
+| `GET /api/items/:id/wash-check` | `?slide=N` for a carousel photo. Reads the photo's bytes (her uploads, the library, a data address, or the public internet) and answers `{ name, kind, checks: [{ key, ok }], ai, place, clean, blocks }`. `kind` null for a file that isn't a JPEG, PNG or WebP; a video slide answers `{ kind: "video" }`. |
+| Wash it (`POST /api/items/:id/wash`, `{ slide }`) | Shown when it isn't clean, by Arjang's Oct 31 rule. Signs of AI: the full Pressure-Wash (every metadata block, `pressureWash`), a random name (`washedName`), and a title that named an AI tool takes the new name. Otherwise only the location comes off (`washPlace`: the EXIF GPS directory and its values zeroed in place, the PNG chunk's CRC rewritten, an XMP block that names a place dropped), and the rest of its metadata stays, under its own name plus 6 random characters. The clean copy is a new file in her uploads, and the cover (or slide) points to it, so no old address shows a stale photo. A clean photo isn't washed again. Not a step for Undo, and it doesn't make a draft. |
+
 ### Covers: Drafts, and the bee's places in the top bar (part 69, Arjang Nov 29, 12:38 PM items 9 and 15, and call 51)
 
 | Piece | What a port needs |

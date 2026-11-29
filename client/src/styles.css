@@ -1081,3 +1081,24 @@ input[type="range"].glassRange::-moz-range-thumb { width: 26px; height: 26px; bo
 .draftTile { display: grid; gap: 4px; width: 100%; padding: 0; border: 0; background: none; color: var(--muted); font-size: 12px; text-align: left; }
 .draftTile img { width: 100%; aspect-ratio: 4 / 5; object-fit: cover; border-radius: 10px; background: var(--surface); }
 .draftsSheet .sheetHead h2 { flex: 1; }
+/* The title scrolls (1.40.0 part 70, Arjang Nov 29, 12:38 PM, second list item 5): a name longer than its row slides
+   slowly to its end and back, resting a moment at each end. */
+.songOwner .ownerText { white-space: nowrap; }
+.songOwner.marquee { text-overflow: clip; -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+.songOwner.marquee .ownerText { display: inline-block; animation: titleMarquee var(--dur, 6s) ease-in-out infinite alternate; }
+@keyframes titleMarquee { 0%, 14% { transform: translateX(0); } 86%, 100% { transform: translateX(var(--shift, 0)); } }
+@media (prefers-reduced-motion: reduce) { .songOwner.marquee .ownerText { animation: none; } }
+/* The wash check (part 70): a check beside the title, green when the photo carries nothing to wash. */
+.washBadge { flex: none; display: inline-grid; place-items: center; width: 36px; height: 44px; margin: -10px auto -10px 0; padding: 0; border: 0; background: none; color: var(--muted); }
+.washBadge.clean { color: var(--green-solid); }
+.washBadge.dirty { color: #f5b748; }
+.washBadge.open { color: #fff; }
+.songTitleRow .washBadge + .symBadge { margin-left: -6px; }
+.symWhyHead.wash { color: var(--green-solid); }
+.washChecks { display: grid; gap: 4px; margin: 8px 0 0; padding: 0; list-style: none; font-size: 14px; color: var(--text-2); }
+.washChecks li { display: flex; align-items: center; gap: 8px; }
+.washChecks li.ok svg { color: var(--green-solid); }
+.washChecks li.no { color: #fff; }
+.washChecks li.no svg { color: #f5b748; }
+.washGo { min-height: 44px; margin-top: 10px; padding: 0 18px; border: 0; border-radius: 12px; background: var(--accent); color: #101010; font-size: 15px; font-weight: 800; }
+.washGo:disabled { opacity: 0.6; }

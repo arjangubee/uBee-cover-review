@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Icon from "./icons.jsx";
+import { api, post } from "./api.js";
 import { hardRefresh } from "./release.js";
 import { imageUrlFor, loadImage } from "./CoverCanvas.jsx";
 import { aspectLabel, displayTitle, hookRange, parseSong, rankedPicks, spotifyEmbedUrl, symphonyPick } from "./reviewMath.js";
@@ -110,7 +111,15 @@ export function ModeSwitch({ story, setStory, disabled, away = false, onDrafts }
 // (1.11) plays its hook clip from this app, ahead of any Spotify link. With Symphony connected (1.12), the note opens
 // the Songs screen for this cover.
 const NO_CLIP = "This song's clip didn't load.";
-export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer }) {
+// The wash check's words (1.40.0 part 70, Arjang Nov 29, 12:38 PM, second list item 5): [clean, not clean].
+const WASH_WORDS = {
+  place: ["No location", "Its location (GPS or a place name)"],
+  credentials: ["No AI content credentials", "AI content credentials (C2PA)"],
+  label: ["No AI label", "An AI label in its metadata"],
+  tool: ["No AI tool in its metadata", "An AI tool named in its metadata"],
+  name: ["No AI tool in its name", "An AI tool in its name or title"],
+};
+export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer, onWashed }) {
   const { artist, title } = parseSong(item.song);
   // A Symphony clip plays from the address the server gives for it (1.13.2): asked for as soon as the cover shows,
   // and read again on every tap, so an address that expires is asked for again.
@@ -131,14 +140,39 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
   const [whyOpen, setWhyOpen] = useState(false);
   const whyRef = useRef(null);
   useEffect(() => { setWhyOpen(false); }, [item.id, item.song]);
+  // The wash check (part 70): read from the photo's bytes when the cover shows, and again after a wash.
+  const [wash, setWash] = useState(null);
+  const [washOpen, setWashOpen] = useState(false);
+  const [washing, setWashing] = useState(false);
+  useEffect(() => { setWash(null); setWashOpen(false); }, [item.id]);
+  useEffect(() => { // after a wash the panel stays open and shows the new check
+    let alive = true;
+    api(`/api/items/${item.id}/wash-check`).then((r) => { if (alive) setWash(r); }).catch(() => { if (alive) setWash({ failed: true }); });
+    return () => { alive = false; };
+  }, [item.id, item.imageUrl, item.title]);
+  const washNow = async () => {
+    setWashing(true);
+    try {
+      const r = await post(`/api/items/${item.id}/wash`, {});
+      if (r?.item) onWashed?.(r.item);
+      if (r?.report) setWash(r.report);
+    } catch (e) {
+      setWash((w) => ({ ...w, problem: e.message }));
+    }
+    setWashing(false);
+  };
+  // A title longer than its row scrolls slowly back and forth (part 70, item 5): shift is how far it has to go.
+  const ownerRef = useRef(null), ownerText = useRef(null);
+  const [shift, setShift] = useState(0);
   useEffect(() => {
-    if (!whyOpen) return undefined;
-    const away = (e) => { if (whyRef.current && !whyRef.current.contains(e.target)) setWhyOpen(false); };
-    const esc = (e) => { if (e.key === "Escape") setWhyOpen(false); };
+    if (!whyOpen && !washOpen) return undefined;
+    const close = () => { setWhyOpen(false); setWashOpen(false); };
+    const away = (e) => { if (whyRef.current && !whyRef.current.contains(e.target)) close(); };
+    const esc = (e) => { if (e.key === "Escape") close(); };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", esc);
     return () => { document.removeEventListener("pointerdown", away); document.removeEventListener("keydown", esc); };
-  }, [whyOpen]);
+  }, [whyOpen, washOpen]);
   const audio = useRef(null);
   // The photo's ratio beside its number (1.29.0, Quill #1212), from the photo's own pixels.
   const [ratio, setRatio] = useState("");
@@ -148,6 +182,15 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
     loadImage(imageUrlFor(item)).then((img) => { if (alive) setRatio(aspectLabel(img.naturalWidth, img.naturalHeight)); }).catch(() => {});
     return () => { alive = false; };
   }, [item.id, item.imageUrl]); // eslint-disable-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const box = ownerRef.current, text = ownerText.current;
+    if (!box || !text) return undefined;
+    const fit = () => { const d = Math.ceil(text.getBoundingClientRect().width - box.clientWidth); setShift(d > 4 ? d : 0); };
+    fit();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+    ro?.observe(box);
+    return () => ro?.disconnect();
+  }, [item.title, ratio]);
   useEffect(() => {
     tap.current += 1;
     setPlaying(false);
@@ -234,6 +277,30 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
           : "Symphony hasn't picked a song for this cover yet."}</p>
       </div>
     )}
+    {washOpen && wash && (
+      <div className="symWhy washWhy" id={`wash-${item.id}`} role="region" aria-label="Pressure-Wash check">
+        <div className={["symWhyHead", wash.clean ? "wash" : "off"].join(" ")}>
+          <Icon name={wash.clean ? "checkCircle" : "info"} size={18} />
+          <strong>{wash.failed ? "Couldn't read this photo" : wash.kind === "video" ? "A video" : wash.clean ? "Pressure-washed" : "Not washed yet"}</strong>
+          <button type="button" className="iconBtn symWhyClose" onClick={() => setWashOpen(false)} aria-label="Close"><Icon name="close" size={18} /></button>
+        </div>
+        {wash.checks?.length > 0 && (
+          <ul className="washChecks">
+            {wash.checks.map((c) => (
+              <li key={c.key} className={c.ok ? "ok" : "no"}><Icon name={c.ok ? "check" : "close"} size={16} /> {WASH_WORDS[c.key]?.[c.ok ? 0 : 1] || c.key}</li>
+            ))}
+          </ul>
+        )}
+        {wash.clean === false && (
+          <>
+            <button type="button" className="washGo" onClick={washNow} disabled={washing}>{washing ? "Washing" : "Wash it"}</button>
+            <p className="symWhyText">{wash.ai ? "It has signs of AI, so every metadata block comes off and it gets a random name." : "It keeps its own metadata. Only the location comes off."}</p>
+          </>
+        )}
+        {wash.problem && <p className="problem" role="alert">{wash.problem}</p>}
+        {wash.name && <p className="symWhyFoot">{wash.name}</p>}
+      </div>
+    )}
     {shown && (
       <iframe key={`${item.id}-${embed}`} className="spotifyEmbed" src={embed} title={`Spotify player for ${item.song || "this song"}`}
         allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" />
@@ -242,9 +309,18 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
       <div className="songMeta">
         {/* The shield sits on the title row, right before the play button (part 53, Damiana via Rose #2032). */}
         <div className="songTitleRow">
-          <strong className="songOwner">{displayTitle(item.title)}{ratio && <span className="ratioTag"> {ratio}</span>}</strong>
+          <strong className={shift ? "songOwner marquee" : "songOwner"} ref={ownerRef}
+            style={shift ? { "--shift": `-${shift}px`, "--dur": `${Math.max(5, Math.round(shift / 22 + 3))}s` } : undefined}>
+            <span className="ownerText" ref={ownerText}>{displayTitle(item.title)}{ratio && <span className="ratioTag"> {ratio}</span>}</span>
+          </strong>
+          {/* The wash check (part 70): green once the photo carries nothing to wash, and a tap says what it checked. */}
+          <button type="button" className={["washBadge", !wash || wash.failed ? "idle" : wash.clean ? "clean" : "dirty", washOpen && "open"].filter(Boolean).join(" ")}
+            onClick={() => { setWhyOpen(false); setWashOpen((o) => !o); }} aria-expanded={washOpen} aria-controls={`wash-${item.id}`}
+            aria-label={!wash ? "Checking the photo for metadata" : wash.failed ? "Couldn't check the photo. Show more" : wash.clean ? "Pressure-washed. Show the checks" : "Not washed yet. Show what it carries"}>
+            <Icon name={wash && wash.clean === false ? "info" : "checkCircle"} size={18} />
+          </button>
           {verified && (
-            <button type="button" className={whyOpen ? "symBadge open" : "symBadge"} onClick={() => setWhyOpen((o) => !o)}
+            <button type="button" className={whyOpen ? "symBadge open" : "symBadge"} onClick={() => { setWashOpen(false); setWhyOpen((o) => !o); }}
               aria-expanded={whyOpen} aria-controls={`symwhy-${item.id}`}
               aria-label={verified.score != null ? `Symphony picked this song, ${verified.score} of ${verified.max} ${verified.rubric === "v2" ? "points" : "reasons"}. Show why` : "Symphony picked this song. Show why"}>
               <Icon name="shieldCheck" size={18} />
@@ -252,7 +328,7 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
             </button>
           )}
           {!verified && item.song && (
-            <button type="button" className={whyOpen ? "symBadge off open" : "symBadge off"} onClick={() => setWhyOpen((o) => !o)}
+            <button type="button" className={whyOpen ? "symBadge off open" : "symBadge off"} onClick={() => { setWashOpen(false); setWhyOpen((o) => !o); }}
               aria-expanded={whyOpen} aria-controls={`symwhy-${item.id}`} aria-label="Not Symphony's pick. Show why">
               <Icon name="shieldCheck" size={18} />
             </button>

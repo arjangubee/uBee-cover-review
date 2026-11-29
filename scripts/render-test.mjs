@@ -11,7 +11,7 @@ import { canUse, clipAddress, coverSongEdit, hotList, librarySorted, moveText, o
 import { clipNow, clipSource } from "../client/src/songs/clipSource.js";
 import { readFileSync } from "node:fs";
 import { knobX, sideOfKnob } from "../client/src/sliderTap.js";
-import { imageKind, pressureWash, washedName } from "../server/pressureWash.js";
+import { imageKind, namesAiTool, pressureWash, washPlace, washReport, washedName } from "../server/pressureWash.js";
 import { LOCK_BREAK, LOCK_START, lockAxis, startAxis } from "../client/src/safeLock.js";
 import { SNAP_PX, guidesFor, snap } from "../client/src/snapGuides.js";
 import { HOUSE, contrastOf, hexToHsv, pickHouseColor, randomTextColor, randomWheelColor, seeded as coverSeed } from "../client/src/houseColor.js";
@@ -1007,6 +1007,34 @@ check("v1.40 part64 the Pressure-Wash keeps only what draws the picture, in PNG 
   const wt = ww.buf.toString("latin1");
   assert(ww.ext === "webp" && wt.includes("VP8 ") && !wt.includes("made-by") && !wt.includes("xmpmeta") && ww.buf[20] === 0 && ww.buf.readUInt32LE(4) === ww.buf.length - 8, "WebP: EXIF and XMP off, their flags cleared, the size right");
   assert(imageKind(Buffer.from("hello there!")) === null && /^[0-9a-f]{18}\.jpg$/.test(washedName("jpg")), "only images, and names that say nothing");
+});
+
+check("v1.40 part70 the wash check finds a location, an AI label and an AI name, and the location wash keeps the rest (Arjang Nov 29, 12:38 PM, second list item 5)", () => {
+  // A JPEG with EXIF (a camera make and a GPS directory with a latitude) and an XMP block with the AI source type.
+  const tiff = Buffer.alloc(96);
+  tiff.write("II", 0, "latin1"); tiff.writeUInt16LE(42, 2); tiff.writeUInt32LE(8, 4);
+  tiff.writeUInt16LE(2, 8); // two entries: Make, and the GPS pointer
+  tiff.writeUInt16LE(0x010f, 10); tiff.writeUInt16LE(2, 12); tiff.writeUInt32LE(4, 14); tiff.write("Cam", 18, "latin1");
+  tiff.writeUInt16LE(0x8825, 22); tiff.writeUInt16LE(4, 24); tiff.writeUInt32LE(1, 26); tiff.writeUInt32LE(40, 30);
+  tiff.writeUInt16LE(1, 40); tiff.writeUInt16LE(2, 42); tiff.writeUInt16LE(5, 44); tiff.writeUInt32LE(3, 46); tiff.writeUInt32LE(60, 50);
+  for (let k = 60; k < 84; k++) tiff[k] = 7;
+  const seg = (m, data) => { const h = Buffer.from([0xff, m, 0, 0]); h.writeUInt16BE(data.length + 2, 2); return Buffer.concat([h, data]); };
+  const exif = seg(0xe1, Buffer.concat([Buffer.from("Exif\0\0", "latin1"), tiff]));
+  const xmp = seg(0xe1, Buffer.from("http://ns.adobe.com/xap/1.0/\0<x:xmpmeta>digitalsourcetype/trainedAlgorithmicMedia</x:xmpmeta>", "latin1"));
+  const tail = Buffer.from([0xff, 0xda, 0, 2, 1, 2, 3, 0xff, 0xd9]);
+  const both = Buffer.concat([Buffer.from([0xff, 0xd8]), exif, xmp, tail]);
+  const r = washReport(both, ["p1.jpg", "p1"]);
+  const ok = (rep, key) => rep.checks.find((c) => c.key === key).ok;
+  assert(!ok(r, "place") && !ok(r, "label") && ok(r, "name") && r.ai && !r.clean, `found: ${JSON.stringify(r)}`);
+  assert(!ok(washReport(both, ["hf_20261129_210707_ab.png"]), "name") && namesAiTool("Midjourney export") && !namesAiTool("p11 garden"), "an AI tool in the name");
+  const camOnly = Buffer.concat([Buffer.from([0xff, 0xd8]), exif, tail]);
+  const placeOnly = washReport(camOnly, ["p2.jpg"]);
+  assert(!placeOnly.ai && placeOnly.place, "a camera photo with a location only");
+  const w = washPlace(camOnly);
+  const after = washReport(w.buf, ["p2.jpg"]);
+  assert(after.clean && w.buf.length === camOnly.length && w.buf.toString("latin1").includes("Cam"), "the location comes off and the camera's make stays");
+  assert(washReport(pressureWash(both).buf, ["a1.jpg"]).clean, "the full wash clears everything");
+  assert(washReport(Buffer.from("not a photo"), []).kind === null, "only photos");
 });
 
 check("v1.40 part65 collage layers: placed in the middle, moved, resized around the opposite corner, kept clean (Arjang Nov 29 item 29)", () => {

@@ -5,12 +5,13 @@
 import multer from "multer";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { basename, extname, join, resolve, sep } from "node:path";
 import { captionProblems } from "./captionRules.js";
 import { postedCaption } from "./captionCtas.js";
 import { MISSING_CLIP, clipPath, clipType, songMeta } from "./songs.js";
 import { inSpace } from "./accounts.js";
 import { fetchPhoto } from "./safety.js";
+import { namesAiTool, pressureWash, washPlace, washReport, washedName } from "./pressureWash.js";
 import { currentSpace, knownSpaces, libraryDir, rendersDir, runIn, store, uploadsDir } from "./store.js";
 import { MISSING_ONLINE_CLIP, isSymphonyFile, symphonyClipBytes, symphonyClipReady } from "./symphony.js";
 
@@ -448,6 +449,29 @@ export function startPollenSync() {
   t.unref?.();
 }
 
+// A photo's own bytes, for the wash check (1.40.0 part 70): from this app's folders, a data address, or the public internet.
+async function photoBytes(url) {
+  url = String(url || "");
+  const local = (prefix, root) => {
+    let name;
+    try { name = decodeURIComponent(url.slice(prefix.length)); } catch { return null; }
+    const top = resolve(root), file = resolve(top, name);
+    if (!file.startsWith(top + sep)) return null; // never outside its folder
+    try { return readFileSync(file); } catch { return null; }
+  };
+  if (url.startsWith("/uploads/")) return local("/uploads/", uploadsDir());
+  if (url.startsWith("/api/library/")) return local("/api/library/", libraryDir());
+  const data = url.match(/^data:(image\/[\w.+-]+);base64,(.+)$/);
+  if (data) return Buffer.from(data[2], "base64");
+  if (!/^https?:\/\//i.test(url)) return null;
+  const r = await fetchPhoto(url).catch(() => null);
+  if (!r?.ok) return null;
+  const buf = Buffer.from(await r.arrayBuffer());
+  return buf.length > 40 * 1024 * 1024 ? null : buf;
+}
+// The name a photo goes by: its file's own name, from its address.
+const fileNameOf = (url) => { try { return basename(decodeURIComponent(String(url || "").split("?")[0])); } catch { return ""; } };
+
 // The cover's photo from this app's own address, so the browser can draw it onto a canvas
 // (a photo straight from Drive or another site would block the canvas export).
 async function sendImage(item, res) {
@@ -527,6 +551,49 @@ export function registerPollen(app) {
     const item = store.getItem(req.params.id);
     if (!item) return res.status(404).json({ error: "item not found" });
     await sendImage(item, res);
+  });
+  // The wash check (1.40.0 part 70, Arjang Nov 29, 12:38 PM, second list item 5): what the cover's photo (or ?slide=N)
+  // carries, read from its bytes: a location, C2PA content credentials, an AI label, an AI tool in its metadata, an AI
+  // tool in its name or the cover's title. Clean means none of them.
+  const photoOf = (req, res) => {
+    const item = store.getItem(req.params.id);
+    if (!item) { res.status(404).json({ error: "item not found" }); return null; }
+    const raw = req.query.slide ?? req.body?.slide;
+    const slide = raw == null || raw === "" ? null : (item.slides || [])[Number(raw)];
+    if (raw != null && raw !== "" && !slide) { res.status(404).json({ error: "slide not found" }); return null; }
+    const url = slide ? slide.mediaUrl : item.imageUrl;
+    return { item, slide, url, names: [fileNameOf(url), slide ? slide.title : item.title] };
+  };
+  app.get("/api/items/:id/wash-check", async (req, res) => {
+    const p = photoOf(req, res);
+    if (!p) return;
+    if (p.slide?.mediaType === "video") return res.json({ kind: "video", checks: [], clean: null });
+    const buf = await photoBytes(p.url);
+    if (!buf) return res.status(404).json({ error: "photo not found" });
+    res.set("Cache-Control", "no-store");
+    res.json({ name: p.names[0], ...washReport(buf, p.names) });
+  });
+  // Wash it (part 70), by Arjang's rule: signs of AI get the full Pressure-Wash (every block, a random name, and a title
+  // that named an AI tool takes the new name); anything else only loses its location and keeps the rest. The clean copy
+  // is a new file in her uploads, so the old address never shows a stale photo. Not a step for Undo.
+  app.post("/api/items/:id/wash", async (req, res) => {
+    const p = photoOf(req, res);
+    if (!p) return;
+    const buf = await photoBytes(p.url);
+    if (!buf) return res.status(404).json({ error: "photo not found" });
+    const before = washReport(buf, p.names);
+    if (!before.kind) return res.status(400).json({ error: "Only a JPEG, PNG or WebP photo can be washed." });
+    if (before.clean) return res.json({ item: p.item, report: { name: p.names[0], ...before }, washed: false });
+    const out = before.ai ? pressureWash(buf) : washPlace(buf);
+    const stem = fileNameOf(p.url).slice(0, -extname(fileNameOf(p.url)).length || undefined).replace(/[^\w.-]+/g, "-").slice(0, 60) || "photo";
+    const name = before.ai ? washedName(out.ext) : `${stem}-${randomUUID().slice(0, 6)}.${out.ext}`;
+    writeFileSync(join(uploadsDir(), name), out.buf);
+    const url = `/uploads/${name}`;
+    if (p.slide) p.slide.mediaUrl = url; else p.item.imageUrl = url;
+    const titled = p.slide || p.item;
+    if (before.ai && namesAiTool(titled.title)) titled.title = name;
+    store.saveDb();
+    res.json({ item: p.item, report: { name, ...washReport(out.buf, [name, titled.title]) }, washed: true });
   });
   // The photo the editor starts from (1.40.0 part 62): a photo's own original when it was edited before, else the photo
   // itself, from this app's own address so the editor's canvas can read it. ?slide=N is a carousel photo.

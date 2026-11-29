@@ -1935,7 +1935,7 @@ export default function App({ onScreen, onView } = {}) {
               {/* While the editor sheet is open, the review screen stays behind it, seen but not reachable. */}
               <div className="behind" inert={draft ? true : undefined}>
                 <SongRow item={current} onShuffle={() => regenerate("song")} onSetSong={setSong} onDraft={(v) => setPending(current.id, "song", v)}
-                  onSongs={symphony?.connected ? () => showSongs("cover") : null} onPlayer={setPlayerUp} />
+                  onSongs={symphony?.connected ? () => showSongs("cover") : null} onPlayer={setPlayerUp} onWashed={patchItem} />
               </div>
               <CoverStage item={shown} quoteOn={quoteOn} slides={activeSlides} slide={slide} setSlide={setSlide} story={story && (!draft || draftTarget.current === "reel")}
                 reelSafe={story && reelSafe.on ? reelSafe.opacity : null}

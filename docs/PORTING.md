@@ -126,6 +126,18 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: editorial text layout, the quote as the hero (part 57, Arjang Nov 29, 8:24 AM)
+
+| Piece | What a port needs |
+| --- | --- |
+| the rules (`client/src/editorialLayout.js`, new) | `editorialLayout(quote, aspect, measureAt, rand, { photo })` answers `{ textAlign, fontSize, lineCount, horizontalPosition, verticalPosition, textWidth, textHeight: 108, layoutV: 2 }`. Calibrated on Arjang's viral example covers. Four archetypes (centered hero 55%, left flush 20%, narrow tower 15%, right flush 10%), a column from the grid, Lines tried from 1 to the word count (no cap) with the size that makes the longest line fill the column, the block's middle on the center or a third line, outer margins 6% across and 5% down so it never touches an edge. On a 9:16 photo it also keeps to the Reels safe zone. `photo` is the photo's rect inside its frame when it has bars. `seededRand(id)` makes a cover's own layout steady. `coverFrameAspect` is a carousel's frame. |
+| a box at its exact size (`layoutV: 2`) | `coverLayout` draws it at exactly `fontSize * 0.55` (scaled from the 494 px preview), with no shrink to the column or the photo, no fit and no safe hold, centered exactly where its position says. Its column is its longest row. `textHitBoxes` answers `exact`. Every other box (`layoutV` 1, the default) draws exactly as before, so decided covers don't change. |
+| the layout pass (replaces the 1.13.8 model placement pass on the page) | `GET /api/layouts/wanted` answers queued covers with a quote and no `layoutV` 2: `{ id, aspect, carousel, quote, textFont, fontWeight, textColor, textColorSet }`. The page lays each out with its own seed and saves up to 200 at a time with `POST /api/items/layouts { layouts: [{ id, fields }] }`, which sets the fields, `layoutV` 2, opacity 100, stamps `textPlacementVersion`, and takes `fields.textColor` only when the cover's color isn't her pick and isn't black. A cover laid out is never laid out again by the pass. This reformats the whole queue once, on the first load. |
+| Randomize layout | Draws a new editorial layout (`Math.random`) on the frame the cover shows in, so a carousel's text never lands on bars. With Color lock off, `randomTextColor(rand, tone)`: any hue, about 46% pastel, 46% saturated, 1 in 12 darker, drawn again when it would vanish into the photo (contrast under 2.2). Never black. |
+| sizes | `/style`: `fontSize` 1 to 5000 (was open, then capped at 110 on the page), `lineCount` 0 to 999 (was 99), `layoutV` 1 or 2. Size slider on an exact box: 8 to max(300, size x 1.25), plus a typed number with no upper limit. A pinch has no upper limit. A new text box is exact at 58, 100%, centered. |
+| colors | `pickHouseColor` never starts on black. The pass replaces a black that isn't her pick with white, cream, pink or ice. |
+| the safe zone and snapping | No more crossing locks: a dragged block is never held back. Guides: center and thirds as before, plus margin lines (6% and 5%) on every shape, and on a 9:16 photo the Reels safe zone's edges (gold). A margin or safe line catches only its matching edge. Lines are drawn from `guidesFor(w, h)` with inline positions (`.snapLine.vert`, `.horiz`, `.center`, `.reel`). A drag's re-wrap reads the position in the cover's own units. |
+
 ### Covers: Symphony rubric v2, weighted points (part 56, Arjang's call 31, Symphony #2102 and #2104)
 
 | Piece | What a port needs |

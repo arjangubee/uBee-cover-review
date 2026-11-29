@@ -42,8 +42,10 @@ const clampNum = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v)));
 const isNum = (v) => v != null && v !== "" && Number.isFinite(Number(v));
 // Ranges for the number fields a text box carries. Old fields keep their old (open) handling.
 // v1.5: Lines has no real cap (99 is a sanity bound); widthScale and heightScale stretch the text, 30 is neutral.
-const BOX_RANGES = { lineCount: [0, 99], textWidth: [20, 100], textHeight: [60, 200], widthScale: [10, 50], heightScale: [10, 50] };
-const BOX_NUMBERS = ["fontSize", "fontWeight", "opacity", "horizontalPosition", "verticalPosition", "lineCount", "textWidth", "textHeight", "widthScale", "heightScale"];
+// 1.40.0 part 57: layoutV 2 is a box at its exact size (editorialLayout.js); fontSize has no upper limit (Arjang Nov 29
+// item 7), only a floor of 1 and a sanity bound.
+const BOX_RANGES = { lineCount: [0, 999], textWidth: [20, 100], textHeight: [60, 200], widthScale: [10, 50], heightScale: [10, 50], layoutV: [1, 2], fontSize: [1, 5000] };
+const BOX_NUMBERS = ["fontSize", "fontWeight", "opacity", "horizontalPosition", "verticalPosition", "lineCount", "textWidth", "textHeight", "widthScale", "heightScale", "layoutV"];
 
 // `stored` is the same text as saved now (the cover itself, or the text box in the same place), for the opacity rule.
 function setNumbers(target, src, stored = target) {
@@ -51,7 +53,7 @@ function setNumbers(target, src, stored = target) {
     if (!isNum(src[k])) continue;
     if (k === "opacity") { target.opacity = nextOpacity(src.opacity, stored?.opacity); continue; }
     target[k] = BOX_RANGES[k] ? clampNum(src[k], ...BOX_RANGES[k]) : Number(src[k]);
-    if (k === "lineCount") target[k] = Math.round(target[k]);
+    if (k === "lineCount" || k === "layoutV") target[k] = Math.round(target[k]);
   }
 }
 
@@ -789,7 +791,45 @@ export function registerFull(app, upload) {
   // call with placementPrompt; a model outside the server can read placement-prompt. The client fits the answer with
   // the real text sizes (normalizePlacement) and saves it here, which stamps the cover. A missing stamp reads as 0.
   const PLACEMENT_VERSION = 1;
-  const wantsPlacement = (i) => i.status === "queue" && !(Number(i.textPlacementVersion || 0) >= PLACEMENT_VERSION);
+  const wantsPlacement = (i) => i.status === "queue" && Number(i.layoutV) !== 2 && !(Number(i.textPlacementVersion || 0) >= PLACEMENT_VERSION);
+
+  // The editorial layout (1.40.0 part 57, Arjang Nov 29): every queued cover's quote is set by editorial rules, once.
+  // The page measures the text in her fonts, so it does the layout; the server says which covers want one, with each
+  // photo's shape, and saves the answers. A cover laid out this way has layoutV 2 and is never laid out again by this
+  // pass: after that it's hers (Randomize layout draws a new one when she asks).
+  const wantsLayout = (i) => i.status === "queue" && Number(i.layoutV) !== 2 && Boolean(String(i.quote || "").trim());
+  app.get("/api/layouts/wanted", (_req, res) => {
+    const items = store.db.items.filter(wantsLayout).sort((a, b) => a.id - b.id).map((i) => {
+      const size = photoSizeOf(i.imageUrl);
+      return { id: i.id, aspect: size ? size.w / size.h : null, carousel: (i.slides || []).some((x) => !x.deletedAt),
+        quote: String(i.quote), textFont: i.textFont || "tiktok", fontWeight: Number(i.fontWeight) || 500,
+        textColor: i.textColor || "#FFFFFF", textColorSet: Boolean(i.textColorSet) };
+    });
+    res.json({ items });
+  });
+  // Saves up to 200 layouts: [{ id, fields }]. Only queued covers that still want one change. Fields: textAlign, the
+  // number fields (fontSize, lineCount, positions, textWidth, textHeight), layoutV 2, opacity 100 (Arjang item 5), and a
+  // starting color when the cover's color isn't her pick (never black, item 4). Answers the saved covers' fields.
+  app.post("/api/items/layouts", (req, res) => {
+    const list = Array.isArray(req.body?.layouts) ? req.body.layouts.slice(0, 200) : [];
+    const saved = [];
+    for (const l of list) {
+      const item = store.getItem(l?.id);
+      const f = l?.fields;
+      if (!item || !wantsLayout(item) || !f || typeof f !== "object") continue;
+      if (ALIGNS.includes(f.textAlign)) item.textAlign = f.textAlign;
+      setNumbers(item, { ...f, layoutV: 2, opacity: 100 });
+      if (typeof f.textColor === "string" && HEX.test(f.textColor) && f.textColor.toUpperCase() !== "#000000" && !item.textColorSet) {
+        item.textColor = f.textColor.toUpperCase();
+        item.colorAuto = true;
+      }
+      item.textPlacementVersion = Math.max(Number(item.textPlacementVersion || 0), PLACEMENT_VERSION); // the old pass is done with it
+      saved.push(Object.fromEntries(["id", "textAlign", "fontSize", "lineCount", "horizontalPosition", "verticalPosition", "textWidth", "textHeight",
+        "layoutV", "opacity", "textColor", "colorAuto", "textPlacementVersion"].map((k) => [k, item[k]])));
+    }
+    if (saved.length) store.saveDb();
+    res.json({ saved });
+  });
   app.get("/api/placements/wanted", (_req, res) => {
     res.json({ ids: store.db.items.filter(wantsPlacement).sort((a, b) => a.id - b.id).map((i) => i.id) });
   });

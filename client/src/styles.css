@@ -381,6 +381,7 @@ img { max-width: 100%; }
 .twoUp { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
 .slider { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: 4px 12px; margin: 10px 0; }
 .slider label { color: var(--text-2); font-size: 15px; }
+.slider .sliderNum { width: 64px; min-height: 32px; padding: 2px 6px; border: 1px solid rgba(255, 255, 255, 0.18); border-radius: 8px; background: transparent; color: #fff; font: inherit; font-size: 16px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
 .slider output { color: #fff; font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
 .slider input { grid-column: 1 / -1; }
 .slider.inline { grid-template-columns: 92px 52px 1fr; }
@@ -676,15 +677,10 @@ button.mini, button.ghost.mini { min-height: 34px; padding: 0 12px; font-size: 1
 .snapLines { position: absolute; inset: 0; z-index: 2; pointer-events: none; }
 .snapLine { position: absolute; opacity: 0; transition: opacity 150ms ease-out; background: #fff; box-shadow: 0 0 2px rgba(0, 0, 0, 0.65); }
 .snapLine.on { opacity: 0.55; transition-duration: 100ms; }
-.snapLine.xc, .snapLine.x1, .snapLine.x2 { top: 0; bottom: 0; width: 1px; margin-left: -0.5px; }
-.snapLine.yc, .snapLine.y1, .snapLine.y2 { left: 0; right: 0; height: 1px; margin-top: -0.5px; }
-.snapLine.xc { left: 50%; }
-.snapLine.x1 { left: 33.3333%; }
-.snapLine.x2 { left: 66.6667%; }
-.snapLine.yc { top: 50%; }
-.snapLine.y1 { top: 33.3333%; }
-.snapLine.y2 { top: 66.6667%; }
-.snapLine.xc, .snapLine.yc { background: #ef27a6; box-shadow: none; }
+.snapLine.vert { top: 0; bottom: 0; width: 1px; margin-left: -0.5px; }
+.snapLine.horiz { left: 0; right: 0; height: 1px; margin-top: -0.5px; }
+.snapLine.center { background: #ef27a6; box-shadow: none; }
+.snapLine.reel { background: #ffc43d; } /* the Reels safe zone's edges on a 9:16 photo (1.40.0 part 57) */
 @media (prefers-reduced-motion: reduce) { .snapLine { transition: none; } }
 
 /* Why it matches, merged into the compose check (1.25.0): the blurb beneath the checks. */

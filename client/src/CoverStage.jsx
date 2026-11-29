@@ -2,9 +2,8 @@ import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from 
 import ReelSafeZone from "./ReelSafeZone.jsx";
 import CoverCanvas from "./CoverCanvas.jsx";
 import Icon from "./icons.jsx";
-import { STYLE_DEFAULTS, rewrapWidth, safeZoneFor, textHitBoxes } from "./renderCover.js";
-import { lockAxis, startAxis } from "./safeLock.js";
-import { GUIDE_IDS, SNAP_PX, guidesFor, snap, snapGuidesOn } from "./snapGuides.js";
+import { STYLE_DEFAULTS, rewrapWidth, textHitBoxes } from "./renderCover.js";
+import { SNAP_PX, guidesFor, snap, snapGuidesOn } from "./snapGuides.js";
 import { SWIPE, WHEEL, buzzesMidDrag, flyFor, haptic, progressFor, releaseFor, stampFor, tiltFor, velocityOf, wheelStep } from "./swipe.js";
 
 // The stage: a 4:5 frame like a post, and the cover on it is a card (1.34.0, Arjang: swipe like Tinder). Drag it right
@@ -123,20 +122,20 @@ export default function CoverStage({
     const hit = boxes.reverse().find((b) => x >= b.left - pad && x <= b.right + pad && y >= b.top - pad && y <= b.bottom + pad);
     return hit ? hit.index : null;
   }
-  // The safe edges catch a dragged block only when its edge crosses one (1.13.8, the original's crossing locks): the
-  // block's own half extents, from where it is now; an edge within 1.5px of a safe edge starts caught.
+  // 1.40.0 part 57 (Arjang Nov 29 item 11): the safe zone never holds a block back. Its edges are snap lines (on a 9:16
+  // photo), like the margins, the thirds and the center, and she can drag past every one of them.
   function grab(p, cssW, cssH, slideAt) {
     const b = boxesAt(cssW, cssH, slideAt).find((bx) => bx.index === p.hit);
     if (!b) return;
-    const z = safeZoneFor(cssW, cssH);
-    Object.assign(p, { zone: z, halfW: b.halfW, halfH: b.halfH,
-      lockX: startAxis(b.centerX, b.halfW, z.left, z.right), lockY: startAxis(b.centerY, b.halfH, z.top, z.bottom),
+    Object.assign(p, { halfW: b.halfW, halfH: b.halfH,
       snapOn: snapGuidesOn(), guides: null, gx: null, gy: null, slideAt, cssW, cssH,
-      w0: b.textWidth, w: null }); // a box re-wraps narrower to follow a drag: landscape (1.27.0), every ratio (1.29.0)
+      // a box re-wraps narrower to follow a drag: landscape (1.27.0), every ratio (1.29.0). A box at its exact size
+      // (part 57) keeps its rows: it goes where she puts it, past the edge if she wants.
+      w0: b.exact ? null : b.textWidth, w: null });
   }
   // Two fingers on a text box (1.35.0, Arjang Nov 26) pinch it bigger or smaller, and move it with them: in the editor
-  // the second finger joins a press on a box; outside it, two fingers on a box lift it at once. The size stays between
-  // the Size slider's ends (or wherever it already was past them).
+  // the second finger joins a press on a box; outside it, two fingers on a box lift it at once. Since part 57 the size has
+  // no upper limit (Arjang Nov 29 item 7), and the floor is 8.
   const sizeOf = (index) => {
     const b = index === -1 ? item : (item.extraTexts || [])[index];
     return Number(b?.fontSize) || STYLE_DEFAULTS.fontSize;
@@ -146,7 +145,7 @@ export default function CoverStage({
     const r = e.currentTarget.getBoundingClientRect();
     const s0 = sizeOf(p.hit);
     p.pinch = { id: e.pointerId, x: e.clientX, y: e.clientY, d0: Math.max(12, Math.hypot(e.clientX - p.cx, e.clientY - p.cy)), s0,
-      lo: Math.min(24, s0), hi: Math.max(110, s0), mid0: { x: (e.clientX + p.cx) / 2, y: (e.clientY + p.cy) / 2 },
+      lo: Math.min(8, s0), hi: Infinity, mid0: { x: (e.clientX + p.cx) / 2, y: (e.clientY + p.cy) / 2 },
       c0: b ? { x: (b.centerX * r.width) / cssW, y: (b.centerY * r.height) / cssH } : { x: p.cx - r.left, y: p.cy - r.top } };
     if (p.gx || p.gy) { p.gx = p.gy = null; setGuide(null); }
   }
@@ -235,18 +234,7 @@ export default function CoverStage({
       // A drag past where the block's edge meets the photo's edge re-wraps it narrower instead of stopping (1.27.0, Quill
       // #1145; every ratio since 1.29.0, Quill #1212), down to 38%, so the center keeps following her. The photo's own frame
       // is the hard edge; the safe zone stays a magnet (crossing locks), never a wall.
-      let halfW = p.halfW;
-      if (p.zone && p.w0) {
-        p.w = rewrapWidth(x, p.halfW, p.w0, 0, p.cssW);
-        if (p.w != null) halfW = (p.halfW * p.w) / p.w0;
-      }
-      if (p.zone) {
-        const ax = lockAxis(p.lockX, x, halfW, p.zone.left, p.zone.right), ay = lockAxis(p.lockY, y, p.halfH, p.zone.top, p.zone.bottom);
-        p.lockX = ax.state; p.lockY = ay.state;
-        if (ax.center !== x) gx = null; // a safe edge held it off the line: no line shows
-        if (ay.center !== y) gy = null;
-        x = ax.center; y = ay.center;
-      }
+      if (p.w0) p.w = rewrapWidth((x * p.cssW) / r.width, p.halfW, p.w0, 0, p.cssW);
       if (gx !== p.gx || gy !== p.gy) {
         if (!p.mouse && ((gx && gx !== p.gx) || (gy && gy !== p.gy))) navigator.vibrate?.(8); // one light tick per snap
         p.gx = gx; p.gy = gy;
@@ -715,9 +703,13 @@ export default function CoverStage({
         <>
           <div className="hitLayer" style={{ touchAction: editing ? "none" : "auto" }} {...pointer(cssW, cssH, slideAt)} />
           <div className="snapLines" aria-hidden="true">
-            {GUIDE_IDS.map((id) => (
-              <span key={id} className={guide && guide.slideAt === slideAt && (guide.x === id || guide.y === id) ? `snapLine ${id} on` : `snapLine ${id}`} />
-            ))}
+            {(() => {
+              const g = guidesFor(cssW, cssH), on = (id) => guide && guide.slideAt === slideAt && (guide.x === id || guide.y === id);
+              return [...g.x.map((l) => ({ ...l, axis: "x" })), ...g.y.map((l) => ({ ...l, axis: "y" }))].map((l) => (
+                <span key={l.id} className={["snapLine", l.axis === "x" ? "vert" : "horiz", l.center && "center", l.reel && "reel", on(l.id) && "on"].filter(Boolean).join(" ")}
+                  style={l.axis === "x" ? { left: `${(l.at / cssW) * 100}%` } : { top: `${(l.at / cssH) * 100}%` }} />
+              ));
+            })()}
           </div>
           {lift && lift.slideAt === slideAt && (() => {
             const b = boxesAt(cssW, cssH, slideAt).find((x) => x.index === lift.index);

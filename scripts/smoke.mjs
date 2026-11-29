@@ -347,8 +347,9 @@ try {
     const item = await newItem("quill-style.png");
     const st = await postJson(`/api/items/${item.id}/style`, { lineCount: 2, textWidth: 60, textHeight: 120, textAlign: "justify" });
     assert(st.item.lineCount === 2 && st.item.textWidth === 60 && st.item.textHeight === 120 && st.item.textAlign === "justify", JSON.stringify(st.item).slice(0, 300));
-    const wild = await postJson(`/api/items/${item.id}/style`, { lineCount: 500, textWidth: 500, textHeight: 5, textAlign: "diagonal" });
-    assert(wild.item.lineCount === 99 && wild.item.textWidth === 100 && wild.item.textHeight === 60 && wild.item.textAlign === "justify", `clamps: ${wild.item.lineCount} ${wild.item.textWidth} ${wild.item.textHeight} ${wild.item.textAlign}`);
+    // Lines' sanity bound went from 99 to 999 in part 57 (Arjang Nov 29 item 8: Lines follow the words, not a cap).
+    const wild = await postJson(`/api/items/${item.id}/style`, { lineCount: 5000, textWidth: 500, textHeight: 5, textAlign: "diagonal" });
+    assert(wild.item.lineCount === 999 && wild.item.textWidth === 100 && wild.item.textHeight === 60 && wild.item.textAlign === "justify", `clamps: ${wild.item.lineCount} ${wild.item.textWidth} ${wild.item.textHeight} ${wild.item.textAlign}`);
     assert(item.textWidth === 84 && item.textHeight === 100 && Array.isArray(item.extraTexts) && item.extraTexts.length === 0, "new covers get the defaults");
   });
   await check("v1.5 style: Text width and height stretch (10 to 50, default 30) and Lines past 4 save", async () => {
@@ -3711,6 +3712,31 @@ try {
     const v1 = await send({ song: "Bill Withers - Lovely Day", score: 2, reasons: [{ n: 1, detail: "a" }, { n: 2, detail: "b" }] });
     const q = (await v1.json()).item.symphony;
     assert(v1.ok && !q.rubric_version && q.score === 2, "a v1 pick still scores by count");
+  });
+  await check("v1.40 part57 the editorial layout pass: queued covers with a quote want one, each save sets layoutV 2 at 100%, never black, and is never asked again (Arjang Nov 29)", async () => {
+    const it = await newItem("layout57.png");
+    await postJson(`/api/items/${it.id}/edit`, { quote: "creative people need each other btw" });
+    await postJson(`/api/items/${it.id}/style`, { opacity: 40 });
+    const db = await fetch(`${base}/api/items/${it.id}/auto-color`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ textColor: "#000000" }) });
+    assert(db.ok, "a black auto color, as before part 57");
+    const wanted = (await (await fetch(`${base}/api/layouts/wanted`)).json()).items;
+    const w = wanted.find((x) => x.id === it.id);
+    assert(w && w.quote === "creative people need each other btw" && w.aspect > 0 && w.carousel === false && w.textFont, `it wants a layout, with its photo's shape: ${JSON.stringify(w)}`);
+    const fields = { textAlign: "left", fontSize: 180.5, lineCount: 4, horizontalPosition: 41.2, verticalPosition: 33.3, textWidth: 70, textHeight: 108, layoutV: 2, textColor: "#FAFFB4" };
+    const r = await postJson("/api/items/layouts", { layouts: [{ id: it.id, fields }, { id: 999999, fields }] });
+    assert(r.saved.length === 1 && r.saved[0].layoutV === 2 && r.saved[0].fontSize === 180.5 && r.saved[0].opacity === 100 && r.saved[0].textColor === "#FAFFB4",
+      `saved exactly, past the old 110, at 100%, the black replaced: ${JSON.stringify(r.saved[0])}`);
+    const again = (await (await fetch(`${base}/api/layouts/wanted`)).json()).items;
+    assert(!again.some((x) => x.id === it.id), "never asked again");
+    const twice = await postJson("/api/items/layouts", { layouts: [{ id: it.id, fields: { ...fields, fontSize: 20 } }] });
+    assert(twice.saved.length === 0, "a cover that has its layout isn't overwritten by the pass");
+    const kept = await postJson(`/api/items/${it.id}/style`, { fontSize: 2400, layoutV: 2 });
+    assert(kept.item.fontSize === 2400, `no size limit for her: ${kept.item.fontSize}`);
+    const mine = await newItem("layout57b.png");
+    await postJson(`/api/items/${mine.id}/edit`, { quote: "her own color" });
+    await postJson(`/api/items/${mine.id}/style`, { textColor: "#000000" });
+    const r2 = await postJson("/api/items/layouts", { layouts: [{ id: mine.id, fields }] });
+    assert(r2.saved[0].textColor === "#000000", "black she picked herself stays hers");
   });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;

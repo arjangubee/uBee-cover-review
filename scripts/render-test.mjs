@@ -12,7 +12,8 @@ import { clipNow, clipSource } from "../client/src/songs/clipSource.js";
 import { readFileSync } from "node:fs";
 import { LOCK_BREAK, LOCK_START, lockAxis, startAxis } from "../client/src/safeLock.js";
 import { SNAP_PX, guidesFor, snap } from "../client/src/snapGuides.js";
-import { HOUSE, contrastOf, pickHouseColor, randomWheelColor, seeded as coverSeed } from "../client/src/houseColor.js";
+import { HOUSE, contrastOf, hexToHsv, pickHouseColor, randomTextColor, randomWheelColor, seeded as coverSeed } from "../client/src/houseColor.js";
+import { LAYOUT_V, MARGIN_X, MARGIN_Y, REEL_SAFE, coverFrameAspect, editorialLayout, seededRand, textArea } from "../client/src/editorialLayout.js";
 import { composePasses, driveLinkFor, pickScore, rankedPicks, symphonyPick, whyProblem } from "../client/src/reviewMath.js";
 import { searchCovers } from "../client/src/searchCovers.js";
 import { SWIPE, WHEEL, flyFor, progressFor, releaseFor, stampFor, tiltFor, velocityOf, wheelStep } from "../client/src/swipe.js";
@@ -864,6 +865,80 @@ check("v1.40 part56 rubric v2 picks rank by points, not by how many reasons fire
   assert(v.score === 7 && v.max === 10 && v.rubric === "v2", `the shield says 7/10: ${JSON.stringify({ s: v.score, m: v.max })}`);
   const old = { song: "A", symphony: { song: "A", reasons: [r(1), r(2), r(3)], backups: [{ song: "B", reasons: [r(1)] }] } };
   assert(rankedPicks(old)[0].song === "A" && symphonyPick(old).score === 3 && symphonyPick(old).rubric === "v1", "v1 still counts reasons");
+});
+
+check("v1.40 part57 the editorial layout: hero-size text inside the margins on every shape, Lines from the words (no cap), no fixed default (Arjang Nov 29)", () => {
+  const m = (px) => (t) => t.length * px * 0.52;
+  const quotes = ["btw", "Anything you lose by being real is fake", "and no matter how pretty the words sound actions will always reveal where you stand in someone's life, and that is the whole point of it all"];
+  const spots = new Set();
+  let wide = 0, total = 0;
+  for (const a of [9 / 16, 3 / 4, 4 / 5, 1, 4 / 3, 16 / 9]) {
+    for (const q of quotes) {
+      for (let seed = 1; seed <= 12; seed++) {
+        const f = editorialLayout(q, a, m, seededRand(seed * 7 + q.length));
+        assert(f && f.layoutV === LAYOUT_V && f.textHeight === 108, `fields ${JSON.stringify(f)}`);
+        const W = PREVIEW_WIDTH, H = W / a;
+        const L = coverLayout({ quote: q, ...f }, W, H, m);
+        const { inner } = textArea(W, H);
+        const e = 0.6;
+        assert(L.exact && L.bounds.left >= inner.left - e && L.bounds.right <= inner.right + e && L.bounds.top >= inner.top - e && L.bounds.bottom <= inner.bottom + e,
+          `inside the margins on ${a.toFixed(2)}: ${JSON.stringify(L.bounds)} vs ${JSON.stringify(inner)}`);
+        assert(L.bounds.left > 0 && L.bounds.right < W && L.bounds.top > 0 && L.bounds.bottom < H, "never touches an edge");
+        spots.add(`${f.textAlign}:${f.horizontalPosition}:${f.verticalPosition}:${f.fontSize}`);
+        if (f.textAlign === "center" && q.length > 10) { total += 1; if ((L.bounds.right - L.bounds.left) / W >= 0.7) wide += 1; }
+      }
+    }
+  }
+  assert(spots.size > 100, `no default placement: ${spots.size} different layouts`);
+  assert(wide / total > 0.6, `centered heroes span most of the width: ${wide} of ${total}`);
+  const long = editorialLayout(quotes[2], 9 / 16, m, seededRand(3));
+  assert(long.lineCount > 8, `Lines isn't capped near 6 or 8: ${long.lineCount}`);
+  const one = editorialLayout("btw", 4 / 5, m, seededRand(1));
+  assert(one.lineCount === 1 && one.fontSize > 220, `one word is a hero, past double the old 110 limit: ${one.fontSize}`);
+  assert(editorialLayout("", 1, m, Math.random) === null, "no words, no layout");
+  assert(coverFrameAspect(9 / 16, true) === 3 / 4 && coverFrameAspect(9 / 16, false) === 9 / 16 && coverFrameAspect(4 / 3, true) === 4 / 3, "a carousel lays out on its frame");
+});
+check("v1.40 part57 on a 9:16 photo the layout keeps to the Reels safe zone; other shapes only keep the margins", () => {
+  const m = (px) => (t) => t.length * px * 0.52;
+  const W = PREVIEW_WIDTH, H = (W * 16) / 9;
+  for (let seed = 1; seed <= 30; seed++) {
+    const f = editorialLayout("I'm learning to not be mad at people for not being who I want them to be", 9 / 16, m, seededRand(seed));
+    const b = coverLayout({ quote: "I'm learning to not be mad at people for not being who I want them to be", ...f }, W, H, m).bounds;
+    assert(b.right <= (REEL_SAFE.right / 1080) * W + 0.6 && b.top >= (REEL_SAFE.top / 1920) * H - 0.6 && b.bottom <= (REEL_SAFE.bottom / 1920) * H + 0.6, `clear of the Reels screen: ${JSON.stringify(b)}`);
+  }
+  const sq = textArea(1000, 1000).inner;
+  assert(Math.abs(sq.left - MARGIN_X * 1000) < 1e-9 && Math.abs(sq.top - MARGIN_Y * 1000) < 1e-9, `a square keeps its margins only: ${JSON.stringify(sq)}`);
+  const bars = textArea(1000, 1250, { x: 0, y: 0.25, w: 1, h: 0.5 }).inner;
+  assert(bars.top >= 312.5 && bars.bottom <= 937.5, `text stays on the photo between a carousel's bars: ${JSON.stringify(bars)}`);
+});
+check("v1.40 part57 a box at its exact size has no size limit, no shrink and no hold: it goes exactly where it's put", () => {
+  const m = (px) => (t) => t.length * px * 0.5;
+  const big = coverLayout({ quote: "huge words here", layoutV: 2, fontSize: 900, lineCount: 1, horizontalPosition: 50, verticalPosition: 50 }, 494, 600, m);
+  assert(big.fontPx === 900 * 0.55 && big.fit === 1 && big.bounds.left < 0, `the size is the size, past the photo if she wants: ${big.fontPx}`);
+  const off = coverLayout({ quote: "corner", layoutV: 2, fontSize: 80, lineCount: 1, horizontalPosition: 2, verticalPosition: 98 }, 494, 600, m, { safe: true });
+  assert(Math.abs(off.anchorX - 494 * 0.02) < 1e-9 && Math.abs(off.anchorY - 600 * 0.98) < 1e-9, "the safe zone never holds it back");
+  const old = coverLayout({ quote: "huge words here", fontSize: 900, lineCount: 1 }, 494, 600, m);
+  assert(old.fontPx < 900 * 0.55 && !old.exact, "an older box draws as it always did");
+});
+check("v1.40 part57 guides: margins on every shape, the Reels safe edges only on 9:16, and edge lines catch only the matching edge", () => {
+  const sq = guidesFor(600, 600), reel = guidesFor(540, 960);
+  assert(sq.x.some((g) => g.id === "xm1" && Math.abs(g.at - 36) < 1e-9) && !sq.x.some((g) => g.reel), `margins, no Reels lines on a square: ${JSON.stringify(sq.x)}`);
+  assert(reel.x.some((g) => g.id === "xr2" && Math.abs(g.at - (904 / 1080) * 540) < 1e-9) && reel.y.some((g) => g.id === "yr1"), "Reels lines on 9:16");
+  const left = snap({ x: 36 + 50 + 4, y: 300 }, { halfW: 50, halfH: 20 }, sq, SNAP_PX, {});
+  assert(left.x === 86 && left.xGuide.id === "xm1", `the left edge sits on the left margin: ${JSON.stringify(left)}`);
+  const wrongEdge = snap({ x: 36 - 50 + 3, y: 300 }, { halfW: 50, halfH: 20 }, sq, SNAP_PX, {});
+  assert(wrongEdge.xGuide === null || wrongEdge.xGuide.id !== "xm1", "a block's right edge doesn't stick to the left margin");
+});
+check("v1.40 part57 colors: text never starts black, and a random color is pastel or saturated, rarely darker", () => {
+  for (const tone of [{ r: 250, g: 250, b: 248 }, { r: 235, g: 235, b: 230 }, { r: 10, g: 10, b: 10 }]) {
+    for (let i = 0; i < 20; i++) assert(pickHouseColor(tone, i / 20) !== "#000000", "never black to start");
+  }
+  const rand = seededRand(57);
+  const colors = Array.from({ length: 400 }, () => hexToHsv(randomTextColor(rand)));
+  const pastel = colors.filter((c) => c.s < 0.5 && c.v > 0.9).length, vivid = colors.filter((c) => c.s >= 0.7 && c.v >= 0.8).length, dark = colors.filter((c) => c.v < 0.6).length;
+  assert(pastel > 120 && vivid > 120 && dark > 5 && dark < 70, `pastel ${pastel}, saturated ${vivid}, darker ${dark} of 400`);
+  assert(new Set(colors.map((c) => Math.round(c.h / 30))).size >= 11, "any hue");
+  assert(colors.every((c) => c.v > 0.3), "never black");
 });
 
 console.log(failed ? "RENDER TEST FAILED" : "RENDER TEST OK");

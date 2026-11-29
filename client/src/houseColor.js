@@ -35,7 +35,9 @@ export function seeded(n) {
 
 /** pickHouseColor(tone, seed): the house color for text on a photo whose tone behind the text is { r, g, b }. */
 export function pickHouseColor(tone, seed = Math.random()) {
-  const scored = HOUSE.map((hex) => ({ hex, contrast: contrastOf(hex, tone), gap: hueGap(hueOf(hexToRgb(hex)), hueOf(tone)) }));
+  // Text never starts black (1.40.0 part 57, Arjang Nov 29 item 4): black stays in the palette for her to pick, never
+  // as a cover's starting color.
+  const scored = HOUSE.filter((hex) => hex !== "#000000").map((hex) => ({ hex, contrast: contrastOf(hex, tone), gap: hueGap(hueOf(hexToRgb(hex)), hueOf(tone)) }));
   const readable = scored.filter((s) => s.contrast >= 3);
   const pool = readable.length ? readable : [...scored].sort((a, b) => b.contrast - a.contrast).slice(0, 1);
   const warm = pool.filter((s) => WARM_LIGHT.includes(s.hex)), rest = pool.filter((s) => !WARM_LIGHT.includes(s.hex));
@@ -85,4 +87,21 @@ export async function photoTone(url, box) {
   } catch {
     return null; // a photo from another site that won't share its pixels
   }
+}
+
+/**
+ * A genuinely random text color (1.40.0 part 57, Arjang Nov 29 item 13), for Randomize layout with Color lock off: any
+ * hue, about half pastel (light, soft) and half saturated (vivid), and only now and then a darker shade (1 in 12). With a
+ * tone, a draw that would vanish into the photo (contrast under 2.2) is drawn again, up to 12 times. Never black.
+ */
+export function randomTextColor(rand = Math.random, tone = null) {
+  let hex = "#FFFFFF";
+  for (let i = 0; i < 12; i++) {
+    const h = rand() * 360, kind = rand();
+    if (kind < 0.46) hex = hsvToHex(h, 0.18 + rand() * 0.27, 0.93 + rand() * 0.07); // pastel
+    else if (kind < 11 / 12) hex = hsvToHex(h, 0.75 + rand() * 0.25, 0.82 + rand() * 0.18); // saturated
+    else hex = hsvToHex(h, 0.6 + rand() * 0.4, 0.38 + rand() * 0.2); // darker, rarely
+    if (!tone || contrastOf(hex, tone) >= 2.2) return hex;
+  }
+  return hex;
 }

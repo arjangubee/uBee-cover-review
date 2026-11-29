@@ -178,7 +178,11 @@ export default function CoverEditor({
       {hasBox && (<>
       {/* Size took Text width's place at the top (1.35.0, Arjang Nov 26). Holding any slider still puts it back to its default. */}
       <div className="twoUp">
-        <Slider label="Size" value={box.fontSize} min={24} max={110} def={STYLE_DEFAULTS.fontSize} onChange={(v) => setBox({ fontSize: v })} />
+        {/* No size limit (1.40.0 part 57, Arjang Nov 29 item 7): on a box at its exact size the slider's end moves out as she
+            reaches it, and she can type any size. An older box keeps its old range, since its column caps it anyway. */}
+        {box.layoutV >= 2
+          ? <Slider label="Size" typed value={box.fontSize} min={8} max={Math.max(300, Math.ceil(Number(box.fontSize) * 1.25))} def={STYLE_DEFAULTS.fontSize} onChange={(v) => setBox({ fontSize: v })} />
+          : <Slider label="Size" value={box.fontSize} min={24} max={110} def={STYLE_DEFAULTS.fontSize} onChange={(v) => setBox({ fontSize: v })} />}
         <Slider label="Text height" value={box.heightScale} min={10} max={50} def={STYLE_DEFAULTS.heightScale} onChange={(v) => setBox({ heightScale: v })} />
       </div>
 
@@ -298,14 +302,17 @@ function useHoldReset(def, apply) {
 }
 
 /** A labelled slider: label and value on one line, the track under them (or beside, when inline). Hold it to reset. */
-function Slider({ label, value, min, max, unit = "", inline = false, def = null, onChange }) {
+function Slider({ label, value, min, max, unit = "", inline = false, def = null, typed = false, onChange }) {
   const id = `s-${label.replace(/\s+/g, "-").toLowerCase()}`;
   const v = Math.round(Number(value));
   const reset = useHoldReset(def, onChange);
   return (
     <div className={[inline ? "slider inline" : "slider", reset.flash && "justReset"].filter(Boolean).join(" ")}>
       <label htmlFor={id}>{label}</label>
-      <output htmlFor={id}>{v}{unit}</output>
+      {typed ? (
+        <input className="sliderNum" type="number" inputMode="numeric" min={min} value={v} aria-label={`${label}, typed`}
+          onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n) && n >= min) onChange(Math.round(n)); }} />
+      ) : <output htmlFor={id}>{v}{unit}</output>}
       <input id={id} type="range" min={min} max={max} value={v} onChange={(e) => { reset.changed(); onChange(Number(e.target.value)); }}
         aria-description={def != null ? `Press and hold to reset to ${def}${unit}` : undefined} {...reset.handlers}
         style={{ "--pct": `${Math.min(100, Math.max(0, ((v - min) / (max - min)) * 100))}%` }} />

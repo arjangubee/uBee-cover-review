@@ -85,6 +85,7 @@ export const STYLE_DEFAULTS = {
   fontSize: 58, fontWeight: 500, opacity: 100,
   horizontalPosition: 50, verticalPosition: 50, lineCount: 0,
   textWidth: 84, textHeight: 100, widthScale: 30, heightScale: 30,
+  layoutV: 1, // 1.40.0 part 57: 2 draws the box at its exact size, set by the editorial layout (editorialLayout.js)
 };
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
@@ -190,6 +191,7 @@ export function balanceLines(text, count, measure) {
  */
 export function coverLayout(box, width, height, measureAt, { safe = false } = {}) {
   const s = withDefaults(box);
+  if (s.layoutV >= 2) return exactLayout(s, width, height, measureAt);
   const boxW = (width * clamp(s.textWidth, 20, 100)) / 100;
   let fontPx = previewFontPx(s) * (width / PREVIEW_WIDTH);
   const lineCount = clamp(Math.round(s.lineCount), 0, 99); // no cap: the balancer stops at the word count
@@ -258,6 +260,47 @@ export function coverLayout(box, width, height, measureAt, { safe = false } = {}
   };
   return { fontPx, lines, rows, x, top, lineHeight, align, justify, boxLeft, boxW, alpha: clamp(s.opacity, 0, 100) / 100,
     color: s.textColor, font: s.textFont, weight: s.fontWeight, sx, sy, fit, kx, ky, anchorX, anchorY, bounds, halfW, halfH, naturalW, naturalH };
+}
+
+/**
+ * A box at its exact size (1.40.0 part 57, layoutV 2, Arjang Nov 29 items 7 and 11): the size is the size, with no
+ * shrink to a column or to the photo and no limit, and the block goes exactly where it's placed, past the safe zone or
+ * the photo's edge if she puts it there. Lines picks the rows (Auto: the estimate). The column is the longest row.
+ * The editorial layout picks size, Lines and place so it sits inside the margins on its own.
+ */
+function exactLayout(s, width, height, measureAt) {
+  const fontPx = Math.max(1, Number(s.fontSize) * 0.55 * (width / PREVIEW_WIDTH));
+  const lineCount = clamp(Math.round(s.lineCount), 0, 999);
+  const measure = measureAt(fontPx);
+  const lines = balanceLines(s.quote, lineCount > 0 ? lineCount : estimatedLineCount(s.quote), measure);
+  const lineHeight = (fontPx * clamp(s.textHeight, 60, 200)) / 100;
+  const sx = clamp(Number(s.widthScale) || 30, 10, 50) / 30;
+  const sy = clamp(Number(s.heightScale) || 30, 10, 50) / 30;
+  const boxW = lines.length ? Math.max(...lines.map((l) => measure(l))) : 0;
+  const naturalH = lines.length * lineHeight;
+  const cx = (width * s.horizontalPosition) / 100, cy = (height * s.verticalPosition) / 100;
+  const justify = s.textAlign === "justify";
+  const align = justify ? "left" : ["left", "right"].includes(s.textAlign) ? s.textAlign : "center";
+  const boxLeft = cx - boxW / 2, top = cy - naturalH / 2;
+  const rows = lines.map((text, i) => {
+    const w = measure(text);
+    const y = top + (i + 0.5) * lineHeight;
+    if (justify) {
+      const words = text.split(" ").filter(Boolean);
+      const gap = words.length > 1 ? (boxW - words.reduce((sum, wd) => sum + measure(wd), 0)) / (words.length - 1) : measure(" ");
+      let x = boxLeft;
+      const placed = words.map((wd) => { const at = x; x += measure(wd) + gap; return { text: wd, x: at }; });
+      return { text, y, x: boxLeft, left: boxLeft, width: words.length > 1 ? boxW : w, words: placed };
+    }
+    const x = align === "left" ? boxLeft : align === "right" ? boxLeft + boxW : cx;
+    return { text, y, x, left: align === "left" ? x : align === "right" ? x - w : x - w / 2, width: w };
+  });
+  const x = align === "left" ? boxLeft : align === "right" ? boxLeft + boxW : cx;
+  const halfW = (boxW * sx) / 2, halfH = (naturalH * sy) / 2;
+  const bounds = { left: cx - halfW, right: cx + halfW, top: cy - halfH, bottom: cy + halfH };
+  return { fontPx, lines, rows, x, top, lineHeight, align, justify, boxLeft, boxW, alpha: clamp(s.opacity, 0, 100) / 100,
+    color: s.textColor, font: s.textFont, weight: s.fontWeight, sx, sy, fit: 1, kx: sx, ky: sy, anchorX: cx, anchorY: cy, bounds, halfW, halfH,
+    naturalW: boxW, naturalH, exact: true };
 }
 
 /** How many rows Lines on Auto draws for this box. The stepper shows it, and its first tap starts from it. */
@@ -477,7 +520,7 @@ export function textHitBoxes(item, width, height, measureCtx, quoteOn = Boolean(
   return textBoxes(item, quoteOn, slideAt).map((box) => {
     const L = coverLayout(box, width, height, (px) => { measureCtx.font = fontString(box, px); return (t) => measureCtx.measureText(t).width; }, { safe: held(box, safe, free) });
     return { index: box.main ? -1 : box.extraIndex, ...L.bounds, centerX: L.anchorX, centerY: L.anchorY, halfW: L.halfW, halfH: L.halfH,
-      textWidth: clamp(withDefaults(box).textWidth, 20, 100) }; // a landscape drag re-wraps from it (1.27.0)
+      textWidth: clamp(withDefaults(box).textWidth, 20, 100), exact: Boolean(L.exact) }; // a landscape drag re-wraps from it (1.27.0)
   });
 }
 

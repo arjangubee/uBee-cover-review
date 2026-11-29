@@ -5,7 +5,8 @@ import CoverEditor from "./CoverEditor.jsx";
 import EditorSheet from "./EditorSheet.jsx";
 import ZoomView from "./ZoomView.jsx";
 import { imageUrlFor, loadImage } from "./CoverCanvas.jsx";
-import { photoTone, pickHouseColor, seeded } from "./houseColor.js";
+import { photoTone, pickHouseColor, randomTextColor, seeded } from "./houseColor.js";
+import { coverFrameAspect, editorialLayout, seededRand } from "./editorialLayout.js";
 import CoverStage from "./CoverStage.jsx";
 import { CoverHeader, ModeSwitch, SongRow } from "./CoverTop.jsx";
 import Icon from "./icons.jsx";
@@ -17,7 +18,7 @@ import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu, 
 import ReorderTheater from "./ReorderTheater.jsx";
 import FolderSheet from "./FolderSheet.jsx";
 import ShuffleTheater from "./ShuffleTheater.jsx";
-import { STYLE_DEFAULTS, canvasMeasureAt, colorPatch, ensureFonts, lookOf, normalizePlacement, randomizeLayout, registerFonts, renderCover, textBoxes, withDefaults, withLook } from "./renderCover.js";
+import { STYLE_DEFAULTS, canvasMeasureAt, colorPatch, ensureFonts, hasCarousel, lookOf, registerFonts, renderCover, textBoxes, withDefaults, withLook } from "./renderCover.js";
 import { changedFields, displayTitle, valueForStars } from "./reviewMath.js";
 import ScheduleSheet from "./ScheduleSheet.jsx";
 import SchedulePostSheet, { SchedulePostButton } from "./SchedulePostSheet.jsx";
@@ -29,6 +30,8 @@ import { setBusy as setScreenBusy } from "./busy.js";
 
 const STYLE_KEYS = Object.keys(STYLE_DEFAULTS);
 const MAX_BOXES = 5;
+// A cover's starting color when black was its color and not her pick (1.40.0 part 57, item 4): white, cream, pink, ice.
+const START_COLORS = ["#FFFFFF", "#FAFFB4", "#FFB8CF", "#B8FFFF"];
 const LOOK_KEYS = ["textFont", "textColor"]; // the queue's look (1.20.0, Big Edit item 1): one font and one color for every queued cover
 const NO_PALETTE = { palette: [], fonts: [], customColors: [], savedColors: [], brandColors: [], lock: { textFont: null, textColor: null }, customFonts: [] };
 
@@ -248,39 +251,36 @@ export default function App() {
     filling.current = false;
   }
 
-  // Text placement (1.13.8, #559 item 6, Quill #685, #687 and #689): the original's pass, once for each queue cover with
-  // no stamp. A model looks at the photo and answers where the quote goes; normalizePlacement fits the answer with the
-  // real text sizes, and saving it stamps the cover, ready or not. Off-screen covers first, the one on screen last. Only
-  // the stored cover changes: a draft she has open stays as it is until she leaves it. A cover that fails is skipped
-  // for this session and tried again on the next load. This copy has no model: it answers no-model once and the loop rests.
+  // The editorial layout pass (1.40.0 part 57, Arjang Nov 29 items 3 and 14). It replaces the model placement pass
+  // (1.13.8): every queued cover whose quote hasn't been laid out by the editorial rules gets its own layout, all at
+  // once, so the whole queue shows it. Each cover's layout is seeded by its id, so it's steady on every device. The
+  // server saves it with layoutV 2, opacity 100, and a starting color that isn't black when black was its color and not
+  // her pick. A draft she has open keeps its own fields until she leaves it.
   const placing = useRef(false);
-  const noPlacer = useRef(false);
-  const placeFailed = useRef(new Set());
-  async function fillPlacements(onScreenId) {
-    if (placing.current || noPlacer.current) return;
+  async function fillPlacements() {
+    if (placing.current) return;
     placing.current = true;
     try {
-      const { ids } = await api("/api/placements/wanted");
-      const todo = ids.filter((id) => !placeFailed.current.has(id));
-      for (const id of [...todo.filter((i) => i !== onScreenId), ...todo.filter((i) => i === onScreenId)]) {
-        try {
-          const r = await post(`/api/items/${id}/placement-fill`, {});
-          if (r.reason === "no-model") { noPlacer.current = true; break; }
-          if (r.reason === "done") continue;
-          if (!r.answer || !r.item) throw new Error("no answer");
-          const img = await loadImage(imageUrlFor(r.item));
-          await ensureFonts({ ...r.item, showQuote: true });
-          const box = { ...withDefaults(r.item), quote: String(r.item.quote || "") };
-          const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
-          const fields = normalizePlacement(box, img.naturalWidth / img.naturalHeight, measure, r.answer);
-          const saved = await post(`/api/items/${id}/placement`, { fields });
-          if (saved.saved && saved.item) {
-            const keep = ["horizontalPosition", "verticalPosition", "textAlign", "fontSize", "lineCount", "textPlacementVersion"];
-            setItems((prev) => prev.map((i) => (i.id === saved.item.id ? { ...i, ...Object.fromEntries(keep.map((k) => [k, saved.item[k]])) } : i)));
-          }
-        } catch { placeFailed.current.add(id); }
+      const { items: wanted = [] } = await api("/api/layouts/wanted");
+      const fonts = new Set();
+      const layouts = [];
+      for (const w of wanted) {
+        if (!w.aspect) continue;
+        const box = { ...withDefaults(w), quote: w.quote };
+        if (!fonts.has(`${w.textFont}:${w.fontWeight}`)) { fonts.add(`${w.textFont}:${w.fontWeight}`); await ensureFonts({ ...box, showQuote: true }).catch(() => {}); }
+        const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
+        const rand = seededRand(w.id);
+        const fields = editorialLayout(w.quote, coverFrameAspect(w.aspect, w.carousel), measure, rand);
+        if (!fields) continue;
+        if (!w.textColorSet && String(w.textColor).toUpperCase() === "#000000") fields.textColor = START_COLORS[Math.floor(rand() * START_COLORS.length)];
+        layouts.push({ id: w.id, fields });
       }
-    } catch { /* placing is a nicety: the text she has stays */ }
+      for (let i = 0; i < layouts.length; i += 200) {
+        const { saved = [] } = await post("/api/items/layouts", { layouts: layouts.slice(i, i + 200) });
+        const byId = new Map(saved.map((x) => [x.id, x]));
+        if (byId.size) setItems((prev) => prev.map((it) => (byId.has(it.id) ? { ...it, ...byId.get(it.id) } : it)));
+      }
+    } catch { /* laying out is a nicety: the text she has stays, and it's tried again on the next load */ }
     placing.current = false;
   }
 
@@ -363,7 +363,7 @@ export default function App() {
   useEffect(() => { if (loads) fillCaptions(current?.id ?? null); }, [loads]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!loads) return undefined;
-    const run = async () => { await recheckSavedChecks(current?.id ?? null); setChecksReady(true); await fillPlacements(current?.id ?? null); };
+    const run = async () => { await recheckSavedChecks(current?.id ?? null); setChecksReady(true); await fillPlacements(); };
     const idle = typeof window !== "undefined" && window.requestIdleCallback;
     const handle = idle ? window.requestIdleCallback(run, { timeout: 3000 }) : setTimeout(run, 800);
     return () => (idle ? window.cancelIdleCallback(handle) : clearTimeout(handle));
@@ -1003,17 +1003,18 @@ export default function App() {
     if (!typing && randomizeBtn.current && el !== randomizeBtn.current) randomizeBtn.current.focus({ preventScroll: true });
   });
   const randomize = () => attempt(async () => {
-    // The original's six layouts, kept inside the safe zone (1.8). Layout only: never the color, the font or the weight.
-    // With Color lock off (1.14.1, Arjang #790 item 4) it also picks a new color from the palette.
+    // The editorial rules (1.40.0 part 57, Arjang Nov 29 items 3, 6, 8, 9 and 12): a new draw of archetype, column,
+    // Lines (any count the words allow), size and place, inside the margins, on the frame the cover shows in (a
+    // carousel's frame when it has one, so the text never lands on a carousel's bars). With Color lock off it also
+    // draws a genuinely random color, pastel or saturated, rarely darker (item 13).
     const img = await loadImage(imageUrlFor(current));
     const drawn = withLook(current, look);
     const box = effectiveStyle(drawn);
     const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
-    const patch = randomizeLayout({ ...box, quote: current.quote || "" }, img.naturalWidth / img.naturalHeight, measure);
-    // Her colors first, then the 11 (1.20.0). The color is this cover's own (1.26.0).
-    const colors = [...palette.brandColors, ...palette.palette.filter((c) => !palette.brandColors.some((b) => b.hex.toUpperCase() === c.hex.toUpperCase()))];
-    const others = colorLock ? [] : colors.filter((c) => c.hex.toUpperCase() !== String(box.textColor || "").toUpperCase());
-    if (others.length) patch.textColor = others[Math.floor(Math.random() * others.length)].hex;
+    const aspect = coverFrameAspect(img.naturalWidth / img.naturalHeight, hasCarousel(current));
+    const patch = editorialLayout(current.quote || "", aspect, measure, Math.random);
+    if (!patch) return;
+    if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(imageUrlFor(current), box).catch(() => null));
     const before = { style: pickStyle(drawn, Object.keys(patch)) }, after = { style: patch };
     await record("Randomize", current.id, before, after);
   }).finally(refocusRandomize);
@@ -1327,7 +1328,9 @@ export default function App() {
     // A new text box starts in TikTok Sans Medium (1.28.0, room #1194 and #1199: Medium 500, the original's default), with
     // the rest of the cover's look.
     const font = (draft.status === "queue" && lookOf(paletteNow.current).textFont) || "tiktok"; // the queue's font, if she picked one (1.20.0)
+    // Since part 57 a new box is at its exact size (layoutV 2), at the old default size, with no size limit and 100%.
     const box = { ...pickStyle(draft, STYLE_KEYS), textFont: font, fontWeight: 500, quote: "Your text", verticalPosition: main.verticalPosition > 55 ? 22 : 78, lineCount: 0,
+      layoutV: 2, fontSize: STYLE_DEFAULTS.fontSize, opacity: 100, textAlign: "center", horizontalPosition: 50,
       ...(editSlide === null ? {} : { slide: editSlide, verticalPosition: 50, horizontalPosition: 50 }) }; // on a carousel photo, its middle
     setDraft((d) => ({ ...d, extraTexts: [...d.extraTexts, box] }));
     setActiveBox(at);

@@ -4,7 +4,7 @@ import Icon from "./icons.jsx";
 import { displayTitle } from "./reviewMath.js";
 
 // A carousel holds this many photos, its cover included (1.37.0, Arjang Nov 26). The server holds the same line.
-export const CAROUSEL_MAX = 10;
+export const CAROUSEL_MAX = 20; // 1.40.0 part 66 (Arjang Nov 29, 12:38 PM item 12): was 10
 const PEEK_MS = 350; // a press this long shows the photo whole; a shorter one is a tap
 
 // The carousel's + (1.37.0, Arjang Nov 26; its Carousel options since 1.40.0 part 19, room #1582): Generate, Pick, Add and
@@ -64,7 +64,7 @@ export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onU
           <span className="optionHint">Photos, camera, files or Drive</span>
         </button>
         <button type="button" className="addSlideOption" disabled={full || generating} onClick={onShuffle}>
-          <Icon name="shuffle" size={22} /> Pick from shuffle
+          <Icon name="swipe" size={22} /> Swipe to pick
         </button>
         {/* A solid color slide (1.40.0 part 59, Arjang Nov 29 item 33): her palette, one tap adds a slide in that color, at the
             carousel's frame. */}
@@ -97,7 +97,8 @@ export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onU
           <>
             <hr className="addSlideRule" />
             <div className="addSlideOption ownRow">
-              <button type="button" className="generateGo" disabled={generating} onClick={() => ownRef.current?.click()}>
+              {/* Part 66 (Arjang Nov 29, 12:38 PM item 11): a real button, filled, with Get quote kept where it was. */}
+              <button type="button" className="ownGo" disabled={generating} onClick={() => ownRef.current?.click()}>
                 <Icon name="photo" size={22} /> Upload your own
               </button>
               <button type="button" role="switch" aria-checked={wantQuote} className="callSwitch quoteSwitch" disabled={generating}

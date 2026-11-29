@@ -10,6 +10,7 @@ import { RELEASE_URL, newer, releaseBanner } from "../client/src/release.js";
 import { canUse, clipAddress, coverSongEdit, hotList, librarySorted, moveText, onCover, partLabel, partsOf, replayPath, searchSongs, sourceFor, statusLine, symphonyIdOf, topGenres } from "../client/src/songs/songsData.js";
 import { clipNow, clipSource } from "../client/src/songs/clipSource.js";
 import { readFileSync } from "node:fs";
+import { knobX, sideOfKnob } from "../client/src/sliderTap.js";
 import { imageKind, pressureWash, washedName } from "../server/pressureWash.js";
 import { LOCK_BREAK, LOCK_START, lockAxis, startAxis } from "../client/src/safeLock.js";
 import { SNAP_PX, guidesFor, snap } from "../client/src/snapGuides.js";
@@ -944,8 +945,8 @@ check("v1.40 part57 colors: text never starts black, and a random color is paste
   assert(colors.every((c) => c.v > 0.3), "never black");
 });
 
-check("v1.40 part59 blur and stroke start at 1 px on an exact box, 0 on an older one, and her value wins (Arjang Nov 29 item 20)", () => {
-  assert(textBlurOf({ layoutV: 2 }) === 1 && textStrokeOf({ layoutV: 2 }) === 1, "new and laid-out text starts subtle");
+check("v1.40 part59 blur and stroke: none to start since part 66 (Arjang Nov 29, 12:38 PM item 5), and her value wins", () => {
+  assert(textBlurOf({ layoutV: 2 }) === 0 && textStrokeOf({ layoutV: 2, textStroke: -1 }) === 0, "text never starts with a stroke or a blur");
   assert(textBlurOf({}) === 0 && textStrokeOf({ layoutV: 1, textStroke: -1 }) === 0, "decided covers draw as before");
   assert(textBlurOf({ layoutV: 2, textBlur: 0 }) === 0 && textStrokeOf({ layoutV: 1, textStroke: 6 }) === 6, "her own value wins");
   assert(strokeColorFor("#FFFFFF").startsWith("rgba(0") && strokeColorFor("#000000").startsWith("rgba(255") && strokeColorFor("#3D2BE6").startsWith("rgba(255"), "the stroke contrasts with the text");
@@ -1021,6 +1022,12 @@ check("v1.40 part65 collage layers: placed in the middle, moved, resized around 
   const c = cleanEdit({ collage: [{ src: "/uploads/b.jpg", w: 9 }, { src: "https://elsewhere.example/x.jpg" }, { src: "/api/items/3/image" }] });
   assert(c.collage.length === 2 && c.collage[0].w === 2 && c.collage[1].src === "/api/items/3/image", `only this app's photos, sizes kept sane: ${JSON.stringify(c.collage)}`);
   assert(!isPlain({ collage: [l] }) && isPlain({ collage: [] }), "a collage is an edit");
+});
+
+check("v1.40 part66 a tap beside a slider's knob is one step that way; on the knob it's a drag (Arjang Nov 29, 12:38 PM item 6)", () => {
+  const rect = { left: 0, width: 334 }; // a 300 px run for the knob's middle, 17 to 317
+  assert(Math.abs(knobX(rect, 50, 0, 100) - 167) < 1e-9 && knobX(rect, 0, 0, 100) === 17 && knobX(rect, 100, 0, 100) === 317, "the knob's middle");
+  assert(sideOfKnob(40, rect, 50, 0, 100) === -1 && sideOfKnob(300, rect, 50, 0, 100) === 1 && sideOfKnob(180, rect, 50, 0, 100) === 0, "left, right, on it");
 });
 
 console.log(failed ? "RENDER TEST FAILED" : "RENDER TEST OK");

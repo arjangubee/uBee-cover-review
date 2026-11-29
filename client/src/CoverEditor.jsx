@@ -49,10 +49,7 @@ export default function CoverEditor({
   // opens on Text; Background is the carousel's one bar color, black until she picks another.
   const [target, setTarget] = useState("text");
   const carousel = hasCarousel(draft);
-  const bg = carousel && (target === "background" || !hasBox);
   const barColor = draft.barColor || "#000000";
-  const current = bg ? barColor : box.textColor;
-  const pickColor = (hex) => (bg ? onBarColor?.(hex) : setBox(colorPatch(box, hex)));
   const slideHere = Number.isInteger(photo) ? (draft.slides || [])[photo] : null;
   // How this photo sits in the frame now, her pick or the rule's: it needs both photos' sizes.
   const [fitNow, setFitNow] = useState(null);
@@ -66,6 +63,12 @@ export default function CoverEditor({
     }).catch(() => {});
     return () => { alive = false; };
   }, [slideHere?.mediaUrl, slideHere?.fit, draft.imageUrl, carousel]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Background only while bars show (1.40.0 part 66, Arjang Nov 29, 12:38 PM item 4): a photo shown whole in the frame.
+  // The cover's own photo sets the frame, so it never has bars.
+  const barsShowing = Boolean(carousel && slideHere && slideHere.mediaType !== "video" && fitNow === "bars");
+  const bg = barsShowing && (target === "background" || !hasBox);
+  const current = bg ? barColor : box.textColor;
+  const pickColor = (hex) => (bg ? onBarColor?.(hex) : setBox(colorPatch(box, hex)));
 
   function eyedropper() {
     if (typeof window !== "undefined" && window.EyeDropper) {
@@ -85,23 +88,26 @@ export default function CoverEditor({
   };
   const [wheelOpen, setWheelOpen] = useState(false);
 
-  // On a carousel photo with no text yet, the color section shows on its own, for the bars (1.40.0 part 39).
+  // How this carousel photo sits in the frame: Bars shows it whole, Fill crops it (part 39). Its own row since part 66, so
+  // it's there whether or not bars show.
+  const fitControl = carousel && slideHere && slideHere.mediaType !== "video" ? (
+    <div className="segmented fitPick" role="group" aria-label="This photo in the carousel's frame">
+      <button type="button" className={fitNow === "bars" ? "on" : ""} aria-pressed={fitNow === "bars"} onClick={() => onSlideFit?.(photo, "bars")}>Bars</button>
+      <button type="button" className={fitNow === "fill" ? "on" : ""} aria-pressed={fitNow === "fill"} onClick={() => onSlideFit?.(photo, "fill")}>Fill</button>
+    </div>
+  ) : null;
+  // On a carousel photo with no text yet, the color section shows on its own, for the bars (1.40.0 part 39), now only
+  // while bars show (part 66).
   const colorSection = (
     <>
       <span className="fieldLabel">{hasBox ? "Color" : "Background"}</span>
-      {carousel && hasBox && (
+      {barsShowing && hasBox && (
         <div className="segmented colorTarget" role="group" aria-label="What the color is for">
           <button type="button" className={bg ? "" : "on"} aria-pressed={!bg} onClick={() => setTarget("text")}>Text</button>
           <button type="button" className={bg ? "on" : ""} aria-pressed={bg} onClick={() => { setTarget("background"); setPickMode(false); }}>Background</button>
         </div>
       )}
-      {bg && slideHere && slideHere.mediaType !== "video" && (
-        <div className="segmented fitPick" role="group" aria-label="This photo in the carousel's frame">
-          <button type="button" className={fitNow === "bars" ? "on" : ""} aria-pressed={fitNow === "bars"} onClick={() => onSlideFit?.(photo, "bars")}>Bars</button>
-          <button type="button" className={fitNow === "fill" ? "on" : ""} aria-pressed={fitNow === "fill"} onClick={() => onSlideFit?.(photo, "fill")}>Fill</button>
-        </div>
-      )}
-      {bg && <p className="hint colorHint">{slideHere ? "Bars show this photo whole, in the color below. Fill crops it to the frame." : "The color of the bars around any photo shown whole."}</p>}
+      {bg && <p className="hint colorHint">The color of the bars around this photo, for every photo in the carousel.</p>}
       <div className="swatches" role="group" aria-label={bg ? "Bar color" : "Text color"}>
         {/* The far-left picker opens on the color wheel (1.26.0, Arjang #1092). */}
         <button type="button" className={wheelOpen ? "swatch tool rainbow on" : "swatch tool rainbow"} aria-label="Pick any color on the wheel"
@@ -184,7 +190,8 @@ export default function CoverEditor({
         </div>
       )}
       {!hasBox && <p className="hint emptyPhoto">No text on this photo yet. Add a text box to write on it.</p>}
-      {!hasBox && carousel && colorSection}
+      {!hasBox && fitControl}
+      {!hasBox && barsShowing && colorSection}
 
       {hasBox && (<>
       {/* Size took Text width's place at the top (1.35.0, Arjang Nov 26). Holding any slider still puts it back to its default. */}
@@ -241,6 +248,7 @@ export default function CoverEditor({
       )}
 
 
+      {fitControl}
       {colorSection}
 
       <span className="fieldLabel">Font weight</span>

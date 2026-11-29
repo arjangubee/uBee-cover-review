@@ -844,7 +844,12 @@ button.mini, button.ghost.mini { min-height: 34px; padding: 0 12px; font-size: 1
 .countStep span { min-width: 28px; text-align: center; font-size: 17px; font-weight: 800; font-variant-numeric: tabular-nums; }
 .addSlideNote { margin: 8px 2px 0; }
 .addSlideRule { height: 1px; margin: 16px 0; border: 0; background: var(--line); }
-.addSlideOption.ownRow { gap: 8px; padding: 0 12px 0 0; }
+/* Upload your own (part 66, Arjang Nov 29, 12:38 PM item 11): a filled button, with Get quote beside it. */
+.addSlideOption.ownRow { gap: 12px; padding: 0; border: 0; background: none; }
+.ownGo { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 52px; padding: 0 16px; border: 0; border-radius: 14px;
+  background: var(--accent); color: #101010; font-size: 17px; font-weight: 800; }
+.ownGo:disabled { opacity: 0.45; }
+.ownGo:active:not(:disabled) { transform: scale(0.98); }
 .quoteSwitch { flex: none; min-height: 44px; }
 .addSlideFoot { margin: 8px 2px 0; font-size: 13px; }
 /* Pick from shuffle (1.40.0 part 19): theater mode. The rest of the screen dims, the photo sits in the middle, and the

@@ -1,5 +1,6 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
+import { installSliderTaps } from "./sliderTap.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App.jsx";
 import SignIn from "./SignIn.jsx";
@@ -91,6 +92,7 @@ function Shell() {
   return <Screens key={session.handle} />;
 }
 
+installSliderTaps(); // a tap beside a slider's knob moves it one step (1.40.0 part 66)
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>

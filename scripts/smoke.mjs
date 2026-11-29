@@ -2753,7 +2753,7 @@ try {
     };
     await refuse({ count: 0 }, 400);
     await refuse({ count: "two" }, 400);
-    assert(/room for 5/.test(await refuse({ count: 6 }, 409)), "more than the room left says how many fit");
+    assert(/room for 15/.test(await refuse({ count: 16 }, 409)), "more than the room left says how many fit (20 photos since part 66)");
     assert(overlayTextOf({ quote: "Hi there", extraTexts: [{ quote: "on cover" }, { quote: "on slide 2", slide: 2 }] }) === "Hi there on cover", "the overlay text is the cover photo's");
     assert(overlayTextOf({ quote: "Hi there" }, false) === "", "a hidden quote isn't on the cover");
     const ranked = rankPhotos("ocean waves", [{ id: 1, description: "a desk" }, { id: 2, description: "ocean waves" }, { id: 3, title: "waves" }]);
@@ -2781,7 +2781,7 @@ try {
     assert(stockText("coffee FIRST then the world", list) === "Coffee first then the world", "saved as written on her list");
     assert(quotePrompt({}, list).includes("- Coffee first then the world"), "the prompt lists her quotes");
   });
-  await check("v1.37 Choose From Queue adds other covers' photos as slides, in the order picked, up to 10 photos with the cover", async () => {
+  await check("v1.37 Choose From Queue adds other covers' photos as slides, in the order picked, up to 20 photos with the cover (10 before part 66)", async () => {
     const main = await newItem("carousel.png");
     const a = await newItem("from-a.png"), b = await newItem("from-b.png");
     const r = await postJson(`/api/items/${main.id}/slides/from`, { itemIds: [b.id, a.id] });
@@ -2809,16 +2809,16 @@ try {
     await postJson(`/api/items/${passed.id}/decide`, { decision: "rejected" });
     await refuse([passed.id], 400, "a passed cover");
     const more = [];
-    for (let i = 0; i < 7; i += 1) more.push(await newItem(`more-${i}.png`));
-    assert(/room for 6/.test(await refuse(more.map((m) => m.id), 409, "more than the room left")), "it says how many fit");
-    const filled = await postJson(`/api/items/${main.id}/slides/from`, { itemIds: more.slice(0, 6).map((m) => m.id) });
-    assert(filled.item.slides.filter((s) => !s.deletedAt).length === 9, "nine photos and the cover make ten");
+    for (let i = 0; i < 17; i += 1) more.push(await newItem(`more-${i}.png`));
+    assert(/room for 16/.test(await refuse(more.map((m) => m.id), 409, "more than the room left")), "it says how many fit");
+    const filled = await postJson(`/api/items/${main.id}/slides/from`, { itemIds: more.slice(0, 16).map((m) => m.id) });
+    assert(filled.item.slides.filter((s) => !s.deletedAt).length === 19, "nineteen photos and the cover make twenty (part 66; ten before)");
     const form = new FormData();
     form.append("slide", new Blob([PNG_1PX], { type: "image/png" }), "eleventh.png");
     const plus = await fetch(`${base}/api/items/${main.id}/slides`, { method: "POST", body: form });
-    assert(plus.status === 409 && /10 photos/.test((await plus.json()).error), `the + is full too, got ${plus.status}`);
-    assert(/full/.test(await refuse([more[6].id], 409, "a full carousel")), "a full carousel says so");
-    for (let at = 3; at < 9; at += 1) await postJson(`/api/items/${main.id}/slides/${at}/remove`);
+    assert(plus.status === 409 && /20 photos/.test((await plus.json()).error), `the + is full too, got ${plus.status}`);
+    assert(/full/.test(await refuse([more[16].id], 409, "a full carousel")), "a full carousel says so");
+    for (let at = 3; at < 19; at += 1) await postJson(`/api/items/${main.id}/slides/${at}/remove`);
     const after = (await (await fetch(`${base}/api/items?status=queue`)).json()).items.find((i) => i.id === main.id);
     assert(after.slides.filter((s) => !s.deletedAt).length === 3, "undo takes them off one by one");
   });

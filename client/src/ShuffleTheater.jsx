@@ -104,7 +104,7 @@ export default function ShuffleTheater({ cover, room, skipIds = [], onAdd, onClo
       <div className="theaterHead">
         <div className="theaterCover">
           <img src={cover.imageUrl} alt="" draggable={false} />
-          <span><span id="theaterTitle">Pick from shuffle</span><small>For {displayTitle(cover.title) || "this cover"}</small></span>
+          <span><span id="theaterTitle">Swipe to pick</span><small>For {displayTitle(cover.title) || "this cover"}</small></span>
         </div>
         <button type="button" className="iconBtn" onClick={onClose} disabled={adding} aria-label="Close without adding"><Icon name="close" /></button>
       </div>

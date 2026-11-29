@@ -84,8 +84,6 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
   const [cardOpen, setCardOpen] = useState(false);
   const [playing, setPlaying] = useState(false);
   const [clipNote, setClipNote] = useState("");
-  const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(item.song || "");
   const verified = symphonyPick(item); // 1.40.0 part 31: a scored pick, else an older Symphony why
   const [whyOpen, setWhyOpen] = useState(false);
   const whyRef = useRef(null);
@@ -110,8 +108,6 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
   useEffect(() => {
     tap.current += 1;
     setPlaying(false);
-    setEditing(false);
-    setText(item.song || "");
     audio.current?.pause();
     setClipNote("");
     setCardOpen(false);
@@ -219,19 +215,13 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
             </button>
           )}
         </div>
-        {editing ? (
-          <form className="songEdit" onSubmit={(e) => { e.preventDefault(); onSetSong(text.trim()); setEditing(false); }}>
-            <input className="field" value={text} onChange={(e) => { setText(e.target.value); onDraft?.(e.target.value); }} placeholder="Artist - Song" aria-label="Song, as Artist - Song" autoFocus />
-            <button type="submit" className="linkBtn">Save</button>
-          </form>
-        ) : (
-          <div className="songLineRow">
-            <button type="button" className="songLine" onClick={() => setEditing(true)} aria-label={`Song: ${item.song || "none yet"}. Tap to change it`}>
-              {item.song ? <>{artist && <>{artist} · </>}<span className="u">{title}</span></> : <span>No song yet. Tap shuffle or type one.</span>}
-            </button>
-            {hookRange(item) && <span className="hookRange" aria-label={`Hook from ${hookRange(item)}`}>{hookRange(item)}</span>}
-          </div>
-        )}
+        {/* The song's name isn't hers to type (1.40.0 part 66, Arjang Nov 29, 12:38 PM item 4): shuffle and Songs change it. */}
+        <div className="songLineRow">
+          <span className="songLine" aria-label={`Song: ${item.song || "none yet"}`}>
+            {item.song ? <>{artist && <>{artist} · </>}<span>{title}</span></> : <span>No song yet. Tap shuffle for one.</span>}
+          </span>
+          {hookRange(item) && <span className="hookRange" aria-label={`Hook from ${hookRange(item)}`}>{hookRange(item)}</span>}
+        </div>
       </div>
       {preview || embed ? (
         <>

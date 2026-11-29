@@ -126,6 +126,19 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: quick fixes from the 12:38 PM list (part 66, Arjang Nov 29, 12:38 PM items 4, 5, 6, 10, 11, 12, 14 and second list item 4)
+
+| Piece | What a port needs |
+| --- | --- |
+| 5: no starting stroke or blur | `textBlurOf` and `textStrokeOf` answer 0 for an unset value (-1), on every box. Part 59 started laid-out text at 1 px; that's gone. Her own value still wins. |
+| 6: slider taps | One document listener (`client/src/sliderTap.js`, installed in `main.jsx`) on `touchstart` and `mousedown`, capture phase: a press on a range input more than half a knob (17 px) plus 6 px from the knob's middle moves it one `step` toward the press, sends `input` and `change`, and stops the native jump. A press on the knob drags as before. |
+| 10 | "Pick from shuffle" is "Swipe to pick", in the Carousel menu and the theater's title, with a new `swipe` icon (a card flicked to the side). |
+| 11 | Upload your own is a filled chartreuse button (`.ownGo`), 52 px tall, with Get quote beside it as before. |
+| 12 | A carousel holds 20 photos, the cover included (`CAROUSEL_MAX`, client and server). |
+| 4: Background | In the text editor, Text or Background shows only while the photo she's on shows bars (a carousel photo at fit "bars"). The cover's own photo sets the frame, so it never has bars. Bars or Fill is its own row for any carousel photo, so a filled photo can still switch to bars. |
+| 14: taps | Outside the editor, a tap on the left or right third of a carousel or a reel always moves to the photo before or after, even on the text; the text opens from the middle third or the pencil. A press counts as a tap up to 10 px of movement (was 8). |
+| second list 4 | The song's name isn't editable: the song line is plain text. Shuffle and Songs change the song. |
+
 ### Covers: Collage in the photo editor (part 65, Arjang Nov 29 item 29)
 
 | Piece | What a port needs |

@@ -166,7 +166,7 @@ function mustItem(req, res) {
 }
 
 // A carousel holds this many photos, its cover included (1.37.0, Arjang Nov 26: "The maximum in a carousel can be 10").
-export const CAROUSEL_MAX = 10;
+export const CAROUSEL_MAX = 20; // 1.40.0 part 66 (Arjang Nov 29, 12:38 PM item 12): was 10
 const CAROUSEL_FULL = `A carousel holds ${CAROUSEL_MAX} photos, and this one is full. Remove one to add another.`;
 const PHOTO_TYPES = { "image/jpeg": "jpg", "image/png": "png", "image/webp": "webp", "image/heic": "heic", "image/heif": "heif", "image/gif": "gif" };
 

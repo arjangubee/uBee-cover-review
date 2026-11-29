@@ -16,7 +16,7 @@ import { SWIPE, WHEEL, buzzesMidDrag, flyFor, haptic, progressFor, releaseFor, s
 // the editor.
 
 const measureCtx = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
-const TAP = 8; // a press that moves less than this many pixels is a tap
+const TAP = 10; // a press that moves less than this many pixels is a tap (8 until part 66: a thumb's wiggle read as a swipe)
 const FREE = 3; // a drag past this many pixels lets the box leave the safe rectangle for this session (1.13.8)
 const HOLD_MS = 320; // a press held this long on a text box lifts it for placing (1.20.0, Big Edit item 9)
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
@@ -264,6 +264,9 @@ export default function CoverStage({
       // A click away from the text closes the editor on a computer (1.20.0, Big Edit item 3). A tap on a phone doesn't:
       // there her thumb often lands just off the text while she works. Outside the editor, a tap away from the text
       // shows the next carousel photo on the right half and the one before on the left half (1.34.0, like Tinder).
+      // Part 66 (Arjang Nov 29, 12:38 PM item 14): outside the editor a tap on the left or right third of a carousel or a
+      // reel always moves, even on the text (hero text covers most of the photo now). The text opens from the middle third.
+      if (!editing && !single && total > 1 && sideOf(p.x, cssW)) { stepSlide(sideOf(p.x, cssW)); return; }
       if (p.hit == null) {
         if (editing) { if (p.mouse) onTapOff?.(); return; }
         if (!single && total > 1) { const d = sideOf(p.x, cssW); if (d) stepSlide(d); } // the middle third does nothing

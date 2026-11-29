@@ -90,8 +90,9 @@ export const STYLE_DEFAULTS = {
 };
 /** A box's blur and stroke in preview px (1.40.0 part 60, Arjang Nov 29 item 20): both start subtle at 1 px on a box at its
  * exact size (layoutV 2). An older box starts at 0, so a cover already decided draws as it always did. */
-export const textBlurOf = (box) => { const v = Number(box?.textBlur); return Number.isFinite(v) && v >= 0 ? v : Number(box?.layoutV) >= 2 ? 1 : 0; };
-export const textStrokeOf = (box) => { const v = Number(box?.textStroke); return Number.isFinite(v) && v >= 0 ? v : Number(box?.layoutV) >= 2 ? 1 : 0; };
+// 1.40.0 part 66 (Arjang Nov 29, 12:38 PM item 5): text never starts with a stroke or a blur. -1 (unset) is 0 now.
+export const textBlurOf = (box) => { const v = Number(box?.textBlur); return Number.isFinite(v) && v >= 0 ? v : 0; };
+export const textStrokeOf = (box) => { const v = Number(box?.textStroke); return Number.isFinite(v) && v >= 0 ? v : 0; };
 /** The stroke's color: dark around light text, light around dark text, a little see-through so it stays subtle. */
 export function strokeColorFor(hex) {
   const n = parseInt(String(hex || "#FFFFFF").replace("#", ""), 16);

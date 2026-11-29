@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import Icon from "./icons.jsx";
 import { hardRefresh } from "./release.js";
 import { imageUrlFor, loadImage } from "./CoverCanvas.jsx";
-import { aspectLabel, displayTitle, hookRange, parseSong, rankedPicks, spotifyEmbedUrl, symphonyPick } from "./reviewMath.js";
+import { aspectLabel, displayTitle, hookRange, parseSong, rankedPicks, symphonyPick } from "./reviewMath.js";
 import { clipNow, clipSource, isSilent, unlockAudio } from "./songs/clipSource.js";
 import { symphonyIdOf } from "./songs/songsData.js";
 
@@ -71,11 +71,12 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
   // and read again on every tap, so an address that expires is asked for again.
   const symId = symphonyIdOf(item.songFile);
   const tap = useRef(0); // the latest tap: an address that comes back after another tap, or another cover, doesn't start
-  const clip = item.songFile && item.songPreviewUrl ? item.songPreviewUrl : "";
-  const embed = clip ? "" : spotifyEmbedUrl(item.songSpotifyUrl);
+  // 1.40.0 part 53 (Damiana via Rose #2032): a Symphony clip is a clip on its own, with or without a stored preview
+  // address, so the green button always plays the hook from its timestamp. The Spotify card never opens from it: a song
+  // with no clip plays its preview, and one with only a Spotify link has no play button.
+  const clip = symId ? `symphony:${symId}` : item.songFile && item.songPreviewUrl ? item.songPreviewUrl : "";
   const preview = clip || item.songPreviewUrl;
   const [playing, setPlaying] = useState(false);
-  const [playerOpen, setPlayerOpen] = useState(false);
   const [editing, setEditing] = useState(false);
   const [text, setText] = useState(item.song || "");
   const verified = symphonyPick(item); // 1.40.0 part 31: a scored pick, else an older Symphony why
@@ -102,11 +103,10 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
   useEffect(() => {
     tap.current += 1;
     setPlaying(false);
-    setPlayerOpen(false);
     setEditing(false);
     setText(item.song || "");
     audio.current?.pause();
-  }, [item.id, item.song, item.songSpotifyUrl, item.songPreviewUrl]);
+  }, [item.id, item.song, item.songFile, item.songSpotifyUrl, item.songPreviewUrl]);
 
   useEffect(() => {
     if (symId) clipSource(symId);
@@ -132,11 +132,8 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
     a.play().then(() => setPlaying(true)).catch(() => setPlaying(false));
   }
 
-  const shown = Boolean(embed && playerOpen);
-  // 1.14.1 (Arjang #790 item 3): the card opens right above the song row, over the space the header and the view switch
-  // leave as they move up. Nothing in the page's flow changes, so the cover never moves and the page never scrolls.
-  useEffect(() => { onPlayer?.(shown); }, [shown, onPlayer]);
-  useEffect(() => () => onPlayer?.(false), [onPlayer]);
+  // The Spotify card (1.14.1) no longer opens from the play button (part 53), so the header never moves for it.
+  useEffect(() => { onPlayer?.(false); }, [onPlayer]);
   return (
     <div className="songWrap" ref={whyRef}>
     {verified && whyOpen && (
@@ -170,13 +167,26 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
           : "Symphony hasn't picked a song for this cover yet."}</p>
       </div>
     )}
-    {shown && (
-      <iframe key={`${item.id}-${embed}`} className="spotifyEmbed" src={embed} title={`Spotify player for ${item.song || "this song"}`}
-        allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" loading="lazy" />
-    )}
     <div className="songRow">
       <div className="songMeta">
-        <strong className="songOwner">{displayTitle(item.title)}{ratio && <span className="ratioTag"> {ratio}</span>}</strong>
+        {/* The shield sits on the title row, right before the play button (part 53, Damiana via Rose #2032). */}
+        <div className="songTitleRow">
+          <strong className="songOwner">{displayTitle(item.title)}{ratio && <span className="ratioTag"> {ratio}</span>}</strong>
+          {verified && (
+            <button type="button" className={whyOpen ? "symBadge open" : "symBadge"} onClick={() => setWhyOpen((o) => !o)}
+              aria-expanded={whyOpen} aria-controls={`symwhy-${item.id}`}
+              aria-label={verified.score != null ? `Symphony picked this song, ${verified.score} of ${verified.max} reasons. Show why` : "Symphony picked this song. Show why"}>
+              <Icon name="shieldCheck" size={18} />
+              {verified.score != null && <span className="symBadgeScore" aria-hidden="true">{verified.score}/{verified.max}</span>}
+            </button>
+          )}
+          {!verified && item.song && (
+            <button type="button" className={whyOpen ? "symBadge off open" : "symBadge off"} onClick={() => setWhyOpen((o) => !o)}
+              aria-expanded={whyOpen} aria-controls={`symwhy-${item.id}`} aria-label="Not Symphony's pick. Show why">
+              <Icon name="shieldCheck" size={18} />
+            </button>
+          )}
+        </div>
         {editing ? (
           <form className="songEdit" onSubmit={(e) => { e.preventDefault(); onSetSong(text.trim()); setEditing(false); }}>
             <input className="field" value={text} onChange={(e) => { setText(e.target.value); onDraft?.(e.target.value); }} placeholder="Artist - Song" aria-label="Song, as Artist - Song" autoFocus />
@@ -188,27 +198,10 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
               {item.song ? <>{artist && <>{artist} · </>}<span className="u">{title}</span></> : <span>No song yet. Tap shuffle or type one.</span>}
             </button>
             {hookRange(item) && <span className="hookRange" aria-label={`Hook from ${hookRange(item)}`}>{hookRange(item)}</span>}
-            {verified && (
-              <button type="button" className={whyOpen ? "symBadge open" : "symBadge"} onClick={() => setWhyOpen((o) => !o)}
-                aria-expanded={whyOpen} aria-controls={`symwhy-${item.id}`}
-                aria-label={verified.score != null ? `Symphony picked this song, ${verified.score} of ${verified.max} reasons. Show why` : "Symphony picked this song. Show why"}>
-                <Icon name="shieldCheck" size={18} />
-                {verified.score != null && <span className="symBadgeScore" aria-hidden="true">{verified.score}/{verified.max}</span>}
-              </button>
-            )}
-            {!verified && item.song && (
-              <button type="button" className={whyOpen ? "symBadge off open" : "symBadge off"} onClick={() => setWhyOpen((o) => !o)}
-                aria-expanded={whyOpen} aria-controls={`symwhy-${item.id}`} aria-label="Not Symphony's pick. Show why">
-                <Icon name="shieldCheck" size={18} />
-              </button>
-            )}
           </div>
         )}
       </div>
-      {embed ? (
-        <button type="button" className={playerOpen ? "playBtn open" : "playBtn"} onClick={() => setPlayerOpen((o) => !o)} aria-expanded={playerOpen}
-          aria-label={playerOpen ? "Close the Spotify player" : "Play the song on Spotify"}><Icon name={playerOpen ? "pause" : "play"} size={26} /></button>
-      ) : preview ? (
+      {preview ? (
         <>
           <button type="button" className="playBtn" onClick={toggle}
             aria-label={clip ? (playing ? "Pause the hook" : "Play the hook") : (playing ? "Pause the song preview" : "Play the song preview")}><Icon name={playing ? "pause" : "play"} size={26} /></button>

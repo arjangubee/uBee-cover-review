@@ -70,6 +70,10 @@ img { max-width: 100%; }
 .deckOrder button.on { background: var(--bg); color: #fff; border-color: #f5f5f5; }
 .songRow { display: flex; align-items: center; gap: 6px; padding: 8px 0 10px; }
 .songMeta { flex: 1; min-width: 0; }
+/* The title row holds the Symphony shield at its end, right before the play button (1.40.0 part 53). */
+.songTitleRow { display: flex; align-items: center; justify-content: space-between; gap: 6px; min-width: 0; }
+.songTitleRow .songOwner { flex: 0 1 auto; min-width: 0; }
+.songTitleRow .symBadge { margin: -10px -6px -10px 0; }
 .songOwner { display: block; font-size: 17px; font-weight: 700; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 1.40.0: a 44 px press area with the row no taller than before (the margins take back what the height adds). */
 .songLine { display: block; max-width: 100%; min-height: 44px; margin: -7px 0; padding: 2px 0; border: 0; background: none; color: #a8a8a8; font-size: 15px; text-align: left; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

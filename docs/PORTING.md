@@ -126,6 +126,14 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the play button always plays the hook, and the shield moves to the title row (part 53, Damiana via Rose #2032)
+
+| Piece | What a port needs |
+| --- | --- |
+| the green play button (`client/src/CoverTop.jsx` SongRow) | A cover whose `songFile` is a Symphony clip (`symphony:<id>`) always has a clip, with or without a stored `songPreviewUrl`. The button plays the hook clip (from `/api/symphony/clip-url`, the 15 second clip that starts at the hook's timestamp). Before, a blank preview address made the page treat the song as having no clip, so the button opened the Spotify card instead. That's what Damiana saw on S100 after shuffling to a backup pick, since shuffle and a batch apply both leave the preview address blank. |
+| the Spotify card | Never opens from the play button. A song with no clip plays its preview when it has one. A song with only a Spotify link shows no play button. The card's iframe and `playerOpen` are gone from the song row; `onPlayer` is always called with false. |
+| the shield | The Symphony shield (gold with its score, or grey) sits on the title row (photo name and shape), at its right end, right before the play button. It used to follow the hook range on the song line. New class `.songTitleRow`. |
+
 ### Covers: a returning copy starts with no Symphony record (part 52, Symphony #2003)
 
 | Piece | What a port needs |

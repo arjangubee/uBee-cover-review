@@ -126,6 +126,12 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: a returning copy starts with no Symphony record (part 52, Symphony #2003)
+
+| Piece | What a port needs |
+| --- | --- |
+| when a copy is made (part 48) | The copy leaves out its source's `symphony`. Each pick is scored against its cover's quote, and the copy gets a new quote, so the source's picks don't hold for it. Its song is a new match from her songs list (`shuffleSong`, never the song it had), and its shield is grey until Symphony scores it by the copy's own id (`POST /api/items/:id/symphony`). The source keeps its own pick. |
+
 ### Covers: a Symphony pick shows up on its own (part 51, Damiana via Rose #1997)
 
 | Piece | What a port needs |

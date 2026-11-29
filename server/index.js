@@ -226,22 +226,18 @@ function refillReturns() {
   for (const src of ready) {
     if (queuedPhotos.has(src.imageUrl)) continue; // two approved covers of one photo: one copy
     queuedPhotos.add(src.imageUrl);
-    const { pollenRequest, returned, returnCopyId, decidedSwipe, ...base } = revisionOf(src);
+    // The copy starts with no Symphony record (part 52, Symphony #2003): each pick is scored against its cover's quote,
+    // and the copy gets a new quote, so the source's picks don't hold for it. Symphony scores the copy by its own id.
+    const { pollenRequest, returned, returnCopyId, decidedSwipe, symphony, ...base } = revisionOf(src);
     const copy = store.addItem({ ...base, status: "queue", parentId: src.id, revision: (src.revision || 1) + 1, returnOf: src.id, note: "", slides: [] });
     // A newly matched quote: one from her list that isn't the one it had.
     for (let t = 0; t < 6; t++) {
       const q = suggestQuote({ ...copy, id: copy.id + Math.floor(Math.random() * 97) + 1 }, loadQuotes());
       if (q && q !== src.quote) { copy.quote = q; break; }
     }
-    // A newly matched song: Symphony's next pick when it has picks, else a match to the cover's words.
-    const next = nextRankedPick(copy);
-    if (next) {
-      Object.assign(copy, { song: next.song, songSource: "downloaded", songPreviewUrl: "", songSpotifyUrl: next.spotifyUrl || "",
-        songFile: next.clip ? cleanSongFile(next.clip) : null, songHook: next.clip && next.hook ? cleanHook(next.hook) : null });
-    } else {
-      const sp = shuffleSong(copy);
-      if (!sp.error) Object.assign(copy, sp.fields);
-    }
+    // A newly matched song from her songs list, never the one it had, until Symphony scores the copy.
+    const sp = shuffleSong(copy);
+    if (!sp.error) Object.assign(copy, sp.fields);
     src.returned = true;
     src.returnCopyId = copy.id;
     made += 1;

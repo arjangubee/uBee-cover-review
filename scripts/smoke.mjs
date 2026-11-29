@@ -3663,6 +3663,31 @@ try {
     const many = await postJson("/api/items/fresh", { ids: Array.from({ length: 40 }, (_, i) => i + 1) });
     assert(many.items.length <= 20, "at most 20 at a time");
   });
+  await check("v1.40 part52 a returning copy starts with no Symphony record and a song that isn't the one it had, for Symphony to score by its own id (Symphony #2003)", async () => {
+    await withCopy(4203, () => {}, async (c) => {
+      const up = async (name) => {
+        const form = new FormData();
+        form.append("photos", new Blob([PNG_1PX], { type: "image/png" }), name);
+        return (await (await fetch("http://localhost:4203/api/items/upload", { method: "POST", body: form })).json()).created[0];
+      };
+      const src = await up("src.png");
+      await c.post(`/api/items/${src.id}/edit`, { song: "Van Morrison - Into the Mystic" });
+      const r = await fetch(`http://localhost:4203/api/items/${src.id}/symphony`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        song: "Van Morrison - Into the Mystic", score: 2, reasons: [{ n: 1, detail: "a" }, { n: 2, detail: "b" }],
+        backups: [{ song: "Bill Withers - Lovely Day", reasons: [{ n: 1, detail: "c" }] }] }) });
+      assert(r.ok, `the pick lands on the source: ${r.status}`);
+      await c.post(`/api/items/${src.id}/decide`, { decision: "approved" });
+      for (let n = 0; n < 25; n++) { const f = await up(`f52-${n}.png`); await c.post(`/api/items/${f.id}/decide`, { decision: "approved" }); }
+      const copy = (await c.get("/api/items")).items.find((i) => i.returnOf === src.id);
+      assert(copy && !copy.symphony, `the copy carries no pick scored for the old quote: ${JSON.stringify(copy?.symphony)}`);
+      assert(copy.song !== "Van Morrison - Into the Mystic", `and not the song it had: ${copy.song}`);
+      const orig = (await c.get("/api/items?status=approved")).items.find((i) => i.id === src.id);
+      assert(orig.symphony && orig.symphony.song === "Van Morrison - Into the Mystic", "the source keeps its own pick");
+      const s = await fetch(`http://localhost:4203/api/items/${copy.id}/symphony`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({
+        song: "Bill Withers - Lovely Day", score: 1, reasons: [{ n: 1, detail: "fits the new quote" }] }) });
+      assert(s.ok, "Symphony scores the copy by its own id");
+    }, { COVER_REVIEW_NO_RETURNS: "" });
+  });
   await check("v1.40 part22 Chats: resetarrivals starts the catch-up over, so what came in before is re-timed, never added twice (room #1614)", async () => {
     const saved = hive.inbox;
     const t = (min) => new Date(Date.now() - min * 60_000).toISOString();

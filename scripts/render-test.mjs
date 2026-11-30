@@ -13,6 +13,7 @@ import { readFileSync } from "node:fs";
 import { knobX, sideOfKnob } from "../client/src/sliderTap.js";
 import { BLURS, GLASS, HEIGHTS, SIZES, WEIGHTS, nextFont, nextOf } from "../client/src/composeMath.js";
 import { canScrollUp, isPullDown } from "../client/src/noPullRefresh.js";
+import { TRACK_MAX, justifyRow } from "../client/src/renderCover.js";
 import { DEFAULT_TEMPLATE, piecesOf, regenFillPrompt, regenPromptProblems, slotFor, slotsOf, templateFill, templateProblem } from "../server/regenFill.js";
 import { imageKind, namesAiTool, pressureWash, washPlace, washReport, washedName } from "../server/pressureWash.js";
 import { LOCK_BREAK, LOCK_START, lockAxis, startAxis } from "../client/src/safeLock.js";
@@ -145,10 +146,10 @@ check("justify spreads every row of two or more words to both box edges, the las
   const lastRow = L.rows[L.rows.length - 1];
   assert(lastRow.words.length > 1, `the test quote's last row should have two or more words: "${lastRow.text}"`);
   assert(L.align === "left", "justify lays out from the left edge");
-  // A last row of one word has nothing to spread: it starts at the left edge, like every row.
+  // A last row of one word starts at the left edge, like every row; since part 78 its letters spread too, up to TRACK_MAX.
   const one = coverLayout({ ...base, quote: "golden hour again tonight", lineCount: 4, textAlign: "justify", textWidth: 60 }, W, 600, atPx);
   const tail = one.rows[one.rows.length - 1];
-  assert(tail.words.length === 1 && Math.abs(tail.words[0].x - one.boxLeft) < 1e-6, `a one-word last row starts at the left edge: ${JSON.stringify(tail)}`);
+  assert(tail.words.length === tail.text.length && Math.abs(tail.words[0].x - one.boxLeft) < 1e-6, `a one-word last row starts at the left edge: ${JSON.stringify(tail)}`);
 });
 // A stand-in for a canvas: fonts measure half as wide as they are tall, and every fillText is recorded
 // in screen space through the translate and scale calls drawCover makes.
@@ -728,13 +729,13 @@ check("v1.26 there's no queue look: each cover draws with its own font and color
   assert(JSON.stringify(lookOf({ lock: { textFont: "serif", textColor: "#FB0909" }, brandColors: [{ hex: "#123456", default: true }] })) === JSON.stringify({ textFont: null, textColor: null }), "no lock, no default color over every cover");
   assert(withLook(item, lookOf(null)) === item, "the cover as it is");
 });
-check("v1.26 each cover's own color: the house palette against the photo, contrast first, mostly yellow, cream or white", () => {
+check("v1.26 each cover's own color: the house palette against the photo, contrast first (since part 78: white, pink or cream, never yellow)", () => {
   const dark = { r: 30, g: 30, b: 40 }, light = { r: 235, g: 235, b: 225 };
-  const picks = Array.from({ length: 40 }, (_, i) => pickHouseColor(dark, coverSeed(i + 1)));
+  const picks = Array.from({ length: 200 }, (_, i) => pickHouseColor(dark, coverSeed(i + 1)));
   assert(picks.every((hex) => HOUSE.includes(hex) && contrastOf(hex, dark) >= 3), `readable house colors on a dark photo: ${picks.join(" ")}`);
-  const warm = picks.filter((hex) => ["#FBFA38", "#FAFFB4", "#FFFFFF"].includes(hex)).length;
-  assert(warm >= 20 && warm <= 36, `about 70% yellow, cream or white: ${warm}/40`);
-  assert(new Set(picks).size >= 3, "not one color for every cover");
+  const white = picks.filter((hex) => hex === "#FFFFFF").length, pink = picks.filter((hex) => hex === "#FFB8CF").length, cream = picks.filter((hex) => hex === "#FAFFB4").length;
+  assert(white + pink + cream === 200 && white >= 80 && white <= 140 && pink >= 25 && cream >= 25, `about half white, the rest pink or cream: ${white} ${pink} ${cream}`);
+  assert(!picks.includes("#FBFA38"), "never yellow to start");
   assert(pickHouseColor(dark, coverSeed(7)) === pickHouseColor(dark, coverSeed(7)), "a cover keeps its pick");
   assert(contrastOf(pickHouseColor(light, coverSeed(3)), light) >= 3, "a light photo gets a dark enough color");
   for (let i = 0; i < 20; i++) {
@@ -897,11 +898,11 @@ check("v1.40 part57 the editorial layout: hero-size text inside the margins on e
     }
   }
   assert(spots.size > 100, `no default placement: ${spots.size} different layouts`);
-  assert(wide / total > 0.6, `centered heroes span most of the width: ${wide} of ${total}`);
+  assert(wide / total > 0.1 && wide / total < 0.8, `since part 78 some centered blocks are wide heroes and many are narrower columns: ${wide} of ${total}`);
   const long = editorialLayout(quotes[2], 9 / 16, m, seededRand(3));
   assert(long.lineCount > 8, `Lines isn't capped near 6 or 8: ${long.lineCount}`);
-  const one = editorialLayout("btw", 4 / 5, m, seededRand(1));
-  assert(one.lineCount === 1 && one.fontSize > 220, `one word is a hero, past double the old 110 limit: ${one.fontSize}`);
+  const ones = Array.from({ length: 12 }, (_, i) => editorialLayout("btw", 4 / 5, m, seededRand(i + 1)));
+  assert(ones.every((o) => o.lineCount === 1) && Math.max(...ones.map((o) => o.fontSize)) > 220, `one word can be a hero, past double the old 110 limit: ${ones.map((o) => o.fontSize)}`);
   assert(editorialLayout("", 1, m, Math.random) === null, "no words, no layout");
   assert(coverFrameAspect(9 / 16, true) === 3 / 4 && coverFrameAspect(9 / 16, false) === 9 / 16 && coverFrameAspect(4 / 3, true) === 4 / 3, "a carousel lays out on its frame");
 });
@@ -1021,6 +1022,28 @@ check("v1.40 part71 a reel's text is the cover's on every photo, in the same spo
   const reel = textBoxes({ ...item, reelText: true }, true, 0), cover = textBoxes(item, true, null);
   const spots = (boxes) => JSON.stringify(boxes.map((b) => [b.quote, b.horizontalPosition, b.verticalPosition, Boolean(b.main), b.extraIndex ?? null]));
   assert(reel.length === 2 && spots(reel) === spots(cover), `the reel's photo draws the cover's text in the same spots: ${spots(reel)}`);
+});
+
+check("v1.40 part78 justify spreads the letters; layouts vary in size, column, alignment and justification (Arjang Nov 30)", () => {
+  const m = (px) => (t) => t.length * px * 0.5;
+  const row = justifyRow("so it goes", 10, 200, m(20), 20);
+  const last = row.words[row.words.length - 1];
+  assert(row.words.length === 10 && row.words[0].x === 10 && Math.abs(last.x + m(20)(last.text) - 210) < 1e-6 && Math.abs(row.width - 200) < 1e-6, `edge to edge, letter by letter: ${JSON.stringify(row)}`);
+  assert(row.words[2].x - row.words[1].x === row.words[1].x - row.words[0].x, "even spacing between letters, not only words");
+  const short = justifyRow("ok", 0, 400, m(20), 20);
+  assert(short.track === TRACK_MAX * 20 && short.width < 400 && short.words[0].x === 0, `a short row stops spreading and starts at the left: ${JSON.stringify(short)}`);
+  const L = coverLayout({ quote: "the quiet hours are where the work gets done", layoutV: 2, fontSize: 80, lineCount: 3, textAlign: "justify", horizontalPosition: 50, verticalPosition: 50 }, 494, 600, m);
+  assert(L.rows.every((r) => r.words && r.words.length === [...r.text].length), "every justified row draws letter by letter");
+  const q = "the quiet hours are where the work gets done and nobody claps";
+  const fs = [], aligns = new Set(), widths = [];
+  for (let seed = 1; seed <= 300; seed++) {
+    const f = editorialLayout(q, 4 / 5, m, seededRand(seed));
+    fs.push(f.fontSize); aligns.add(f.textAlign); widths.push(coverLayout({ quote: q, ...f }, 494, 494 * 1.25, m).bounds);
+  }
+  const spans = widths.map((b) => (b.right - b.left) / 494);
+  assert(["center", "left", "justify", "right"].every((a) => aligns.has(a)), `every alignment comes up, justify too: ${[...aligns]}`);
+  assert(Math.max(...fs) / Math.min(...fs) > 2.5, `sizes range from caption to hero: ${Math.min(...fs)} to ${Math.max(...fs)}`);
+  assert(spans.filter((w) => w < 0.6).length > 60 && spans.filter((w) => w > 0.72).length > 15, `narrow columns and wide heroes both: ${spans.filter((w) => w < 0.6).length} and ${spans.filter((w) => w > 0.72).length}`);
 });
 
 check("v1.40 part77 a drag down from the page's top never reaches the browser's refresh (Arjang Nov 30)", () => {

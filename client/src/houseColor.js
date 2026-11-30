@@ -1,11 +1,15 @@
 // Each cover's own color (1.26.0, Arjang #1092 and #1138, Quill #1098 and #1140). The queue lock is gone: a cover's
 // color is its own, picked once from the 11-color house palette against the photo behind its text, the way the
-// original picks: luminance contrast first, hue contrast second, and about 70% of covers in yellow, cream or white, the
-// rest across the palette. The Random button picks a truly random hue from the wheel, lit to read on the photo.
+// original picks: luminance contrast first, hue contrast second. Since part 78 it starts in white, pink or cream (see
+// START_COLORS), never yellow. The Random button picks a truly random hue from the wheel, lit to read on the photo.
 
 // 1.40.0 part 59: Electric Purple #3D2BE6 and Fuchsia #E94151 replace Lemon Lime and Hot Fuchsia, as in the palette.
 export const HOUSE = ["#FAFFB4", "#3D2BE6", "#FFFFFF", "#1ED760", "#FBFA38", "#B8FFFF", "#FB0909", "#000000", "#FFB8CF", "#92AFFF", "#E94151"];
-const WARM_LIGHT = ["#FBFA38", "#FAFFB4", "#FFFFFF"]; // yellow, cream, white
+// Part 78 (Arjang Nov 30): a cover starts in the colors of his Instagram references, about half white, the rest pastel
+// pink or pale cream, each picked only where it reads on the photo. Yellow is never a starting color, and neither is
+// black; both stay in the palette for her to pick.
+export const START_COLORS = [["#FFFFFF", 0.55], ["#FFB8CF", 0.23], ["#FAFFB4", 0.22]];
+export const NEVER_START = ["#000000", "#FBFA38"];
 
 export function hexToRgb(hex) {
   const n = parseInt(String(hex).replace("#", ""), 16);
@@ -36,14 +40,20 @@ export function seeded(n) {
 
 /** pickHouseColor(tone, seed): the house color for text on a photo whose tone behind the text is { r, g, b }. */
 export function pickHouseColor(tone, seed = Math.random()) {
-  // Text never starts black (1.40.0 part 57, Arjang Nov 29 item 4): black stays in the palette for her to pick, never
-  // as a cover's starting color.
-  const scored = HOUSE.filter((hex) => hex !== "#000000").map((hex) => ({ hex, contrast: contrastOf(hex, tone), gap: hueGap(hueOf(hexToRgb(hex)), hueOf(tone)) }));
+  // The reference colors that read on this photo, picked by their weights (part 78).
+  const starts = START_COLORS.filter(([hex]) => contrastOf(hex, tone) >= 3);
+  if (starts.length) {
+    const total = starts.reduce((t, [, w]) => t + w, 0);
+    let at = (((seed * 7919) % 1) + 1) % 1 * total;
+    for (const [hex, w] of starts) { at -= w; if (at < 0) return hex; }
+    return starts[starts.length - 1][0];
+  }
+  // A photo too light for any of them: the house colors that read best, luminance contrast first, hue contrast second.
+  // Text never starts black (part 57) or yellow (part 78).
+  const scored = HOUSE.filter((hex) => !NEVER_START.includes(hex)).map((hex) => ({ hex, contrast: contrastOf(hex, tone), gap: hueGap(hueOf(hexToRgb(hex)), hueOf(tone)) }));
   const readable = scored.filter((s) => s.contrast >= 3);
-  const pool = readable.length ? readable : [...scored].sort((a, b) => b.contrast - a.contrast).slice(0, 1);
-  const warm = pool.filter((s) => WARM_LIGHT.includes(s.hex)), rest = pool.filter((s) => !WARM_LIGHT.includes(s.hex));
-  const from = warm.length && (seed < 0.7 || !rest.length) ? warm : rest.length ? rest : warm;
-  from.sort((a, b) => b.contrast - a.contrast || b.gap - a.gap); // luminance contrast first, hue contrast second
+  const from = readable.length ? readable : [...scored].sort((a, b) => b.contrast - a.contrast).slice(0, 1);
+  from.sort((a, b) => b.contrast - a.contrast || b.gap - a.gap);
   const top = from.slice(0, 3); // the best few, so the queue isn't one color
   return top[Math.floor(((seed * 7919) % 1) * top.length)].hex;
 }

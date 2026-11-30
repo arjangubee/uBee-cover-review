@@ -7,7 +7,7 @@ import ZoomView from "./ZoomView.jsx";
 import PhotoEditor from "./PhotoEditor.jsx";
 import { RegenBeacon, RegenPicker, WashAsk } from "./RegenParts.jsx";
 import { imageUrlFor, loadImage } from "./CoverCanvas.jsx";
-import { photoTone, pickHouseColor, randomTextColor, seeded } from "./houseColor.js";
+import { NEVER_START, photoTone, pickHouseColor, randomTextColor, seeded } from "./houseColor.js";
 import { coverFrameAspect, editorialLayout, seededRand } from "./editorialLayout.js";
 import CoverStage from "./CoverStage.jsx";
 import { CoverHeader, ModeSwitch, SongRow } from "./CoverTop.jsx";
@@ -36,7 +36,8 @@ const STYLE_KEYS = Object.keys(STYLE_DEFAULTS);
 const MAX_BOXES = 5;
 const FIT_SLIVER = 10; // px left under the icon row on a phone (part 68)
 // A cover's starting color when black was its color and not her pick (1.40.0 part 57, item 4): white, cream, pink, ice.
-const START_COLORS = ["#FFFFFF", "#FAFFB4", "#FFB8CF", "#B8FFFF"];
+// Part 78: the layout pass starts a black cover in a reference color (white most often), never yellow.
+const START_COLORS = ["#FFFFFF", "#FFFFFF", "#FFFFFF", "#FFB8CF", "#FAFFB4"];
 const LOOK_KEYS = ["textFont", "textColor"]; // the queue's look (1.20.0, Big Edit item 1): one font and one color for every queued cover
 const NO_PALETTE = { palette: [], fonts: [], customColors: [], savedColors: [], brandColors: [], lock: { textFont: null, textColor: null }, customFonts: [] };
 
@@ -520,7 +521,9 @@ export default function App({ onScreen, onView } = {}) {
   const colorTried = useRef(new Set());
   useEffect(() => {
     if (coloring.current) return;
-    const todo = items.filter((i) => i.status === "queue" && i.imageUrl && !i.textColorSet && !i.colorAuto && !colorTried.current.has(i.id));
+    // Part 78: a cover the pass colored yellow, that she hasn't changed since, gets a new starting color (never yellow).
+    const yellowStart = (i) => i.colorAuto && !i.changedAt && NEVER_START.includes(String(i.textColor || "").toUpperCase());
+    const todo = items.filter((i) => i.status === "queue" && i.imageUrl && !i.textColorSet && (!i.colorAuto || yellowStart(i)) && !colorTried.current.has(i.id));
     if (!todo.length) return;
     coloring.current = true;
     (async () => {

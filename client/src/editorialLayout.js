@@ -31,16 +31,23 @@ export const MARGIN_X = 0.06, MARGIN_Y = 0.05;
 const LEADING = 1.08;
 
 // The archetypes: how often each is drawn, its alignment, its column width (a fraction of the inner measure), how many
-// words a line holds on average, and how much of the photo the block aims to cover. Calibrated on the viral examples:
-// a centered hero spans about 77 to 88% of the photo's width (85% on average), and its block covers about a third to
-// two thirds of the photo.
+// words a line holds on average, and how much of the photo the block aims to cover.
+// Part 78 (Arjang Nov 30, his 10 Instagram references): every cover looked the same, a hero across the whole width. The
+// references sit mostly centered in a column about half to two thirds of the photo wide, a few lines deep, with some
+// wide heroes, narrow towers, left-aligned stacks, justified blocks (letters spread) and smaller captions low on the
+// photo. Size, alignment, column and coverage all vary per cover now.
 const ARCHETYPES = [
-  { id: "hero", weight: 0.55, align: "center", width: [0.88, 1], wpl: [1.4, 5], cover: [0.35, 0.65] },
-  { id: "tower", weight: 0.15, align: "center", width: [0.55, 0.75], wpl: [1, 2.3], cover: [0.3, 0.55], minWords: 5 },
-  { id: "left", weight: 0.2, align: "left", width: [0.72, 0.92], wpl: [1.4, 4.5], cover: [0.3, 0.6], minWords: 3 },
-  { id: "right", weight: 0.1, align: "right", width: [0.72, 0.9], wpl: [1.4, 4.5], cover: [0.3, 0.55], minWords: 3 },
+  { id: "column", weight: 0.32, align: "center", width: [0.45, 0.7], wpl: [1.5, 3.6], cover: [0.2, 0.42] },
+  { id: "hero", weight: 0.18, align: "center", width: [0.72, 0.95], wpl: [2, 5], cover: [0.28, 0.5] },
+  { id: "tower", weight: 0.1, align: "center", width: [0.3, 0.48], wpl: [1.5, 2.6], cover: [0.14, 0.32], minWords: 6 },
+  { id: "left", weight: 0.12, align: "left", width: [0.55, 0.82], wpl: [1.3, 3.6], cover: [0.2, 0.45], minWords: 3 },
+  { id: "justify", weight: 0.12, align: "justify", width: [0.5, 0.8], wpl: [1.8, 4], cover: [0.18, 0.4], minWords: 4 },
+  { id: "caption", weight: 0.12, align: "center", width: [0.62, 0.9], wpl: [3, 7], cover: [0.05, 0.14] },
+  { id: "right", weight: 0.04, align: "right", width: [0.55, 0.8], wpl: [1.4, 3.6], cover: [0.2, 0.4], minWords: 3 },
 ];
-const PLACES = [{ id: "center", weight: 0.5, at: 1 / 2 }, { id: "upper", weight: 0.3, at: 1 / 3 }, { id: "lower", weight: 0.2, at: 2 / 3 }];
+const PLACES = [{ id: "center", weight: 0.5, at: 1 / 2 }, { id: "lower", weight: 0.3, at: 2 / 3 }, { id: "upper", weight: 0.2, at: 1 / 3 }];
+/** The archetype ids and how often each is drawn, for the tests. */
+export const ARCHETYPE_WEIGHTS = Object.fromEntries(ARCHETYPES.map((a) => [a.id, a.weight]));
 const pick = (list, r) => {
   const total = list.reduce((t, x) => t + x.weight, 0);
   let at = r * total;
@@ -115,7 +122,7 @@ export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { 
   if (!best) return null;
 
   // The axis: the center, or flush to a margin. The height: centered on the middle or a third line, inside the margins.
-  const cx = type.align === "left" ? I.left + best.blockW / 2 : type.align === "right" ? I.right - best.blockW / 2 : (I.left + I.right) / 2;
+  const cx = type.align === "left" ? I.left + best.blockW / 2 : type.align === "right" ? I.right - best.blockW / 2 : (I.left + I.right) / 2; // justify sits on the center axis
   const place = pick(PLACES, rand());
   const want = P.top + (P.bottom - P.top) * place.at;
   const cy = Math.min(I.bottom - best.blockH / 2, Math.max(I.top + best.blockH / 2, want));

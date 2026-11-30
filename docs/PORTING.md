@@ -126,6 +126,17 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the placement overhaul, to Arjang's 10 references (part 78, Arjang Nov 30, room #2337 and #2338)
+
+| Piece | What a port needs |
+| --- | --- |
+| 1: justify spreads letters | `justifyRow(text, boxLeft, boxW, measure, fontPx)` in renderCover.js: a justified row's spare room is shared between every pair of letters (graphemes, spaces included), so the row runs edge to edge. The spread stops at `TRACK_MAX` (0.6 of the type size), and a row that would need more starts at the left edge with that spread. Rows carry the letters as `words: [{ text, x }]`, which drawCover already draws one by one. Both layouts (the older fit and the exact size) use it. |
+| 2 and 4: variety | `editorialLayout`'s archetypes, from the references: column (center, 45 to 70% of the measure, a few lines), hero (center, 72 to 95%), tower (center, narrow, about 2 words a line, 6+ words), left, justify (letters spread), caption (smaller text, wide and short) and a rare right. Weights 0.32, 0.18, 0.10, 0.12, 0.12, 0.12, 0.04. Places: center 0.5, lower third 0.3, upper third 0.2. Size, column, alignment and justification now vary per cover and on every Randomize. Text height still draws 30 to 40. |
+| 3: curated per cover | The queue pass lays out each queued cover once more by these rules: `/api/layouts/wanted` now also lists a queued cover with layoutV 2 whose `layoutPass` is under 2 and that she hasn't changed since Drafts began stamping (`changedAt` unset). `/api/items/layouts` stamps `layoutPass: 2` and answers it with the saved fields. Covers she changed keep hers. |
+| 5: never yellow | A cover's starting color (`pickHouseColor`) is white, pink `#FFB8CF` or cream `#FAFFB4`, about 55 / 23 / 22, among those that read on the photo (contrast 3); on a photo too light for all three, the best-reading house color that isn't black or yellow `#FBFA38`. `NEVER_START` is black and yellow. The layout pass's start colors for a black cover are white (3 in 5), pink or cream. The color pass re-picks a queued cover it colored yellow (`colorAuto`, not `textColorSet`, no `changedAt`). Yellow stays in the palette for her to pick. |
+| swipe view and queue grid | Both draw the same cover fields with drawCover (the grid as a 4:5 crop of the whole cover), so the new variety shows in both. |
+| new fields | `layoutPass` (number, nullable) on a cover. No backfill: covers without it are the ones the pass revisits. |
+
 ### Covers: locks for every Randomize, and no pull to refresh (part 77, Arjang Nov 30, room #2336, #2339 to #2341)
 
 | Piece | What a port needs |

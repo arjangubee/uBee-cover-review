@@ -101,6 +101,22 @@ export function strokeColorFor(hex) {
 }
 
 const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+// Justify spreads the letters (1.40.0 part 78, Arjang Nov 30 item 1), the way it used to: the room a row has left is shared
+// out between every pair of letters, spaces too, so the row runs edge to edge. A short row stops spreading at TRACK_MAX of
+// the type size and starts at the left edge, so a last word never turns into scattered letters.
+export const TRACK_MAX = 0.6;
+const segmenter = typeof Intl !== "undefined" && Intl.Segmenter ? new Intl.Segmenter(undefined, { granularity: "grapheme" }) : null;
+const lettersOf = (text) => (segmenter ? [...segmenter.segment(text)].map((x) => x.segment) : Array.from(text));
+/** One justified row: its letters as { text, x } pieces from boxLeft, and the width they run. */
+export function justifyRow(text, boxLeft, boxW, measure, fontPx) {
+  const letters = lettersOf(String(text || ""));
+  const natural = measure(text);
+  if (letters.length < 2) return { words: [{ text, x: boxLeft }], width: natural };
+  const track = Math.min(Math.max(0, (boxW - natural) / (letters.length - 1)), TRACK_MAX * fontPx);
+  let before = "";
+  const words = letters.map((ch, i) => { const x = boxLeft + measure(before) + i * track; before += ch; return { text: ch, x }; });
+  return { words, width: natural + track * (letters.length - 1), track };
+}
 const num = (v, fallback) => (v == null || v === "" || !Number.isFinite(Number(v)) ? fallback : Number(v));
 
 /**
@@ -252,22 +268,14 @@ export function coverLayout(box, width, height, measureAt, { safe = false } = {}
   const boxLeft = cx - boxW / 2;
   const top = cy - naturalH / 2;
 
-  // Every row of two or more words is stretched edge to edge, the last row too (1.20.0, Big Edit item 11: the last word
-  // touches the right edge). A row of one word has nothing to spread, so it starts at the left edge.
+  // Every row is stretched edge to edge, the last row too (1.20.0, Big Edit item 11: the last word touches the right
+  // edge), by spreading its letters (part 78). A row too short to spread that far starts at the left edge.
   const rows = lines.map((text, i) => {
     const w = measure(text);
     const y = top + (i + 0.5) * lineHeight;
     if (justify) {
-      const words = text.split(" ").filter(Boolean);
-      if (words.length > 1) {
-        const gap = (boxW - words.reduce((sum, wd) => sum + measure(wd), 0)) / (words.length - 1);
-        let x = boxLeft;
-        const placed = words.map((wd) => { const at = x; x += measure(wd) + gap; return { text: wd, x: at }; });
-        return { text, y, x: boxLeft, left: boxLeft, width: boxW, words: placed };
-      }
-      let x = boxLeft;
-      const placed = words.map((wd) => { const at = x; x += measure(wd) + measure(" "); return { text: wd, x: at }; });
-      return { text, y, x: boxLeft, left: boxLeft, width: w, words: placed };
+      const j = justifyRow(text, boxLeft, boxW, measure, fontPx);
+      return { text, y, x: boxLeft, left: boxLeft, width: j.width, words: j.words };
     }
     const x = align === "left" ? boxLeft : align === "right" ? boxLeft + boxW : boxLeft + boxW / 2;
     const left = align === "left" ? x : align === "right" ? x - w : x - w / 2;
@@ -311,11 +319,8 @@ function exactLayout(s, width, height, measureAt) {
     const w = measure(text);
     const y = top + (i + 0.5) * lineHeight;
     if (justify) {
-      const words = text.split(" ").filter(Boolean);
-      const gap = words.length > 1 ? (boxW - words.reduce((sum, wd) => sum + measure(wd), 0)) / (words.length - 1) : measure(" ");
-      let x = boxLeft;
-      const placed = words.map((wd) => { const at = x; x += measure(wd) + gap; return { text: wd, x: at }; });
-      return { text, y, x: boxLeft, left: boxLeft, width: words.length > 1 ? boxW : w, words: placed };
+      const j = justifyRow(text, boxLeft, boxW, measure, fontPx); // its letters spread (part 78)
+      return { text, y, x: boxLeft, left: boxLeft, width: j.width, words: j.words };
     }
     const x = align === "left" ? boxLeft : align === "right" ? boxLeft + boxW : cx;
     return { text, y, x, left: align === "left" ? x : align === "right" ? x - w : x - w / 2, width: w };

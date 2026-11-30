@@ -1026,7 +1026,11 @@ export function registerFull(app, upload) {
   // The page measures the text in her fonts, so it does the layout; the server says which covers want one, with each
   // photo's shape, and saves the answers. A cover laid out this way has layoutV 2 and is never laid out again by this
   // pass: after that it's hers (Randomize layout draws a new one when she asks).
-  const wantsLayout = (i) => i.status === "queue" && Number(i.layoutV) !== 2 && Boolean(String(i.quote || "").trim());
+  // Part 78 (Arjang Nov 30): the rules vary size, column, alignment and justification now, so each queued cover is laid
+  // out once more by them (layoutPass 2), unless she has changed it since Drafts began stamping her changes (changedAt).
+  const LAYOUT_PASS = 2;
+  const wantsLayout = (i) => i.status === "queue" && Boolean(String(i.quote || "").trim())
+    && (Number(i.layoutV) !== 2 || (Number(i.layoutPass || 0) < LAYOUT_PASS && !i.changedAt));
   app.get("/api/layouts/wanted", (_req, res) => {
     const items = store.db.items.filter(wantsLayout).sort((a, b) => a.id - b.id).map((i) => {
       const size = photoSizeOf(i.imageUrl);
@@ -1048,13 +1052,14 @@ export function registerFull(app, upload) {
       if (!item || !wantsLayout(item) || !f || typeof f !== "object") continue;
       if (ALIGNS.includes(f.textAlign)) item.textAlign = f.textAlign;
       setNumbers(item, { ...f, layoutV: 2, opacity: 100 });
+      item.layoutPass = LAYOUT_PASS;
       if (typeof f.textColor === "string" && HEX.test(f.textColor) && f.textColor.toUpperCase() !== "#000000" && !item.textColorSet) {
         item.textColor = f.textColor.toUpperCase();
         item.colorAuto = true;
       }
       item.textPlacementVersion = Math.max(Number(item.textPlacementVersion || 0), PLACEMENT_VERSION); // the old pass is done with it
       saved.push(Object.fromEntries(["id", "textAlign", "fontSize", "lineCount", "horizontalPosition", "verticalPosition", "textWidth", "textHeight",
-        "layoutV", "opacity", "textColor", "colorAuto", "textPlacementVersion"].map((k) => [k, item[k]])));
+        "layoutV", "opacity", "textColor", "colorAuto", "textPlacementVersion", "layoutPass"].map((k) => [k, item[k]])));
     }
     if (saved.length) store.saveDb();
     res.json({ saved });

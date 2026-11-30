@@ -17,6 +17,7 @@ import SearchSheet from "./SearchSheet.jsx";
 import DraftsSheet from "./DraftsSheet.jsx";
 import { COMPOSE_HOLD_LOCKS, ComposeBar, TMenu } from "./Composer.jsx";
 import LibraryView from "./LibraryView.jsx";
+import QuickSort from "./QuickSort.jsx";
 import RemixSheet from "./RemixSheet.jsx";
 import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu, FormatMenu } from "./QueuePicker.jsx";
 import ReorderTheater from "./ReorderTheater.jsx";
@@ -2038,6 +2039,9 @@ export default function App({ onScreen, onView } = {}) {
   }, [items]);
   // Drafts (1.40.0 part 69, call 51): a draft opens in its own list, in Post or Reel by its folder.
   const [draftsOpen, setDraftsOpen] = useState(false);
+  // Quick Sort (part 79): the fast sorter over the queue's photos. Closing it reloads the list when it decided any.
+  const [quickSort, setQuickSort] = useState(false);
+  const closeQuickSort = (changed) => { setQuickSort(false); if (changed) load({ keep: true }).catch(() => {}); };
   function openDraft(item, kind) {
     setDraftsOpen(false);
     setStory(kind === "reel");
@@ -2125,6 +2129,7 @@ export default function App({ onScreen, onView } = {}) {
         <LibraryView list={list} setList={switchList} items={items} counts={counts} pollenOn={Boolean(pollen?.connected)} canClose
           look={look} quoteOverlay={quotesStatus?.quoteOverlay ?? null} quotesUnlocked={Boolean(quotesStatus?.unlocked)}
           onOpen={openFromLibrary} onUpload={uploadPhotos} onClose={() => setView("cover")} onSongs={symphony?.connected ? () => showSongs("library") : null}
+          onQuickSort={() => setQuickSort(true)}
           deckOrder={deckOrder} onDeckOrder={changeDeckOrder} onReshuffle={reshuffle}
           folders={status?.folders || []} onNewFolder={() => setFolderEdit({ folder: null })} onEditFolder={(f) => setFolderEdit({ folder: f })}
           onSchedule={(ids, stop) => setSheet({ items: items.filter((i) => ids.includes(i.id)), stop })} loadError={loadErrorBar} listFailed={Boolean(loadError?.items)} />
@@ -2264,6 +2269,7 @@ export default function App({ onScreen, onView } = {}) {
           onMode={composeMode} onChange={composeChange} onRandomize={composeRandomize} held={lockSaved} onLock={composeLock} />;
       })()}
       {draftsOpen && <DraftsSheet onOpen={openDraft} onClose={() => setDraftsOpen(false)} />}
+      {quickSort && <QuickSort onClose={closeQuickSort} />}
       {infoOpen && (
         <InfoSheet status={status} pollen={pollen} quotesStatus={quotesStatus} quizQuotes={quizQuotes} list={list} currentId={current?.id}
           onClose={() => setInfoOpen(false)} onUpload={uploadPhotos}

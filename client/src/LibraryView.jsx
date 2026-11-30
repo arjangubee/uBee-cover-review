@@ -13,7 +13,8 @@ import TileCover from "./TileCover.jsx";
 const TABS = [["queue", "Queue"], ["approved", "Approved"], ["skipped", "Skipped"], ["rejected", "Rejected"]];
 const ORDERS = [["random", "Random", "A new random order"], ["recent", "Recent", "The queue's own order"]];
 
-export default function LibraryView({ list, setList, items, counts, pollenOn, onOpen, onSchedule, onUpload, onClose, canClose, onSongs,
+// Quick Sort (1.40.0 part 79, Arjang Nov 30): beside Queue, it opens the fast sorter over the queue's photos.
+export default function LibraryView({ list, setList, items, counts, pollenOn, onOpen, onSchedule, onUpload, onClose, canClose, onSongs, onQuickSort = null,
   look = null, quoteOverlay = null, quotesUnlocked = false, loadError = null, listFailed = false, deckOrder = "random", onDeckOrder = null, onReshuffle = null, folders = [], onNewFolder = null, onEditFolder = null }) {
   // Each preview shows its text the way its cover does (1.20.0, Big Edit item 19): the overlay rule, and the queue's look.
   const tile = (item) => {
@@ -34,6 +35,11 @@ export default function LibraryView({ list, setList, items, counts, pollenOn, on
         </label>
       </header>
       <div className="listTabs" role="tablist" aria-label="Which covers">
+        {onQuickSort && (
+          <button type="button" className="quickTab" onClick={onQuickSort} aria-haspopup="dialog">
+            <Icon name="swipe" size={16} /> Quick Sort
+          </button>
+        )}
         {[...TABS, ...folders.map((f) => [`folder:${f.id}`, f.name])].map(([id, name]) => (
           <button type="button" key={id} role="tab" aria-selected={list === id} className={list === id ? "on" : ""} onClick={() => setList(id)}
             ref={list === id ? (el) => el?.scrollIntoView?.({ block: "nearest", inline: "nearest" }) : undefined}>

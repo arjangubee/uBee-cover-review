@@ -126,6 +126,17 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: Quick Sort, for flying through the queue's photos (part 79, Arjang Nov 30, room #2343)
+
+| Piece | What a port needs |
+| --- | --- |
+| where | A Quick Sort button at the start of the library's tabs (before Queue). It opens a full-screen sorter over the queue's covers (`GET /api/items?status=queue`, in the queue's order), not a grid. Name: Quick Sort (Arjang's call; "Quick Approve" was the working title, taken by Approvals in the space). |
+| no text | Each photo shows as `imageUrl` alone, fitted to the screen. No quote, no text box, nothing drawn on it. |
+| swipes | Right approves (`POST /api/items/:id/decide { decision: "approved" }`) and the next photo is there: no Single, Carousel or Reel question and no menu. Left burns it (`decision: "rejected"`, the Rejected pile). The card follows the finger and tilts, with a heart (right) or flame (left) that grows past the line, using swipe.js's `releaseFor`, `tiltFor`, `progressFor`, `stampFor` and `flyFor`, so it sends at the same line and flick speed as the cover deck. A short drag springs back. The X-side button is a flame (burn), then the heart; Undo takes the last one back to the queue (`decision: "queue"`). Arrow keys do left and right on a computer, Escape closes. |
+| zoom | Two fingers pinch at once, no button: `pinchTo` keeps the point between the fingers under them, from 1x to `ZOOM_MAX` 6x, and `clampPan` keeps the photo covering its spot. Zoomed, one finger moves the photo and never decides. A double tap zooms to 2.5x or back. |
+| after | Closing it reloads the list behind it when it decided any photo. The photo after next is fetched ahead. |
+| new fields | None. No new route. |
+
 ### Covers: the placement overhaul, to Arjang's 10 references (part 78, Arjang Nov 30, room #2337 and #2338)
 
 | Piece | What a port needs |

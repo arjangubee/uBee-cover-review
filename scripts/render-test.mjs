@@ -14,6 +14,7 @@ import { knobX, sideOfKnob } from "../client/src/sliderTap.js";
 import { BLURS, GLASS, HEIGHTS, SIZES, WEIGHTS, nextFont, nextOf } from "../client/src/composeMath.js";
 import { canScrollUp, isPullDown } from "../client/src/noPullRefresh.js";
 import { TRACK_MAX, justifyRow } from "../client/src/renderCover.js";
+import { ZOOM_MAX, clampPan, pinchTo } from "../client/src/quickSortMath.js";
 import { DEFAULT_TEMPLATE, piecesOf, regenFillPrompt, regenPromptProblems, slotFor, slotsOf, templateFill, templateProblem } from "../server/regenFill.js";
 import { imageKind, namesAiTool, pressureWash, washPlace, washReport, washedName } from "../server/pressureWash.js";
 import { LOCK_BREAK, LOCK_START, lockAxis, startAxis } from "../client/src/safeLock.js";
@@ -1022,6 +1023,15 @@ check("v1.40 part71 a reel's text is the cover's on every photo, in the same spo
   const reel = textBoxes({ ...item, reelText: true }, true, 0), cover = textBoxes(item, true, null);
   const spots = (boxes) => JSON.stringify(boxes.map((b) => [b.quote, b.horizontalPosition, b.verticalPosition, Boolean(b.main), b.extraIndex ?? null]));
   assert(reel.length === 2 && spots(reel) === spots(cover), `the reel's photo draws the cover's text in the same spots: ${spots(reel)}`);
+});
+
+check("v1.40 part79 Quick Sort's pinch: the point between the fingers stays put, and a zoomed photo can't slide off (Arjang Nov 30)", () => {
+  const start = { a: { x: -30, y: 10 }, b: { x: 30, y: 10 }, scale: 1, tx: 0, ty: 0 };
+  const z = pinchTo(start, { x: -60, y: 10 }, { x: 60, y: 10 });
+  assert(z.scale === 2 && Math.abs(z.tx) < 1e-9 && Math.abs(z.ty - (10 - 10 * 2)) < 1e-9, `twice as big around the fingers: ${JSON.stringify(z)}`);
+  assert(pinchTo(start, { x: -1, y: 10 }, { x: 1, y: 10 }).scale === 1 && pinchTo(start, { x: -900, y: 10 }, { x: 900, y: 10 }).scale === ZOOM_MAX, "from 1 to ZOOM_MAX");
+  assert(JSON.stringify(clampPan({ scale: 2, tx: 500, ty: -500 }, 300, 400)) === JSON.stringify({ scale: 2, tx: 150, ty: -200 }), "it moves at most half its extra size");
+  assert(JSON.stringify(clampPan({ scale: 1, tx: 40, ty: 40 }, 300, 400)) === JSON.stringify({ scale: 1, tx: 0, ty: 0 }), "at its own size it sits still");
 });
 
 check("v1.40 part78 justify spreads the letters; layouts vary in size, column, alignment and justification (Arjang Nov 30)", () => {

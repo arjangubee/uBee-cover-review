@@ -1022,6 +1022,17 @@ check("v1.40 part71 a reel's text is the cover's on every photo, in the same spo
   assert(reel.length === 2 && spots(reel) === spots(cover), `the reel's photo draws the cover's text in the same spots: ${spots(reel)}`);
 });
 
+check("v1.40 part75 Randomize keeps a text height she set with the Height button (Arjang #2246)", () => {
+  const m = (px) => (t) => t.length * px * 0.5;
+  const q = "the quiet hours are where the work gets done";
+  const drawn = editorialLayout(q, 0.8, m, seededRand(7));
+  const kept = editorialLayout(q, 0.8, m, seededRand(7), { heightScale: 42 });
+  assert(drawn.heightScale >= 30 && drawn.heightScale <= 40 && kept.heightScale === 42, `kept, not drawn: ${drawn.heightScale} vs ${kept.heightScale}`);
+  assert(kept.textAlign === drawn.textAlign && kept.layoutV === drawn.layoutV, "the other draws stay the same");
+  const blockH = (l) => l.lineCount * l.fontSize * (l.textHeight / 100) * (l.heightScale / 30);
+  assert(blockH(kept) <= blockH(drawn) * 1.45, `the block is laid out for her taller stretch: ${blockH(kept)} vs ${blockH(drawn)}`);
+});
+
 check("v1.40 part74 her words fill her prompt template's blanks (Arjang Nov 29, 3:29 PM)", () => {
   assert(slotsOf(DEFAULT_TEMPLATE).join() === "SHOT,SUBJECT,ACTION,EXPRESSION,OUTFIT,SETTING,LIGHTING", `the blanks: ${slotsOf(DEFAULT_TEMPLATE)}`);
   assert(templateProblem("no blanks here") && templateProblem("") && !templateProblem("A photo, [ACTION]."), "a template needs a blank");

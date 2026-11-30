@@ -126,6 +126,14 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: Randomize keeps a text height she set (part 75, Arjang #2246, an edit to part 73)
+
+| Piece | What a port needs |
+| --- | --- |
+| the rule | In the composer, Randomize picks a new text height (30 to 40) only for a box whose height she hasn't set with the Height button (a hold on Size switches it to Height). Once she taps Height on a box, Randomize keeps that height, in both the full shuffle and the after-a-button shuffle. Tracked for the open composer, per box. |
+| laid out with it | `editorialLayout(..., { heightScale })` takes a height to keep and lays the block out with that stretch, so a kept 42 still sits inside the margins. It still draws its own number first, so a seeded layout's other draws are unchanged. The after-a-button shuffle now saves the layout's own height too, where part 73 drew a second one. |
+| new fields | None. |
+
 ### Covers: Regenerate in her own words, filled into her prompt template (part 74, Arjang Nov 29, 3:29 PM)
 
 | Piece | What a port needs |

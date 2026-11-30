@@ -74,8 +74,9 @@ export function textArea(w, h, photo = null) {
  * a seeded one for a cover's own layout, so the same cover always gets the same one. photo: the photo's rect inside
  * its frame when it has bars. Answers the box fields: textAlign, fontSize, lineCount, horizontalPosition,
  * verticalPosition, textWidth, textHeight, heightScale (30 to 40), widthScale (30) and layoutV. Null for an empty quote.
+ * heightScale: a text height to keep (part 75, Arjang #2246), laid out with that stretch instead of a drawn one.
  */
-export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { photo = null } = {}) {
+export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { photo = null, heightScale: keep = null } = {}) {
   const words = String(quote ?? "").split(/\s+/).filter(Boolean);
   if (!words.length) return null;
   const W = PREVIEW_WIDTH, H = W / (aspect || 0.8);
@@ -87,7 +88,8 @@ export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { 
   const target = between(rand(), type.cover);
   // Text height (the vertical stretch, 30 is none) is drawn from 30 to 40 (1.40.0 part 59, Arjang Nov 29 item 15), and the
   // block's height counts it, so a taller stretch still keeps inside the margins.
-  const heightScale = Math.round(30 + rand() * 10), sy = heightScale / 30;
+  const drawn = Math.round(30 + rand() * 10); // drawn even when kept, so a seeded layout's other draws stay the same
+  const heightScale = Number(keep) > 0 ? Number(keep) : drawn, sy = heightScale / 30;
   const ref = 100, m = measureAt(ref);
   const text = words.join(" ");
 

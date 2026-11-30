@@ -1739,7 +1739,7 @@ export default function App({ onScreen, onView } = {}) {
   // (item 12), so the text never lands on the bars. Color lock works the same way.
   // An editorial draw for some text on the cover's photo or a carousel photo (slideAt), inside a photo's bars when it has
   // them, and the photo to read the color from. Null laid when there are no words.
-  async function layoutFor(d, slideAt, text, box) {
+  async function layoutFor(d, slideAt, text, box, heightScale = null) {
     const coverImg = await loadImage(imageUrlFor(d));
     const aspect = coverFrameAspect(coverImg.naturalWidth / coverImg.naturalHeight, hasCarousel(d));
     const sl = slideAt !== null && slideAt !== undefined ? (d.slides || [])[slideAt] : null;
@@ -1751,7 +1751,7 @@ export default function App({ onScreen, onView } = {}) {
       toneUrl = sl.mediaUrl;
     }
     const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
-    return { laid: editorialLayout(String(text || ""), aspect, measure, Math.random, { photo }), toneUrl };
+    return { laid: editorialLayout(String(text || ""), aspect, measure, Math.random, { photo, heightScale }), toneUrl };
   }
   const randomizeDraft = () => attempt(async () => {
     if (!draft) return;
@@ -1835,12 +1835,15 @@ export default function App({ onScreen, onView } = {}) {
     const photoBox = raw && Number.isInteger(raw.slide);
     saveNow.current = true; // each tap saves (item 2: every change saves as she goes)
     setBox(kind === "font" && photoBox ? { ...patch, fontSet: true } : patch);
-    setComposing((c) => (c && !c.pressed ? { ...c, pressed: true } : c));
+    const box = activeBox;
+    setComposing((c) => (!c ? c : kind === "height" && !(c.heightSet || []).includes(box) ? { ...c, pressed: true, heightSet: [...(c.heightSet || []), box] }
+      : c.pressed ? c : { ...c, pressed: true }));
   };
   const composeMode = (key, mode) => { setComposeModes((m) => ({ ...m, [key]: mode })); persistDraft(); };
   // Randomize in the bar: with nothing else pressed since the composer opened, a whole new look (placement, lines, size,
   // alignment, text height 30 to 40, font, weight, color and blur). After another button, only the placement (editorial),
-  // lines, alignment and text height 30 to 40, keeping what she picked.
+  // lines, alignment and text height 30 to 40, keeping what she picked. A height she set with the Height button stays put
+  // (Arjang #2246): Randomize only picks a height for a box whose height she hasn't set in this composer.
   const composeRandomize = () => attempt(async () => {
     const d = draftNow.current;
     if (!d) return;
@@ -1850,16 +1853,16 @@ export default function App({ onScreen, onView } = {}) {
     const box = withDefaults(raw);
     const text = isMain ? d.quote : raw.quote;
     if (!String(text || "").trim()) { say("Type a few words first."); return; }
-    const { laid, toneUrl } = await layoutFor(d, editSlide, text, box);
+    const keep = (composingRef.current?.heightSet || []).includes(activeBox) ? Number(box.heightScale) || null : null;
+    const { laid, toneUrl } = await layoutFor(d, editSlide, text, box, keep); // laid out with her height when she set one
     if (!laid) return;
-    const height = 30 + Math.floor(Math.random() * 11);
     let patch;
     if (composingRef.current?.pressed) {
-      const { horizontalPosition, verticalPosition, textWidth, widthScale, layoutV, lineCount, textAlign } = laid;
-      patch = { horizontalPosition, verticalPosition, textWidth, widthScale, layoutV, lineCount, textAlign, heightScale: height };
+      const { horizontalPosition, verticalPosition, textWidth, widthScale, layoutV, lineCount, textAlign, heightScale } = laid;
+      patch = { horizontalPosition, verticalPosition, textWidth, widthScale, layoutV, lineCount, textAlign, heightScale };
     } else {
       const fonts = paletteNow.current?.fonts || [];
-      patch = { ...laid, heightScale: height, fontWeight: COMPOSE_WEIGHTS[Math.floor(Math.random() * COMPOSE_WEIGHTS.length)],
+      patch = { ...laid, fontWeight: COMPOSE_WEIGHTS[Math.floor(Math.random() * COMPOSE_WEIGHTS.length)],
         textBlur: Math.floor(Math.random() * 4), opacity: 100,
         textColor: randomTextColor(Math.random, await photoTone(toneUrl, box).catch(() => null)) };
       if (fonts.length) { patch.textFont = fonts[Math.floor(Math.random() * fonts.length)]; if (Number.isInteger(raw.slide)) patch.fontSet = true; }

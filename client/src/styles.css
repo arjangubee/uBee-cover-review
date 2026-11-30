@@ -217,7 +217,7 @@ img { max-width: 100%; }
 .lockOpt.on { color: #fff; }
 .lockOpt.over, .lockOpt:hover { background: var(--surface-2); }
 @media (prefers-reduced-motion: reduce) { .lockMenu { animation: none; } .swipeBtn.plus.glowing { animation: none; } }
-.swipeCard.upReady { filter: brightness(1.08); }
+.swipeCard.pullReady { filter: brightness(1.08); }
 .swipeBtn.rewind { color: #f5b748; }
 .swipeBtn.like { color: var(--heart); }
 .swipeBtn.like[aria-pressed="true"] { border-color: var(--heart); }

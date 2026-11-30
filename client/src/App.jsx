@@ -1111,19 +1111,9 @@ export default function App({ onScreen, onView } = {}) {
     const typing = el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
     if (!typing && randomizeBtn.current && el !== randomizeBtn.current) randomizeBtn.current.focus({ preventScroll: true });
   });
-  // Swipe up on the cover (part 68, Arjang Nov 29, 12:38 PM item 13.1): a new layout, and the page settles with the photo
-  // in the middle of what she can see (above the Muse tab bar on a phone).
-  const swipeUpRandomize = () => {
-    randomize();
-    const el = document.querySelector("main .stage");
-    if (!el) return;
-    const r = el.getBoundingClientRect();
-    const hostBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--host-bar")) || 0;
-    const top = Math.max(0, Math.round(window.scrollY + r.top + r.height / 2 - (window.innerHeight - hostBar) / 2));
-    if (Math.abs(top - window.scrollY) < 2) return;
-    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-    window.scrollTo({ top, behavior: still ? "auto" : "smooth" });
-  };
+  // Swipe down on the cover (part 76, Arjang #2267; a swipe up in part 68): a new layout. It only works with the photo's top
+  // edge at the top of the screen, so the page stays put and another swipe down draws another.
+  const swipeDownRandomize = () => randomize();
   const randomize = () => attempt(async () => {
     // The editorial rules (1.40.0 part 57, Arjang Nov 29 items 3, 6, 8, 9 and 12): a new draw of archetype, column,
     // Lines (any count the words allow), size and place, inside the margins, on the frame the cover shows in (a
@@ -2154,7 +2144,7 @@ export default function App({ onScreen, onView } = {}) {
                 pickMode={pickMode} onPick={onPick} onMosaicsChange={(mosaics) => setImageEdit({ mosaics })} onDrawn={setDrawnId}
                 onZoom={setZoom} zoomRef={zoomRef} onTapOff={() => sheetDismiss.current?.()} free={free} onFree={freeBox} onMoveText={moveText} onDropText={dropText}
                 under={under} underQuoteOn={underQuoteOn} swipe={swipe} swipeRef={stageApi}
-                onRecropMove={recropMove} onRecrop={recropDone} onBarSwap={swapBars} onSwipeUp={swipeUpRandomize} maxH={composing ? null : fitH}
+                onRecropMove={recropMove} onRecrop={recropDone} onBarSwap={swapBars} onSwipeDown={swipeDownRandomize} maxH={composing ? null : fitH}
                 keepFocus={Boolean(composing)} />
               <div className="behind" inert={draft ? true : undefined}>
                 <SwipeRow item={current} intent={intent} busy={busy || !coverReady} canRewind={canRewind} onRewind={rewind}

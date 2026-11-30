@@ -20,9 +20,13 @@ const TAP = 10; // a press that moves less than this many pixels is a tap (8 unt
 const FREE = 3; // a drag past this many pixels lets the box leave the safe rectangle for this session (1.13.8)
 const HOLD_MS = 320; // a press held this long on a text box lifts it for placing (1.20.0, Big Edit item 9)
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-// A swipe up (part 68): past this many px, or a quick flick up, letting go draws a new layout. The card follows at
-// UP_PULL of the finger, so it feels held back.
-const UP_SWIPE = 60, UP_PULL = 0.35;
+// A swipe down (part 76, Arjang #2267; a swipe up in part 68): past this many px, or a quick flick down, letting go draws a
+// new layout. The card follows at PULL of the finger, so it feels held back. It only works while the photo's top edge is
+// at the top of the screen, within TOP_TOUCH px.
+const PULL_SWIPE = 60, PULL = 0.35, TOP_TOUCH = 12;
+// A scroll that comes to rest with the photo's top edge this close to the top of the screen settles it there (part 76).
+const SETTLE_NEAR = 48, SETTLE_MS = 140;
+const topTouching = (el) => Boolean(el) && Math.abs(el.getBoundingClientRect().top) <= TOP_TOUCH;
 
 // The next cover, drawn under the card so a swipe uncovers it. It only shows while a card is moving.
 const UnderCard = memo(function UnderCard({ item, quoteOn, maxW, maxH, story, safe }) {
@@ -33,7 +37,7 @@ export default function CoverStage({
   item, quoteOn, slides, slide, setSlide, story, editing, editSlide = null, activeBox, onStartEdit, onSelectBox, onMoveBox,
   pickMode, onPick, onMosaicsChange, onDrawn, onZoom, zoomRef, onTapOff, free = null, onFree, onMoveText, onDropText,
   under = null, underQuoteOn = false, swipe = null, swipeRef = null, reelSafe = null, onRecropMove = null, onRecrop = null, onBarSwap = null,
-  onSwipeUp = null, maxH = null, keepFocus = false,
+  onSwipeDown = null, maxH = null, keepFocus = false,
 }) {
   const stageRef = useRef(null);
   const canvasRef = useRef(null);
@@ -382,7 +386,37 @@ export default function CoverStage({
   const drawnRef = useRef(null);
   const drawn = useCallback((id) => { drawnRef.current = id; setDrawnHere(id); onDrawn?.(id); }, [onDrawn]);
   const canSwipe = Boolean(swipe) && !editing && !pickMode;
-  const swipeUpOn = canSwipe && Boolean(onSwipeUp);
+  const swipeDownOn = canSwipe && Boolean(onSwipeDown);
+  // Whether the photo's top edge is at the top of the screen (part 76). Only then does the card keep its own up-and-down
+  // touches; otherwise the page scrolls as usual. A scroll that comes to rest with the edge within SETTLE_NEAR px of the
+  // top settles it there, so she can get there without aiming.
+  const [atTop, setAtTop] = useState(false);
+  useEffect(() => {
+    if (!swipeDownOn) { setAtTop(false); return undefined; }
+    let raf = 0, rest = 0, touching = 0;
+    const check = () => { raf = 0; setAtTop(topTouching(cardRef.current)); };
+    const settle = () => {
+      rest = 0;
+      const el = cardRef.current;
+      if (!el || touching || gesture.current) return;
+      const top = el.getBoundingClientRect().top;
+      if (Math.abs(top) <= TOP_TOUCH || Math.abs(top) > SETTLE_NEAR) return;
+      window.scrollTo({ top: Math.max(0, Math.round(window.scrollY + top)), behavior: reducedMotion() ? "auto" : "smooth" });
+    };
+    const onScroll = () => { if (!raf) raf = requestAnimationFrame(check); clearTimeout(rest); rest = setTimeout(settle, SETTLE_MS); };
+    const down = () => { touching += 1; }, up = () => { touching = Math.max(0, touching - 1); clearTimeout(rest); rest = setTimeout(settle, SETTLE_MS); };
+    check();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    window.addEventListener("resize", onScroll);
+    window.addEventListener("touchstart", down, { passive: true });
+    window.addEventListener("touchend", up, { passive: true });
+    window.addEventListener("touchcancel", up, { passive: true });
+    return () => {
+      cancelAnimationFrame(raf); clearTimeout(rest);
+      window.removeEventListener("scroll", onScroll); window.removeEventListener("resize", onScroll);
+      window.removeEventListener("touchstart", down); window.removeEventListener("touchend", up); window.removeEventListener("touchcancel", up);
+    };
+  }, [swipeDownOn]);
   const swipeNow = useRef(swipe);
   swipeNow.current = swipe;
   const timers = useRef(new Set());
@@ -445,35 +479,37 @@ export default function CoverStage({
     const r = el.getBoundingClientRect();
     gesture.current = { id: e.pointerId, x0: e.clientX, y0: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, w: r.width, h: r.height,
       low: e.clientY - r.top > r.height / 2, on: false, off: false, dx: 0, dy: 0, lead: 0, solid: false, itemId: item.id,
+      armed: swipeDownOn && topTouching(cardRef.current), // part 76: a swipe down counts only from the top of the screen
       samples: [{ t: e.timeStamp, x: e.clientX, y: e.clientY }] };
   }
   function cardMove(e) {
     const g = gesture.current;
     if (!g || g.id !== e.pointerId || g.off) return;
     const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
-    if (!g.on && !g.up && g.scroll == null) {
+    if (!g.on && !g.down && g.scroll == null) {
       const p = press.current;
       if (p?.lifted || p?.drag) { g.off = true; return; } // she's placing a text box
       if (Math.abs(dx) < SWIPE.slop && Math.abs(dy) < SWIPE.slop) return;
       if (Math.abs(dx) < Math.abs(dy)) {
-        // More up or down than sideways. Part 68 (item 13.1): a swipe up draws a new layout and never scrolls. Down
-        // still scrolls the page, by hand, since the card keeps its touches when swipe up is on.
-        if (!swipeUpOn) { g.off = true; return; } // the page scrolls
+        // More up or down than sideways. Part 76 (Arjang #2267): with the photo's top edge at the top of the screen, a
+        // swipe down draws a new layout. A swipe up scrolls the page by hand, since the card keeps its touches then.
+        // Anywhere else the page scrolls as usual.
+        if (!swipeDownOn || !g.armed) { g.off = true; return; } // the page scrolls
         if (p) { clearTimeout(p.timer); p.moved = true; }
-        if (dy < 0) {
-          g.up = true;
+        if (dy > 0) {
+          g.down = true;
           try { cardRef.current.setPointerCapture(e.pointerId); } catch { /* the pointer may be gone already */ }
         } else if (e.pointerType === "mouse") { g.off = true; return; } else { g.scroll = e.clientY; }
       }
     }
     if (g.scroll != null) { window.scrollBy(0, g.scroll - e.clientY); g.scroll = e.clientY; return; }
-    if (g.up) {
+    if (g.down) {
       g.dy = dy;
       g.samples.push({ t: e.timeStamp, x: e.clientX, y: e.clientY });
       if (g.samples.length > 10) g.samples.shift();
-      setCard(0, Math.min(0, dy) * UP_PULL, 0);
-      const ready = dy <= -UP_SWIPE;
-      if (ready !== Boolean(g.upReady)) { g.upReady = ready; cardRef.current?.classList.toggle("upReady", ready); if (ready && buzzesMidDrag()) haptic(); }
+      setCard(0, Math.max(0, dy) * PULL, 0);
+      const ready = dy >= PULL_SWIPE;
+      if (ready !== Boolean(g.pullReady)) { g.pullReady = ready; cardRef.current?.classList.toggle("pullReady", ready); if (ready && buzzesMidDrag()) haptic(); }
       return;
     }
     if (!g.on) {
@@ -504,12 +540,12 @@ export default function CoverStage({
     const g = gesture.current;
     if (!g || g.id !== e.pointerId) return;
     gesture.current = null;
-    if (g.up) {
+    if (g.down) {
       const last = g.samples[g.samples.length - 1];
       const v = e.timeStamp - last.t > 80 ? { x: 0, y: 0 } : velocityOf(g.samples);
-      const go = g.dy <= -UP_SWIPE || (g.dy <= -SWIPE.flickMin && v.y <= -SWIPE.flick);
-      upBack();
-      if (go && g.itemId === item.id) { if (!buzzesMidDrag()) haptic(); onSwipeUp?.(); }
+      const go = g.dy >= PULL_SWIPE || (g.dy >= SWIPE.flickMin && v.y >= SWIPE.flick);
+      pullBack();
+      if (go && g.itemId === item.id) { if (!buzzesMidDrag()) haptic(); onSwipeDown?.(); }
       return;
     }
     if (g.scroll != null) return;
@@ -529,15 +565,15 @@ export default function CoverStage({
     const g = gesture.current;
     if (!g || g.id !== e.pointerId) return;
     gesture.current = null;
-    if (g.up) { upBack(); return; }
+    if (g.down) { pullBack(); return; }
     if (!g.on) return;
     if (press.current) { clearTimeout(press.current.timer); press.current = null; }
     springBack();
   }
-  // A swipe up pulls the card up a little and lets it settle back as the new layout lands (part 68).
-  function upBack() {
+  // A swipe down pulls the card down a little and lets it settle back as the new layout lands (part 68, down since 76).
+  function pullBack() {
     const el = cardRef.current;
-    el?.classList.remove("upReady");
+    el?.classList.remove("pullReady");
     if (!el || !el.style.transform) return;
     setCard(0, 0, 0, reducedMotion() ? 0 : 320, "cubic-bezier(0.22, 1, 0.36, 1)");
     later(() => { if (el && !gesture.current && modeRef.current === "idle") el.style.transition = ""; }, 340);
@@ -850,7 +886,7 @@ export default function CoverStage({
           <UnderCard key={below.item.id} item={below.item} quoteOn={below.quoteOn} maxW={stageW} maxH={stageH} story={story} safe={safe} />
         </div>
       )}
-      <div className="swipeCard" ref={cardRef} style={canSwipe ? { touchAction: swipeUpOn ? "none" : "pan-y" } : undefined}
+      <div className="swipeCard" ref={cardRef} style={canSwipe ? { touchAction: swipeDownOn && atTop ? "none" : "pan-y" } : undefined}
         onPointerDown={cardDown} onPointerMove={cardMove} onPointerUp={cardUp} onPointerCancel={cardCancel}
         onLostPointerCapture={(e) => { if (e.target === e.currentTarget) cardCancel(e); /* the photo's own one bubbles here too */ }}>
         {single ? (

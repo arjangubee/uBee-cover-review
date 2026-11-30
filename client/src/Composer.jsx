@@ -9,11 +9,16 @@ import { FONT_LABELS } from "./renderCover.js";
 // the top bar slides away, the keyboard comes up, and the text she types shows on the photo as she types. Just above the
 // keyboard sits one bar of five buttons, left to right: Size (hold: Height), Font (hold: Weight), Randomize, Color, and
 // Blur (hold: Glass). Every change saves as she goes. The keyboard's return key closes it and keeps what she typed.
+// Part 77: a small lock shows on a button whose setting Randomize keeps.
 
 import { BLURS, GLASS, HEIGHTS, SIZES, WEIGHTS, nextFont, nextOf } from "./composeMath.js";
 
 export { WEIGHTS };
 const HOLD_MS = 450;
+// Part 77 (Arjang Nov 30): a value set through a hold locks that setting for every Randomize (the bar's, the button's and
+// the swipe down), on every slide, until she unlocks it in the Randomize menu. Height, Weight and Glass are reached by a
+// hold; Color and the bar's Randomize lock on a hold of their own (the color, and the placement).
+export const COMPOSE_HOLD_LOCKS = { height: "height", weight: "weight", glass: "glass" };
 
 // The T menu: above the T button, small and see-through. anchor is the T button's box on screen.
 export function TMenu({ anchor, onPhoto, quoteOn, photoQuote = false, photoText, onNewBox, onQuote, onPhotoText, onClose }) {
@@ -46,11 +51,11 @@ export function TMenu({ anchor, onPhoto, quoteOn, photoQuote = false, photoText,
 
 // One button of the bar: a tap does its job, a hold switches it to its other job (Size and Height, Font and Weight,
 // Blur and Glass). Presses never take the focus, so the keyboard stays up.
-function BarButton({ label, icon, swatch = null, onTap, onHold = null, wide = false, ariaLabel }) {
+function BarButton({ label, icon, swatch = null, onTap, onHold = null, wide = false, ariaLabel, locked = false }) {
   const press = useRef(null);
   useEffect(() => () => clearTimeout(press.current?.timer), []);
   return (
-    <button type="button" className={wide ? "composeBtn wide" : "composeBtn"} aria-label={ariaLabel || label}
+    <button type="button" className={["composeBtn", wide && "wide", locked && "locked"].filter(Boolean).join(" ")} aria-label={locked ? `${ariaLabel || label}. Locked for Randomize` : ariaLabel || label}
       onPointerDown={(e) => {
         e.preventDefault(); // keeps the focus in the text, so the keyboard stays up
         if (e.pointerType === "mouse" && e.button !== 0) return;
@@ -65,13 +70,14 @@ function BarButton({ label, icon, swatch = null, onTap, onHold = null, wide = fa
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (e.shiftKey && onHold) onHold(); else onTap(); } }}>
       {swatch ? <span className="composeSwatch" style={{ background: swatch }} aria-hidden="true" /> : <Icon name={icon} size={20} />}
       <span className="composeLabel">{label}</span>
+      {locked && <span className="composeLock" aria-hidden="true"><Icon name="lock" size={11} /></span>}
     </button>
   );
 }
 
 // The bar above the keyboard. box: the text box as it draws now. lift: how far the keyboard covers the bottom of the
 // screen. modes and their switches live with the page, so a hold's switch survives a new box.
-export function ComposeBar({ box, fonts, colors, lift, modes, onMode, onChange, onRandomize }) {
+export function ComposeBar({ box, fonts, colors, lift, modes, onMode, onChange, onRandomize, held = {}, onLock }) {
   const size = SIZES.find(([, px]) => Math.abs(px - Number(box.fontSize)) < 1)?.[0] || "Size";
   const fontName = FONT_LABELS[box.textFont] || box.textFont;
   const color = String(box.textColor || "#FFFFFF").toUpperCase();
@@ -80,22 +86,24 @@ export function ComposeBar({ box, fonts, colors, lift, modes, onMode, onChange, 
     <div className="composeBar" role="toolbar" aria-label="Text style" style={{ bottom: lift + 8 }}>
       {modes.size === "size"
         ? <BarButton label={size} icon="resize" ariaLabel={`Size ${size}. Tap for the next size, hold for Height`}
-            onTap={() => onChange({ fontSize: nextOf(SIZES.map(([, px]) => px), box.fontSize) }, "size")} onHold={() => onMode("size", "height")} />
+            onTap={() => onChange({ fontSize: nextOf(SIZES.map(([, px]) => px), box.fontSize) }, "size")} onHold={() => onMode("size", "height")} locked={held.size === true} />
         : <BarButton label={`Height ${box.heightScale}`} icon="sort" ariaLabel={`Text height ${box.heightScale}. Tap for the next, hold for Size`}
-            onTap={() => onChange({ heightScale: nextOf(HEIGHTS, box.heightScale) }, "height")} onHold={() => onMode("size", "size")} />}
+            onTap={() => onChange({ heightScale: nextOf(HEIGHTS, box.heightScale) }, "height")} onHold={() => onMode("size", "size")} locked={held.height === true} />}
       {modes.font === "font"
         ? <BarButton label={fontName} icon="text" ariaLabel={`Font ${fontName}. Tap for the next font, hold for Weight`}
-            onTap={() => onChange({ textFont: nextFont(fonts, box.textFont) }, "font")} onHold={() => onMode("font", "weight")} />
+            onTap={() => onChange({ textFont: nextFont(fonts, box.textFont) }, "font")} onHold={() => onMode("font", "weight")} locked={held.font === true} />
         : <BarButton label={`Weight ${box.fontWeight}`} icon="text" ariaLabel={`Weight ${box.fontWeight}. Tap for the next, hold for Font`}
-            onTap={() => onChange({ fontWeight: nextOf(WEIGHTS, box.fontWeight) }, "weight")} onHold={() => onMode("font", "font")} />}
-      <BarButton label="Randomize" icon="dice" wide onTap={onRandomize} ariaLabel="Randomize the layout" />
-      <BarButton label="Color" swatch={color} ariaLabel="Color. Tap for the next color"
+            onTap={() => onChange({ fontWeight: nextOf(WEIGHTS, box.fontWeight) }, "weight")} onHold={() => onMode("font", "font")} locked={held.weight === true} />}
+      <BarButton label="Randomize" icon="dice" wide onTap={onRandomize} ariaLabel="Randomize the layout. Hold to lock the placement"
+        onHold={onLock ? () => onLock("placement") : null} locked={held.placement === true} />
+      <BarButton label="Color" swatch={color} ariaLabel="Color. Tap for the next color, hold to lock it" locked={held.color === true}
+        onHold={onLock ? () => onLock("color") : null}
         onTap={() => onChange(colorList.length ? { textColor: colorList[(colorList.indexOf(color) + 1) % colorList.length], opacity: Number(box.opacity) < 100 && modes.glass !== "glass" ? 100 : box.opacity } : {}, "color")} />
       {modes.glass === "blur"
         ? <BarButton label={`Blur ${Math.max(0, Number(box.textBlur))}`} icon="filter" ariaLabel="Blur. Tap for 1, 2 or 3 px, hold for Glass"
-            onTap={() => onChange({ textBlur: nextOf(BLURS, box.textBlur), opacity: 100 }, "blur")} onHold={() => onMode("glass", "glass")} />
+            onTap={() => onChange({ textBlur: nextOf(BLURS, box.textBlur), opacity: 100 }, "blur")} onHold={() => onMode("glass", "glass")} locked={held.glass === true} />
         : <BarButton label={`Glass ${box.opacity}%`} icon="filter" ariaLabel="Glass. Tap for the next see-through level, hold for Blur"
-            onTap={() => onChange({ opacity: nextOf(GLASS, box.opacity), textBlur: 0 }, "glass")} onHold={() => onMode("glass", "blur")} />}
+            onTap={() => onChange({ opacity: nextOf(GLASS, box.opacity), textBlur: 0 }, "glass")} onHold={() => onMode("glass", "blur")} locked={held.glass === true} />}
     </div>
   );
 }

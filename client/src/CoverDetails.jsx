@@ -15,8 +15,10 @@ import { composePasses, driveLinkFor, parseSong, starsFor, whyProblem } from "./
 // 1.40.0 part 68 (Arjang Nov 29, 12:38 PM, second list item 3, and item 13): one row for everything she does with her
 // thumb. The slide arrows sit at the far ends (bare chevrons, no circles), then Rewind, the X, Randomize, Trash, minus
 // (remove this photo), plus (add a photo) and the heart. The old stepper and Randomize bar are gone.
+// Part 77 (Arjang Nov 30): Placement (where the text sits and how wide) and Blur and glass join the list.
 export const LOCKS = [
-  ["color", "Text color"], ["size", "Size"], ["align", "Alignment"], ["height", "Height"], ["font", "Font"], ["weight", "Weight"],
+  ["placement", "Placement"], ["color", "Text color"], ["size", "Size"], ["align", "Alignment"], ["height", "Height"], ["font", "Font"],
+  ["weight", "Weight"], ["glass", "Blur and glass"],
 ];
 export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLike, onSkip, onBurn, nopeSkips = false,
   slide = 0, total = 1, onSlide, onAddSlide, onRemoveSlide, removeLabel = "Remove this photo", onRandomize, locks = {}, onLock, glowing = false, randomizeRef }) {
@@ -57,8 +59,8 @@ export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLi
   );
 }
 
-// Randomize (part 68, item 13): a tap draws a new layout. A hold opens a small menu of what to keep as it is (Text color,
-// Size, Alignment, Height, Font, Weight); sliding her thumb onto one and letting go locks or unlocks it, and the menu stays
+// Randomize (part 68, item 13): a tap draws a new layout. A hold opens a small menu of what to keep as it is (Placement,
+// Text color, Size, Alignment, Height, Font, Weight, Blur and glass, the first and last since part 77); sliding her thumb onto one and letting go locks or unlocks it, and the menu stays
 // a moment longer (1.2 s after each tap) so she can tap others. A tap anywhere else closes it.
 const LOCK_HOLD_MS = 350, LOCK_STAY_MS = 1200;
 function RandomizeButton({ onRandomize, locks, onLock, busy, btnRef }) {

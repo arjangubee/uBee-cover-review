@@ -30,6 +30,8 @@ img { max-width: 100%; }
 .screenSwitch button { flex: 1; min-height: 44px; border: 0; border-radius: 999px; background: transparent; color: var(--text); font-size: 15px; font-weight: 700; }
 .screenSwitch button.on { background: var(--accent); color: #000; }
 .hint { color: var(--muted); font-size: 14px; line-height: 1.4; }
+/* Part 77 (Arjang Nov 30): no pull to refresh. Refresh is only the bee menu's Refresh. */
+html, body { overscroll-behavior-y: none; }
 .problem { color: #ff6961; font-size: 14px; line-height: 1.4; }
 .error { color: #ff6961; font-size: 14px; margin: 10px 0 0; }
 .receipt { color: var(--accent); font-size: 14px; line-height: 1.45; margin: 10px 0 0; }
@@ -1143,6 +1145,10 @@ input[type="range"].glassRange::-moz-range-thumb { width: 26px; height: 26px; bo
 .composeBtn:active { transform: scale(0.95); background: rgba(255, 255, 255, 0.18); }
 .composeLabel { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .composeSwatch { width: 20px; height: 20px; border: 2px solid rgba(255, 255, 255, 0.85); border-radius: 50%; }
+/* Part 77: a setting Randomize keeps shows a small lock in the button's corner. */
+.composeBtn { position: relative; }
+.composeLock { position: absolute; top: 4px; right: 5px; display: grid; place-items: center; width: 16px; height: 16px; border-radius: 50%;
+  background: var(--accent); color: #101010; }
 @media (prefers-reduced-motion: reduce) { .tMenu, .composeBar { animation: none; } .composeBtn:active { transform: none; } }
 /* While she composes, the page holds only the photo, the keyboard and the bar: the rows under the photo step aside. */
 .app.composing main .behind, .app.composing .slideBars { visibility: hidden; }

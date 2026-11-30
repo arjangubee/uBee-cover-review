@@ -15,7 +15,7 @@ import Icon from "./icons.jsx";
 import InfoSheet from "./InfoSheet.jsx";
 import SearchSheet from "./SearchSheet.jsx";
 import DraftsSheet from "./DraftsSheet.jsx";
-import { ComposeBar, TMenu, WEIGHTS as COMPOSE_WEIGHTS } from "./Composer.jsx";
+import { COMPOSE_HOLD_LOCKS, ComposeBar, TMenu } from "./Composer.jsx";
 import LibraryView from "./LibraryView.jsx";
 import RemixSheet from "./RemixSheet.jsx";
 import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu, FormatMenu } from "./QueuePicker.jsx";
@@ -474,27 +474,40 @@ export default function App({ onScreen, onView } = {}) {
   const [playerUp, setPlayerUp] = useState(false);
   // What Randomize keeps as it is (1.40.0 part 68, Arjang Nov 29, 12:38 PM item 13), from the hold menu on its button. Kept on
   // this device. Color starts locked, as Color lock did; font and weight start locked, since Randomize never changed them.
+  // Part 77 (Arjang Nov 30): what she set herself is kept apart from the defaults. Blur and glass start locked too, since
+  // Randomize never changed them. A lock she sets from the composer (a value set in Height, Weight or Glass, a hold on Color,
+  // a hold on its Randomize) lands here too, so it holds on every slide and cover until she unlocks it in the menu.
   const LOCK_KEY = "cr-randomize-locks";
-  const [locks, setLocks] = useState(() => {
-    try { return { color: true, font: true, weight: true, ...JSON.parse(localStorage.getItem(LOCK_KEY) || "{}") }; }
-    catch { return { color: true, font: true, weight: true }; }
+  const LOCK_DEFAULTS = { color: true, font: true, weight: true, glass: true };
+  const [lockSaved, setLockSaved] = useState(() => {
+    try { const v = JSON.parse(localStorage.getItem(LOCK_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
   });
-  const setLock = (key, on) => setLocks((l) => {
+  const locks = { ...LOCK_DEFAULTS, ...lockSaved };
+  const setLock = (key, on) => setLockSaved((l) => {
+    if (l[key] === on) return l;
     const next = { ...l, [key]: on };
     try { localStorage.setItem(LOCK_KEY, JSON.stringify(next)); } catch { /* private mode keeps it for now */ }
     return next;
   });
+  const lockSavedRef = useRef(lockSaved);
+  lockSavedRef.current = lockSaved;
   const colorLock = Boolean(locks.color);
   // A new layout with her locks: what's locked keeps her value; an unlocked font or weight is drawn at random too.
-  const withLocks = (patch, was) => {
+  // Part 77: Placement keeps where the text sits and how wide it runs; Blur and glass, when unlocked, draws a blur of 0 to 3
+  // px at full opacity.
+  const withLocks = (patch, was, lk = locks) => {
     const p = { ...patch };
-    if (locks.size) { p.fontSize = was.fontSize; p.lineCount = was.lineCount; }
-    if (locks.align) p.textAlign = was.textAlign;
-    if (locks.height) { p.heightScale = was.heightScale; p.textHeight = was.textHeight; }
-    if (!locks.font && (palette.fonts || []).length) p.textFont = palette.fonts[Math.floor(Math.random() * palette.fonts.length)];
-    if (!locks.weight) p.fontWeight = [400, 500, 700][Math.floor(Math.random() * 3)];
+    if (lk.placement) for (const k of ["horizontalPosition", "verticalPosition", "textWidth", "widthScale"]) p[k] = was[k];
+    if (lk.size) { p.fontSize = was.fontSize; p.lineCount = was.lineCount; }
+    if (lk.align) p.textAlign = was.textAlign;
+    if (lk.height) { p.heightScale = was.heightScale; p.textHeight = was.textHeight; }
+    if (!lk.font && (palette.fonts || []).length) p.textFont = palette.fonts[Math.floor(Math.random() * palette.fonts.length)];
+    if (!lk.weight) p.fontWeight = [400, 500, 700][Math.floor(Math.random() * 3)];
+    if (!lk.glass) { p.textBlur = Math.floor(Math.random() * 4); p.opacity = 100; }
     return p;
   };
+  // The height a locked Height keeps, so the layout is drawn for it (part 75's rule, for every Randomize since part 77).
+  const keptHeight = (box, lk = locks) => (lk.height ? Number(box.heightScale) || null : null);
 
   const patchItem = (item) => setItems((prev) => prev.map((i) => (i.id === item.id ? item : i)));
 
@@ -1126,7 +1139,7 @@ export default function App({ onScreen, onView } = {}) {
     const box = effectiveStyle(drawn);
     const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
     const aspect = coverFrameAspect(img.naturalWidth / img.naturalHeight, hasCarousel(current));
-    const laid = editorialLayout(src.quote || "", aspect, measure, Math.random);
+    const laid = editorialLayout(src.quote || "", aspect, measure, Math.random, { heightScale: keptHeight(box) });
     if (!laid) return;
     const patch = withLocks(laid, box); // part 68: her locks
     if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(imageUrlFor(current), box).catch(() => null));
@@ -1748,7 +1761,7 @@ export default function App({ onScreen, onView } = {}) {
     const isMain = activeBox === -1;
     const box = withDefaults(isMain ? draft : draft.extraTexts[activeBox] || {});
     const text = isMain ? String(draft.quote || "") : String(box.quote || "");
-    const { laid, toneUrl } = await layoutFor(draft, editSlide, text, box);
+    const { laid, toneUrl } = await layoutFor(draft, editSlide, text, box, keptHeight(box));
     if (!laid) return;
     const patch = withLocks(laid, box); // part 68: her locks
     if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(toneUrl, box).catch(() => null));
@@ -1825,15 +1838,21 @@ export default function App({ onScreen, onView } = {}) {
     const photoBox = raw && Number.isInteger(raw.slide);
     saveNow.current = true; // each tap saves (item 2: every change saves as she goes)
     setBox(kind === "font" && photoBox ? { ...patch, fontSet: true } : patch);
-    const box = activeBox;
-    setComposing((c) => (!c ? c : kind === "height" && !(c.heightSet || []).includes(box) ? { ...c, pressed: true, heightSet: [...(c.heightSet || []), box] }
-      : c.pressed ? c : { ...c, pressed: true }));
+    setComposing((c) => (c && !c.pressed ? { ...c, pressed: true } : c));
+    // Part 77 (Arjang Nov 30): a value set through a hold (Height, Weight, Glass) locks that setting for every Randomize,
+    // button, swipe or this bar's, on every slide, until she unlocks it in the Randomize menu.
+    if (COMPOSE_HOLD_LOCKS[kind]) setLock(COMPOSE_HOLD_LOCKS[kind], true);
+  };
+  // A hold on Color, or on the bar's Randomize, locks the color, or the placement (part 77).
+  const composeLock = (key) => {
+    setLock(key, true);
+    say(key === "color" ? "Text color locked. Randomize keeps it." : key === "placement" ? "Placement locked. Randomize keeps it." : "Locked. Randomize keeps it.");
   };
   const composeMode = (key, mode) => { setComposeModes((m) => ({ ...m, [key]: mode })); persistDraft(); };
   // Randomize in the bar: with nothing else pressed since the composer opened, a whole new look (placement, lines, size,
   // alignment, text height 30 to 40, font, weight, color and blur). After another button, only the placement (editorial),
-  // lines, alignment and text height 30 to 40, keeping what she picked. A height she set with the Height button stays put
-  // (Arjang #2246): Randomize only picks a height for a box whose height she hasn't set in this composer.
+  // lines, alignment and text height 30 to 40, keeping what she picked. Since part 77 it keeps what she locked herself (from
+  // the Randomize menu or a hold here); the menu's starting locks don't stop this bar's first full shuffle.
   const composeRandomize = () => attempt(async () => {
     const d = draftNow.current;
     if (!d) return;
@@ -1843,19 +1862,18 @@ export default function App({ onScreen, onView } = {}) {
     const box = withDefaults(raw);
     const text = isMain ? d.quote : raw.quote;
     if (!String(text || "").trim()) { say("Type a few words first."); return; }
-    const keep = (composingRef.current?.heightSet || []).includes(activeBox) ? Number(box.heightScale) || null : null;
-    const { laid, toneUrl } = await layoutFor(d, editSlide, text, box, keep); // laid out with her height when she set one
+    const held = Object.fromEntries(Object.entries(lockSavedRef.current).filter(([, on]) => on === true));
+    const { laid, toneUrl } = await layoutFor(d, editSlide, text, box, keptHeight(box, held)); // laid out with her height when it's locked
     if (!laid) return;
     let patch;
     if (composingRef.current?.pressed) {
       const { horizontalPosition, verticalPosition, textWidth, widthScale, layoutV, lineCount, textAlign, heightScale } = laid;
-      patch = { horizontalPosition, verticalPosition, textWidth, widthScale, layoutV, lineCount, textAlign, heightScale };
+      patch = withLocks({ horizontalPosition, verticalPosition, textWidth, widthScale, layoutV, lineCount, textAlign, heightScale }, box,
+        { ...held, font: true, weight: true, glass: true }); // after a button, the look stays: only the layout moves
     } else {
-      const fonts = paletteNow.current?.fonts || [];
-      patch = { ...laid, fontWeight: COMPOSE_WEIGHTS[Math.floor(Math.random() * COMPOSE_WEIGHTS.length)],
-        textBlur: Math.floor(Math.random() * 4), opacity: 100,
-        textColor: randomTextColor(Math.random, await photoTone(toneUrl, box).catch(() => null)) };
-      if (fonts.length) { patch.textFont = fonts[Math.floor(Math.random() * fonts.length)]; if (Number.isInteger(raw.slide)) patch.fontSet = true; }
+      patch = withLocks({ ...laid }, box, held); // an unlocked font, weight, and blur and glass are drawn here too
+      if (!held.color) patch.textColor = randomTextColor(Math.random, await photoTone(toneUrl, box).catch(() => null));
+      if (patch.textFont && patch.textFont !== box.textFont && Number.isInteger(raw.slide)) patch.fontSet = true;
     }
     saveNow.current = true;
     setBox(patch);
@@ -2240,7 +2258,7 @@ export default function App({ onScreen, onView } = {}) {
         const own = new Set((palette.brandColors || []).map((c) => c.hex.toUpperCase()));
         const colors = [...(palette.brandColors || []), ...(palette.palette || []).filter((c) => !own.has(c.hex.toUpperCase()))];
         return <ComposeBar box={box} fonts={palette.fonts || []} colors={colors} lift={kbLift} modes={composeModes}
-          onMode={composeMode} onChange={composeChange} onRandomize={composeRandomize} />;
+          onMode={composeMode} onChange={composeChange} onRandomize={composeRandomize} held={lockSaved} onLock={composeLock} />;
       })()}
       {draftsOpen && <DraftsSheet onOpen={openDraft} onClose={() => setDraftsOpen(false)} />}
       {infoOpen && (

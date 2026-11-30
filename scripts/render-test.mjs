@@ -12,6 +12,7 @@ import { clipNow, clipSource } from "../client/src/songs/clipSource.js";
 import { readFileSync } from "node:fs";
 import { knobX, sideOfKnob } from "../client/src/sliderTap.js";
 import { BLURS, GLASS, HEIGHTS, SIZES, WEIGHTS, nextFont, nextOf } from "../client/src/composeMath.js";
+import { canScrollUp, isPullDown } from "../client/src/noPullRefresh.js";
 import { DEFAULT_TEMPLATE, piecesOf, regenFillPrompt, regenPromptProblems, slotFor, slotsOf, templateFill, templateProblem } from "../server/regenFill.js";
 import { imageKind, namesAiTool, pressureWash, washPlace, washReport, washedName } from "../server/pressureWash.js";
 import { LOCK_BREAK, LOCK_START, lockAxis, startAxis } from "../client/src/safeLock.js";
@@ -1020,6 +1021,14 @@ check("v1.40 part71 a reel's text is the cover's on every photo, in the same spo
   const reel = textBoxes({ ...item, reelText: true }, true, 0), cover = textBoxes(item, true, null);
   const spots = (boxes) => JSON.stringify(boxes.map((b) => [b.quote, b.horizontalPosition, b.verticalPosition, Boolean(b.main), b.extraIndex ?? null]));
   assert(reel.length === 2 && spots(reel) === spots(cover), `the reel's photo draws the cover's text in the same spots: ${spots(reel)}`);
+});
+
+check("v1.40 part77 a drag down from the page's top never reaches the browser's refresh (Arjang Nov 30)", () => {
+  assert(isPullDown({ x0: 100, y0: 100, x: 104, y: 160, pageTop: 0 }), "down from the top: kept from the browser");
+  assert(!isPullDown({ x0: 100, y0: 100, x: 104, y: 160, pageTop: 40 }), "down with the page scrolled: the page scrolls back up");
+  assert(!isPullDown({ x0: 100, y0: 100, x: 180, y: 130, pageTop: 0 }) && !isPullDown({ x0: 100, y0: 100, x: 100, y: 60, pageTop: 0 }), "sideways or up: as before");
+  const list = { scrollTop: 30, parentElement: null }, item = { scrollTop: 0, parentElement: list };
+  assert(canScrollUp(item, null) && !canScrollUp({ scrollTop: 0, parentElement: { scrollTop: 0, parentElement: null } }, null), "a list that can scroll up keeps its drag");
 });
 
 check("v1.40 part75 Randomize keeps a text height she set with the Height button (Arjang #2246)", () => {

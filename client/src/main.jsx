@@ -1,6 +1,7 @@
 import React, { Suspense, lazy, useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { installSliderTaps } from "./sliderTap.js";
+import { stopPullRefresh } from "./noPullRefresh.js";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import App from "./App.jsx";
 import SignIn from "./SignIn.jsx";
@@ -98,6 +99,7 @@ function Shell() {
 }
 
 installSliderTaps(); // a tap beside a slider's knob moves it one step (1.40.0 part 66)
+stopPullRefresh(); // no pull to refresh: Refresh is the bee menu's alone (1.40.0 part 77)
 createRoot(document.getElementById("root")).render(
   <React.StrictMode>
     <QueryClientProvider client={queryClient}>

@@ -126,6 +126,19 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: locks for every Randomize, and no pull to refresh (part 77, Arjang Nov 30, room #2336, #2339 to #2341)
+
+| Piece | What a port needs |
+| --- | --- |
+| the swipe | Part 76's swipe down (photo's top edge at the top of the screen) stays, and runs the same full Randomize as the button: everything not locked. There is no swipe up. |
+| two new locks | The Randomize hold menu adds Placement (keeps `horizontalPosition`, `verticalPosition`, `textWidth`, `widthScale`) and Blur and glass (when unlocked, Randomize draws `textBlur` 0 to 3 at `opacity` 100). Order: Placement, Text color, Size, Alignment, Height, Font, Weight, Blur and glass. |
+| starting locks | Text color, Font, Weight, and Blur and glass start locked (Randomize never changed them before). What she sets herself is stored apart from those defaults in `cr-randomize-locks` (only her own choices), so the menu shows defaults plus hers. |
+| locks from the composer | A value set through a hold locks that setting: a tap on Height, Weight or Glass (each reached by a hold) locks height, weight, or blur and glass. A hold on Color locks the text color; a hold on the bar's Randomize locks the placement. These are the same device-level locks as the menu, so they hold on every slide and cover, for the button, the swipe and the bar, until she unlocks them in the menu. A small lock shows in the corner of a button whose setting is locked (her own locks only). |
+| the bar's Randomize | Keeps only the locks she set herself, so its first full shuffle still changes font, weight, color, and blur and glass unless she locked them. After another button it moves only the layout, as in part 73. Part 75's per-box height memory is now the Height lock. |
+| a locked height | Every Randomize lays the text out with a locked height (`editorialLayout`'s `heightScale`), so it still fits the margins. |
+| no pull to refresh | Refresh is only the bee menu's Refresh. `html, body { overscroll-behavior-y: none; }`, plus `stopPullRefresh()` (client/src/noPullRefresh.js, called once in main.jsx): a one-finger drag that is mostly down, with the page at its top and nothing under the finger able to scroll up, has its touchmove default prevented. Sideways drags, drags up, pinches and inner lists that can scroll pass as before. |
+| new fields | None. No new route. |
+
 ### Covers: swipe down to randomize, from the top of the screen (part 76, Arjang #2267, an edit to part 68's swipe up)
 
 | Piece | What a port needs |

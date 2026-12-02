@@ -126,6 +126,17 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: justify by words, editorial placements, smaller sizes, and layouts around a lock (part 80, Arjang Dec 1, items 1, 3 and 7)
+
+| Piece | What a port needs |
+| --- | --- |
+| 1: justify by words | `justifyRow(text, boxLeft, boxW, measure)` (no `fontPx`): only the spaces between words widen; a word's letters stay together. A row of two or more words runs edge to edge (the last row too); a row of one word, or a row too long to spread (its gap never goes below a plain space), starts at the left edge. Rows carry one `{ text, x }` piece per word. `TRACK_MAX` and the letter spreading are gone. Both layouts use it. |
+| 3: placements | `editorialLayout` draws a row and a side after the shape: rows top (block against the top margin) 0.28, upper third 0.12, middle 0.16, lower third 0.12, bottom (against the bottom margin) 0.32, the three middle ones at half weight for a small shape; sides left 0.40, center 0.42, right 0.18, a left or right block flush to that margin. The alignment follows the side (left, center, right), except the justify shape. Positions round inward at a margin, so a flush block never pokes past it. Draw order: shape, column, coverage, text height, row, side. `PLACEMENTS` lists the row and side ids. |
+| 3: sizes | Shapes and weights: column 0.22, hero 0.14, tower 0.08, stack 0.10, justify 0.10, caption 0.12 (cover 4 to 12%), note 0.14 (new: 30 to 55% wide, cover 3 to 10%), corner 0.10 (new: 26 to 44% wide, 3+ words, cover 5 to 14%). About a quarter of layouts cover under 15% of the photo. The old left and right shapes are gone (the side sets alignment now). |
+| 7: what a lock keeps | `editorialLayout(..., { heightScale, size: { fontSize, lineCount }, at: { h, v }, align })`. A kept size is that block (Lines 0 means the estimate), placed where it fits. A kept place keeps `horizontalPosition`/`verticalPosition` and the column and height are limited to the room around it (a block past the margins there scores far worse). A kept alignment sets the side (left and right sit flush). Every random number is still drawn, so a seeded layout's other draws stay the same. |
+| the queue | `LAYOUT_PASS` is 3: queued covers with layoutV 2 and `layoutPass` under 3 that she hasn't changed (`changedAt` unset) are laid out once more by these rules, and saved with `layoutPass: 3`. |
+| new fields | None (`layoutPass` holds 3 now). |
+
 ### Covers: Quick Sort, for flying through the queue's photos (part 79, Arjang Nov 30, room #2343)
 
 | Piece | What a port needs |

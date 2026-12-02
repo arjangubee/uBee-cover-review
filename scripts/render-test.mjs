@@ -13,7 +13,7 @@ import { readFileSync } from "node:fs";
 import { knobX, sideOfKnob } from "../client/src/sliderTap.js";
 import { BLURS, GLASS, HEIGHTS, SIZES, WEIGHTS, nextFont, nextOf } from "../client/src/composeMath.js";
 import { canScrollUp, isPullDown } from "../client/src/noPullRefresh.js";
-import { TRACK_MAX, justifyRow } from "../client/src/renderCover.js";
+import { justifyRow } from "../client/src/renderCover.js";
 import { ZOOM_MAX, clampPan, pinchTo } from "../client/src/quickSortMath.js";
 import { DEFAULT_TEMPLATE, piecesOf, regenFillPrompt, regenPromptProblems, slotFor, slotsOf, templateFill, templateProblem } from "../server/regenFill.js";
 import { imageKind, namesAiTool, pressureWash, washPlace, washReport, washedName } from "../server/pressureWash.js";
@@ -147,10 +147,11 @@ check("justify spreads every row of two or more words to both box edges, the las
   const lastRow = L.rows[L.rows.length - 1];
   assert(lastRow.words.length > 1, `the test quote's last row should have two or more words: "${lastRow.text}"`);
   assert(L.align === "left", "justify lays out from the left edge");
-  // A last row of one word starts at the left edge, like every row; since part 78 its letters spread too, up to TRACK_MAX.
+  // A last row of one word has nothing to spread: it starts at the left edge, like every row (part 78 spread its letters;
+  // part 80 never does).
   const one = coverLayout({ ...base, quote: "golden hour again tonight", lineCount: 4, textAlign: "justify", textWidth: 60 }, W, 600, atPx);
   const tail = one.rows[one.rows.length - 1];
-  assert(tail.words.length === tail.text.length && Math.abs(tail.words[0].x - one.boxLeft) < 1e-6, `a one-word last row starts at the left edge: ${JSON.stringify(tail)}`);
+  assert(tail.words.length === 1 && Math.abs(tail.words[0].x - one.boxLeft) < 1e-6, `a one-word last row starts at the left edge: ${JSON.stringify(tail)}`);
 });
 // A stand-in for a canvas: fonts measure half as wide as they are tall, and every fillText is recorded
 // in screen space through the translate and scale calls drawCover makes.
@@ -894,12 +895,12 @@ check("v1.40 part57 the editorial layout: hero-size text inside the margins on e
           `inside the margins on ${a.toFixed(2)}: ${JSON.stringify(L.bounds)} vs ${JSON.stringify(inner)}`);
         assert(L.bounds.left > 0 && L.bounds.right < W && L.bounds.top > 0 && L.bounds.bottom < H, "never touches an edge");
         spots.add(`${f.textAlign}:${f.horizontalPosition}:${f.verticalPosition}:${f.fontSize}`);
-        if (f.textAlign === "center" && q.length > 10) { total += 1; if ((L.bounds.right - L.bounds.left) / W >= 0.7) wide += 1; }
+        if (q.length > 10) { total += 1; if ((L.bounds.right - L.bounds.left) / W >= 0.7) wide += 1; }
       }
     }
   }
   assert(spots.size > 100, `no default placement: ${spots.size} different layouts`);
-  assert(wide / total > 0.1 && wide / total < 0.8, `since part 78 some centered blocks are wide heroes and many are narrower columns: ${wide} of ${total}`);
+  assert(wide / total > 0.04 && wide / total < 0.5, `since part 78 some blocks are wide heroes and most are narrower columns (part 80: more small ones): ${wide} of ${total}`);
   const long = editorialLayout(quotes[2], 9 / 16, m, seededRand(3));
   assert(long.lineCount > 8, `Lines isn't capped near 6 or 8: ${long.lineCount}`);
   const ones = Array.from({ length: 12 }, (_, i) => editorialLayout("btw", 4 / 5, m, seededRand(i + 1)));
@@ -1025,6 +1026,78 @@ check("v1.40 part71 a reel's text is the cover's on every photo, in the same spo
   assert(reel.length === 2 && spots(reel) === spots(cover), `the reel's photo draws the cover's text in the same spots: ${spots(reel)}`);
 });
 
+check("v1.40 part80 justify widens only the spaces between words, never the letters of a word (Arjang Dec 1 item 1)", () => {
+  const m = (px) => (t) => t.length * px * 0.5;
+  const row = justifyRow("so it goes", 10, 200, m(20));
+  const last = row.words[row.words.length - 1];
+  assert(row.words.map((w) => w.text).join() === "so,it,goes", `one piece per word, its letters together: ${JSON.stringify(row)}`);
+  assert(row.words[0].x === 10 && Math.abs(last.x + m(20)(last.text) - 210) < 1e-6 && Math.abs(row.width - 200) < 1e-6, `edge to edge: ${JSON.stringify(row)}`);
+  assert(Math.abs((row.words[1].x - row.words[0].x - m(20)("so")) - (row.words[2].x - row.words[1].x - m(20)("it"))) < 1e-6, "the same gap between every pair of words");
+  const one = justifyRow("ok", 0, 400, m(20));
+  assert(one.words.length === 1 && one.words[0].x === 0 && one.width === m(20)("ok"), `a row of one word is set plainly from the left: ${JSON.stringify(one)}`);
+  const tight = justifyRow("far too long here", 0, 50, m(20));
+  assert(tight.gap === m(20)(" "), `a row too long to spread keeps plain spaces: ${tight.gap}`);
+  for (const layoutV of [1, 2]) {
+    const L = coverLayout({ quote: "the quiet hours are where the work gets done", layoutV, fontSize: 80, lineCount: 3, textAlign: "justify", horizontalPosition: 50, verticalPosition: 50, textWidth: 70 }, 494, 600, m);
+    assert(L.rows.every((r) => r.words.length === r.text.split(" ").length && r.words.every((w) => !w.text.includes(" ") && w.text.length >= 1)), `layoutV ${layoutV}: every justified row draws word by word: ${JSON.stringify(L.rows.map((r) => r.words.map((w) => w.text)))}`);
+  }
+});
+
+check("v1.40 part80 Randomize places text editorially: against the top or bottom margin, in corners, sometimes mid, and sometimes smaller (Arjang Dec 1 item 3)", () => {
+  const m = (px) => (t) => t.length * px * 0.52;
+  const quotes = ["Anything you lose by being real is fake", "the quiet hours are where the work gets done and nobody claps", "btw"];
+  const where = { top: 0, bottom: 0, mid: 0, left: 0, right: 0, center: 0, small: 0, big: 0, total: 0 };
+  for (const a of [3 / 4, 4 / 5, 1, 9 / 16]) {
+    for (const q of quotes) {
+      for (let seed = 1; seed <= 60; seed++) {
+        const f = editorialLayout(q, a, m, seededRand(seed * 13 + q.length));
+        const W = PREVIEW_WIDTH, H = W / a;
+        const b = coverLayout({ quote: q, ...f }, W, H, m).bounds;
+        const { inner } = textArea(W, H);
+        const e = 0.6;
+        assert(b.left >= inner.left - e && b.right <= inner.right + e && b.top >= inner.top - e && b.bottom <= inner.bottom + e, `inside the margins: ${JSON.stringify(b)} vs ${JSON.stringify(inner)}`);
+        where.total += 1;
+        if (Math.abs(b.top - inner.top) < 1) where.top += 1; else if (Math.abs(b.bottom - inner.bottom) < 1) where.bottom += 1; else where.mid += 1;
+        const flushL = Math.abs(b.left - inner.left) < 1, flushR = Math.abs(b.right - inner.right) < 1;
+        if (flushL && !flushR) { where.left += 1; assert(["left", "justify"].includes(f.textAlign), `a block flush left reads from the left: ${f.textAlign}`); }
+        else if (flushR && !flushL) { where.right += 1; assert(["right", "justify"].includes(f.textAlign), `a block flush right reads from the right: ${f.textAlign}`); }
+        else where.center += 1;
+        const cover = ((b.right - b.left) * (b.bottom - b.top)) / (W * H);
+        if (cover < 0.15) where.small += 1;
+        if (cover > 0.25) where.big += 1;
+      }
+    }
+  }
+  const t = where.total;
+  assert(where.top / t > 0.2 && where.bottom / t > 0.2 && where.mid / t > 0.08, `against the top, against the bottom, and some in between: ${JSON.stringify(where)}`);
+  assert((where.top + where.bottom) / t > 0.5, `mostly against a margin, not the middle third: ${JSON.stringify(where)}`);
+  assert(where.left / t > 0.15 && where.right / t > 0.05 && where.center / t > 0.2, `flush left, flush right and centered: ${JSON.stringify(where)}`);
+  assert(where.small / t > 0.15 && where.big / t > 0.15, `sometimes smaller, sometimes big: ${JSON.stringify(where)}`);
+});
+
+check("v1.40 part80 a lock is laid out around, not pasted over: a kept size, place or alignment shapes the new layout (Arjang Dec 1 item 7)", () => {
+  const m = (px) => (t) => t.length * px * 0.5;
+  const q = "the quiet hours are where the work gets done";
+  for (let seed = 1; seed <= 40; seed++) {
+    const sized = editorialLayout(q, 0.8, m, seededRand(seed), { size: { fontSize: 64, lineCount: 3 } });
+    assert(sized.fontSize === 64 && sized.lineCount === 3, `the kept size and lines: ${JSON.stringify(sized)}`);
+    const b = coverLayout({ quote: q, ...sized }, PREVIEW_WIDTH, PREVIEW_WIDTH * 1.25, m).bounds;
+    const { inner } = textArea(PREVIEW_WIDTH, PREVIEW_WIDTH * 1.25);
+    assert(b.left >= inner.left - 0.6 && b.right <= inner.right + 0.6 && b.top >= inner.top - 0.6 && b.bottom <= inner.bottom + 0.6, `placed where that size fits: ${JSON.stringify(b)}`);
+    const placed = editorialLayout(q, 0.8, m, seededRand(seed), { at: { h: 30, v: 80 } });
+    assert(placed.horizontalPosition === 30 && placed.verticalPosition === 80, `the kept place: ${JSON.stringify(placed)}`);
+    const pb = coverLayout({ quote: q, ...placed }, PREVIEW_WIDTH, PREVIEW_WIDTH * 1.25, m).bounds;
+    assert(pb.left >= inner.left - 1 && pb.bottom <= inner.bottom + 1, `a size that fits around the kept place: ${JSON.stringify(pb)}`);
+    for (const align of ["left", "right", "center"]) {
+      const al = editorialLayout(q, 0.8, m, seededRand(seed), { align });
+      const ab = coverLayout({ quote: q, ...al }, PREVIEW_WIDTH, PREVIEW_WIDTH * 1.25, m).bounds;
+      assert(al.textAlign === align, `the kept alignment: ${al.textAlign}`);
+      if (align === "left") assert(Math.abs(ab.left - inner.left) < 1, `kept left sits flush left: ${JSON.stringify(ab)}`);
+      if (align === "right") assert(Math.abs(ab.right - inner.right) < 1, `kept right sits flush right: ${JSON.stringify(ab)}`);
+    }
+  }
+});
+
 check("v1.40 part79 Quick Sort's pinch: the point between the fingers stays put, and a zoomed photo can't slide off (Arjang Nov 30)", () => {
   const start = { a: { x: -30, y: 10 }, b: { x: 30, y: 10 }, scale: 1, tx: 0, ty: 0 };
   const z = pinchTo(start, { x: -60, y: 10 }, { x: 60, y: 10 });
@@ -1034,16 +1107,8 @@ check("v1.40 part79 Quick Sort's pinch: the point between the fingers stays put,
   assert(JSON.stringify(clampPan({ scale: 1, tx: 40, ty: 40 }, 300, 400)) === JSON.stringify({ scale: 1, tx: 0, ty: 0 }), "at its own size it sits still");
 });
 
-check("v1.40 part78 justify spreads the letters; layouts vary in size, column, alignment and justification (Arjang Nov 30)", () => {
+check("v1.40 part78 layouts vary in size, column, alignment and justification (Arjang Nov 30; its letter spreading is gone since part 80)", () => {
   const m = (px) => (t) => t.length * px * 0.5;
-  const row = justifyRow("so it goes", 10, 200, m(20), 20);
-  const last = row.words[row.words.length - 1];
-  assert(row.words.length === 10 && row.words[0].x === 10 && Math.abs(last.x + m(20)(last.text) - 210) < 1e-6 && Math.abs(row.width - 200) < 1e-6, `edge to edge, letter by letter: ${JSON.stringify(row)}`);
-  assert(row.words[2].x - row.words[1].x === row.words[1].x - row.words[0].x, "even spacing between letters, not only words");
-  const short = justifyRow("ok", 0, 400, m(20), 20);
-  assert(short.track === TRACK_MAX * 20 && short.width < 400 && short.words[0].x === 0, `a short row stops spreading and starts at the left: ${JSON.stringify(short)}`);
-  const L = coverLayout({ quote: "the quiet hours are where the work gets done", layoutV: 2, fontSize: 80, lineCount: 3, textAlign: "justify", horizontalPosition: 50, verticalPosition: 50 }, 494, 600, m);
-  assert(L.rows.every((r) => r.words && r.words.length === [...r.text].length), "every justified row draws letter by letter");
   const q = "the quiet hours are where the work gets done and nobody claps";
   const fs = [], aligns = new Set(), widths = [];
   for (let seed = 1; seed <= 300; seed++) {

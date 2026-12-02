@@ -1028,7 +1028,9 @@ export function registerFull(app, upload) {
   // pass: after that it's hers (Randomize layout draws a new one when she asks).
   // Part 78 (Arjang Nov 30): the rules vary size, column, alignment and justification now, so each queued cover is laid
   // out once more by them (layoutPass 2), unless she has changed it since Drafts began stamping her changes (changedAt).
-  const LAYOUT_PASS = 2;
+  // Part 80 (Arjang Dec 1 item 3): the rules place text editorially (margins and corners) and sometimes smaller, so each
+  // such cover is laid out once more by them (layoutPass 3), on the same terms.
+  const LAYOUT_PASS = 3;
   const wantsLayout = (i) => i.status === "queue" && Boolean(String(i.quote || "").trim())
     && (Number(i.layoutV) !== 2 || (Number(i.layoutPass || 0) < LAYOUT_PASS && !i.changedAt));
   app.get("/api/layouts/wanted", (_req, res) => {

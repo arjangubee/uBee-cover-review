@@ -3803,13 +3803,27 @@ try {
     await withCopy(4314, (dir) => writeFileSync(join(dir, "db.json"), JSON.stringify({ voiceSamples: [], nextId: 5, items: [
       { id: 1, imageUrl: "/uploads/p78-1.png", ...base78 },
       { id: 2, imageUrl: "/uploads/p78-2.png", ...base78, changedAt: Date.now() },
-      { id: 3, imageUrl: "/uploads/p78-3.png", ...base78, layoutPass: 2 },
+      { id: 3, imageUrl: "/uploads/p78-3.png", ...base78, layoutPass: 3 }, // laid out by the current pass (3 since part 80)
       { id: 4, imageUrl: "/uploads/p78-4.png", ...base78, status: "approved" },
     ] })), async ({ get, post }) => {
       const ids = (await get("/api/layouts/wanted")).items.map((x) => x.id);
       assert(ids.join() === "1", `only the old pass's untouched queue cover: ${ids.join()}`);
       const r = await post("/api/items/layouts", { layouts: [1, 2, 3].map((id) => ({ id, fields: { textAlign: "justify", fontSize: 90, lineCount: 3, horizontalPosition: 50, verticalPosition: 60, textWidth: 60, textHeight: 108, layoutV: 2 } })) });
-      assert(r.saved.length === 1 && r.saved[0].id === 1 && r.saved[0].textAlign === "justify" && r.saved[0].layoutPass === 2, `laid out once more, justified: ${JSON.stringify(r.saved)}`);
+      assert(r.saved.length === 1 && r.saved[0].id === 1 && r.saved[0].textAlign === "justify" && r.saved[0].layoutPass === 3, `laid out once more, justified: ${JSON.stringify(r.saved)}`);
+      assert(!(await get("/api/layouts/wanted")).items.length, "and not again");
+    });
+  });
+  await check("v1.40 part80 the editorial placements reach the queue: a cover part 78's pass laid out is laid out once more, one she changed isn't (Arjang Dec 1 item 3)", async () => {
+    const base80 = { status: "queue", quote: "the quiet hours are where the work gets done", layoutV: 2, fontSize: 120, textColor: "#FFFFFF", extraTexts: [], slides: [] };
+    await withCopy(4315, (dir) => writeFileSync(join(dir, "db.json"), JSON.stringify({ voiceSamples: [], nextId: 4, items: [
+      { id: 1, imageUrl: "/uploads/p80-1.png", ...base80, layoutPass: 2 },
+      { id: 2, imageUrl: "/uploads/p80-2.png", ...base80, layoutPass: 2, changedAt: Date.now() },
+      { id: 3, imageUrl: "/uploads/p80-3.png", ...base80, layoutPass: 3 },
+    ] })), async ({ get, post }) => {
+      const ids = (await get("/api/layouts/wanted")).items.map((x) => x.id);
+      assert(ids.join() === "1", `only the untouched cover from part 78's pass: ${ids.join()}`);
+      const r = await post("/api/items/layouts", { layouts: [1, 2, 3].map((id) => ({ id, fields: { textAlign: "left", fontSize: 48, lineCount: 4, horizontalPosition: 30, verticalPosition: 88, textWidth: 40, textHeight: 108, layoutV: 2 } })) });
+      assert(r.saved.length === 1 && r.saved[0].id === 1 && r.saved[0].verticalPosition === 88 && r.saved[0].layoutPass === 3, `laid out by part 80's rules: ${JSON.stringify(r.saved)}`);
       assert(!(await get("/api/layouts/wanted")).items.length, "and not again");
     });
   });

@@ -15,7 +15,7 @@ const ALIGNS = [["left", "L", "Left"], ["center", "C", "Center"], ["right", "R",
 
 export default function CoverEditor({
   draft, activeBox, setActiveBox, setBox, setItem, setImageEdit, palette, brandColors = [], locked = false, fonts, customColors, quotesUnlocked,
-  pickMode, setPickMode, onRemoveBox, onNewBox, onAddMosaic, canAddBox, savedColors = [], onSaveColor, onRemoveSavedColor, photo = null,
+  pickMode, setPickMode, onRemoveBox, onNewBox, onAddMosaic, onDraw = null, canAddBox, savedColors = [], onSaveColor, onRemoveSavedColor, photo = null,
   onBarColor, onSlideBar, onSlideFit, onRandomize = null, onSaveNow, randomLocks = null, onLock = null, sticky = {}, onSticky = null, pickRef = null,
 }) {
   // Each slider's name locks its setting for Randomize (part 82): which lock each slider holds.
@@ -287,11 +287,12 @@ export default function CoverEditor({
         )}
       </div>
       {/* Part 91 (Arjang Dec 2, 1:44 PM): Mosaic gives a choice, a mosaic or a blur. Each adds a box she drags over what
-          to hide. */}
+          to hide. Draw (part 92, 2:44 PM) paints either one with her finger. */}
       {photo === null && boxMenu && (
         <div className="editorTools boxKinds" id="boxKinds" role="group" aria-label="Hide part of the photo">
           <button type="button" className="toolBtn" onClick={() => { setBoxMenu(false); onAddMosaic("mosaic"); }}><Icon name="mosaic" size={20} /> Mosaic</button>
           <button type="button" className="toolBtn" onClick={() => { setBoxMenu(false); onAddMosaic("blur"); }}><Icon name="blur" size={20} /> Blur</button>
+          {onDraw && <button type="button" className="toolBtn" onClick={() => { setBoxMenu(false); onDraw(); }}><Icon name="brush" size={20} /> Draw</button>}
         </div>
       )}
       {/* The text boxes (part 82, Arjang Dec 2): Remove this text box sits right after them, under the tools and over the

@@ -2,7 +2,7 @@
 // the review deck shows it, the words the Approved grid uses, and the new-version check for hosted copies.
 // Run: node scripts/render-test.mjs
 import { carouselPlace, placeInFrame, REEL_KEYS, reelView, strokeColorFor, textBlurOf, textStrokeOf, LANDSCAPE_MIN_WIDTH, autoLines, rewrapWidth, FONT_CSS, FONT_LABELS, HALF_PRESETS, PREVIEW_WIDTH, STYLE_DEFAULTS, autoLineCount, balanceLines, colorPatch, contrastPixel, coverLayout, drawCover, estimatedLineCount, insideSafeZone, lookOf, mosaicRects, normalizePlacement, presetOn, randomizeLayout, registerFonts, safeZoneFor, textBoxes, textHitBoxes, withLook } from "../client/src/renderCover.js";
-import { justifyLines, lookPatch, reelPlace, REEL_A } from "../client/src/renderCover.js";
+import { justifyLines, lookPatch, reelPlace, REEL_A, strokeGroups, strokeLook } from "../client/src/renderCover.js";
 import { FLICK, sheetRelease, speedOf as sheetSpeed, track as sheetTrack } from "../client/src/sheetSwipe.js";
 import { createHistory } from "../client/src/undo.js";
 import { globalHide, overlayOf, ownQuote, quoteShown } from "../client/src/quoteOverlay.js";
@@ -260,6 +260,18 @@ check("face mosaic boxes become pixels inside the photo; broken ones are dropped
   assert(rects[1].x + rects[1].w <= 1000 && rects[1].y + rects[1].h <= 500, "clamped to the photo");
   const kinds = mosaicRects([{ x: 0, y: 0, w: 10, h: 10, kind: "blur" }, { x: 0, y: 0, w: 10, h: 10 }, { x: 0, y: 0, w: 10, h: 10, kind: "melt" }], 100, 100);
   assert(kinds.map((r) => r.kind).join() === "blur,mosaic,mosaic", `part 91: a box is drawn as a blur or a mosaic: ${JSON.stringify(kinds)}`);
+});
+check("part 92: a painted stroke's width and strength scale with the cover, and strokes that look alike are drawn together", () => {
+  const a = strokeLook({ kind: "blur", size: 10, strength: 0 }, 1000, 1250), b = strokeLook({ kind: "blur", size: 10, strength: 1 }, 1000, 1250);
+  assert(a.width === 100 && b.width === 100, `size is a percent of the short side: ${a.width}, ${b.width}`);
+  assert(a.reach >= 4 && b.reach > a.reach * 3, `more strength smears further: ${a.reach} to ${b.reach}`);
+  const half = strokeLook({ kind: "blur", size: 10, strength: 1 }, 500, 625);
+  assert(Math.abs(half.reach * 2 - b.reach) <= 2 && half.width === 50, `the same look at any size: ${half.reach} vs ${b.reach}`);
+  const m = strokeLook({ kind: "mosaic", size: 4, strength: 0.5 }, 1000, 1000);
+  assert(m.reach >= 3 && m.width === 40, `a mosaic's blocks: ${JSON.stringify(m)}`);
+  const groups = strokeGroups([{ kind: "blur", strength: 0.5, points: [[1, 1]] }, { kind: "blur", strength: 0.5, points: [[2, 2]] },
+    { kind: "mosaic", strength: 0.5, points: [[3, 3]] }, { kind: "blur", strength: 0.5, points: [[4, 4]] }, { kind: "blur", strength: 0.9, points: [] }]);
+  assert(groups.map((g) => g.length).join() === "2,1,1", `in order, alike ones together, empty ones left out: ${groups.map((g) => g.length)}`);
 });
 check("extra text boxes always draw, the quote only when it's on, each with full defaults", () => {
   const item = { ...base, quote: "main", extraTexts: [{ quote: "extra one", textColor: "#FB0909" }, { quote: "" }] };

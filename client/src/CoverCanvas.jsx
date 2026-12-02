@@ -101,7 +101,7 @@ export default function CoverCanvas({ item, quoteOn, maxW, maxH, story = false, 
     const bars = story ? inReel.bars : place?.bars || null;
     const edit = (!slide && item.imageEdit) || {}; // contrast and mosaics belong to the cover photo
     // The photo with its contrast and mosaic is drawn once per change; text redraws on top of it.
-    const key = [img.src, W, H, edit.contrast || "normal", JSON.stringify(edit.mosaics || []), src ? [src.x, src.y, src.w, src.h].join(",") : "", bars ? JSON.stringify(bars) : ""].join("|");
+    const key = [img.src, W, H, edit.contrast || "normal", JSON.stringify([edit.mosaics || [], edit.strokes || []]), src ? [src.x, src.y, src.w, src.h].join(",") : "", bars ? JSON.stringify(bars) : ""].join("|");
     if (base.current.key !== key) {
       const layer = base.current.canvas || document.createElement("canvas");
       layer.width = W;

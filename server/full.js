@@ -133,6 +133,19 @@ function cleanMosaics(list) {
     .filter((r) => r.w > 0 && r.h > 0).slice(0, 12);
 }
 
+// Strokes she paints with a finger (part 92, Arjang Dec 2, 2:44 PM): each a mosaic or a blur, its size a percent of the
+// photo's short side (1 to 40), its strength 0 to 1, its points percents of the photo, rounded to a tenth. At most 120
+// strokes of 400 points each; a stroke with no points is dropped, and any kind but blur paints a mosaic.
+const tenth = (v) => Math.round(clampNum(v, 0, 100) * 10) / 10;
+function cleanStrokes(list) {
+  return (Array.isArray(list) ? list : []).filter((r) => r && Array.isArray(r.points)).map((r) => ({
+    kind: r.kind === "blur" ? "blur" : "mosaic",
+    size: Math.round(clampNum(isNum(r.size) ? r.size : 8, 1, 40) * 10) / 10,
+    strength: Math.round(clampNum(isNum(r.strength) ? r.strength : 0.6, 0, 1) * 100) / 100,
+    points: r.points.filter((p) => Array.isArray(p) && isNum(p[0]) && isNum(p[1])).slice(0, 400).map((p) => [tenth(p[0]), tenth(p[1])]),
+  })).filter((r) => r.points.length).slice(0, 120);
+}
+
 // ---------- Drive import progress + in-flight guard ----------
 // In-memory only: this is progress state, never creator data, and it must
 // not persist a creator's photos or Drive ids to disk.
@@ -697,6 +710,7 @@ export function registerFull(app, upload) {
     // v1.4: Image contrast and Face mosaic live here too, kept clean; other notes merge as before.
     if ("contrast" in body) body.contrast = CONTRASTS.includes(body.contrast) ? body.contrast : (prev.contrast || "normal");
     if ("mosaics" in body) body.mosaics = cleanMosaics(body.mosaics);
+    if ("strokes" in body) body.strokes = cleanStrokes(body.strokes);
     item.imageEdit = { ...prev, ...body, savedAt: Date.now() };
     store.saveDb();
     res.json({ item });

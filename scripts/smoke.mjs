@@ -399,6 +399,22 @@ try {
     const kinds = await postJson(`/api/items/${item.id}/image-edit`, { mosaics: [{ x: 1, y: 1, w: 9, h: 9, kind: "blur" }, { x: 2, y: 2, w: 9, h: 9, kind: "mosaic" }, { x: 3, y: 3, w: 9, h: 9, kind: "melt" }] });
     const m = kinds.item.imageEdit.mosaics;
     assert(m.length === 3 && m[0].kind === "blur" && !("kind" in m[1]) && !("kind" in m[2]), `blur is kept, the rest are mosaics: ${JSON.stringify(m)}`);
+    // Part 92 (Arjang Dec 2, 2:44 PM): strokes she paints with a finger, each a mosaic or a blur at her size and strength.
+    const long = Array.from({ length: 700 }, (_, i) => [i / 7, 50]);
+    const painted = await postJson(`/api/items/${item.id}/image-edit`, { strokes: [
+      { kind: "blur", size: 8, strength: 0.6, points: [[10.04, 20.06], [12, 22]] },
+      { kind: "mosaic", size: 400, strength: 7, points: [[-5, 150]] },
+      { kind: "melt", size: 5, strength: 0.5, points: [[1, 1]] },
+      { kind: "blur", size: 5, strength: 0.5, points: [] },
+      { kind: "blur", size: 5, strength: 0.5, points: long },
+    ] });
+    const st = painted.item.imageEdit.strokes;
+    assert(st.length === 4, `a stroke with no points is dropped: ${st.length}`);
+    assert(st[0].kind === "blur" && st[0].size === 8 && st[0].strength === 0.6 && JSON.stringify(st[0].points) === "[[10,20.1],[12,22]]", `kept, rounded to a tenth: ${JSON.stringify(st[0])}`);
+    assert(st[1].kind === "mosaic" && st[1].size === 40 && st[1].strength === 1 && JSON.stringify(st[1].points) === "[[0,100]]", `size, strength and points held in range: ${JSON.stringify(st[1])}`);
+    assert(st[2].kind === "mosaic", `an unknown kind paints a mosaic: ${st[2].kind}`);
+    assert(st[3].points.length === 400, `a stroke keeps at most 400 points: ${st[3].points.length}`);
+    assert(painted.item.imageEdit.mosaics.length === 3, "the boxes are left as they were");
   });
   await check("v1.4 why it matches: her Muse records it, enqueue can carry it", async () => {
     const item = await newItem("quill-why.png");

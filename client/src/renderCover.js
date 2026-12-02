@@ -563,6 +563,80 @@ function blurBox(ctx, r, width, height) {
   ctx.drawImage(out, x, y);
 }
 
+// Strokes she paints with a finger (part 92, Arjang Dec 2, 2:44 PM): each a mosaic or a blur. Its width is size percent of
+// the cover's short side; strength 0 to 1 sets how far a blur smears or how big a mosaic's blocks are. Both scale with the
+// cover, so the phone and the posted cover look alike.
+export function strokeLook(stroke, width, height) {
+  const short = Math.min(width, height);
+  const s = Math.min(1, Math.max(0, Number(stroke.strength ?? 0.6)));
+  const width_ = Math.max(1, Math.round((Math.min(40, Math.max(1, Number(stroke.size) || 8)) * short) / 100));
+  const reach = stroke.kind === "blur" ? Math.max(4, Math.round(short * (0.008 + 0.052 * s))) : Math.max(3, Math.round(short * (0.008 + 0.042 * s)));
+  return { width: width_, reach };
+}
+/** Strokes in order, the ones next to each other that look alike (kind and strength) together, empty ones left out. */
+export function strokeGroups(strokes) {
+  const out = [];
+  for (const st of Array.isArray(strokes) ? strokes : []) {
+    if (!st || !Array.isArray(st.points) || !st.points.length) continue;
+    const last = out[out.length - 1];
+    if (last && last[0].kind === st.kind && last[0].strength === st.strength) last.push(st);
+    else out.push([st]);
+  }
+  return out;
+}
+// The whole cover under one group of strokes: blurred (shrunk and grown back smooth, twice) or in blocks.
+function effectLayer(source, width, height, kind, reach) {
+  const tw = Math.max(2, Math.round(width / reach)), th = Math.max(2, Math.round(height / reach));
+  const tiny = scratch(tw, th), t = tiny.getContext("2d");
+  t.imageSmoothingEnabled = true; t.imageSmoothingQuality = "high";
+  t.drawImage(source, 0, 0, width, height, 0, 0, tw, th);
+  const out = scratch(width, height), o = out.getContext("2d");
+  if (kind === "blur") {
+    const mid = scratch(tw * 3, th * 3), m = mid.getContext("2d");
+    m.imageSmoothingEnabled = true; m.imageSmoothingQuality = "high";
+    m.drawImage(tiny, 0, 0, tw * 3, th * 3);
+    o.imageSmoothingEnabled = true; o.imageSmoothingQuality = "high";
+    o.drawImage(mid, 0, 0, width, height);
+  } else {
+    o.imageSmoothingEnabled = false;
+    o.drawImage(tiny, 0, 0, width, height);
+  }
+  return out;
+}
+/** Paints her strokes onto the cover drawn in ctx: for each group, its effect, kept only where she painted. */
+export function paintStrokes(ctx, strokes, width, height) {
+  for (const group of strokeGroups(strokes)) {
+    const { reach } = strokeLook(group[0], width, height);
+    const mask = scratch(width, height), g = mask.getContext("2d");
+    g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = "#000"; g.fillStyle = "#000";
+    const soft = group[0].kind === "blur";
+    const far = width + height + 100;
+    const trace = (st, w, dx) => {
+      const pts = st.points.map(([x, y]) => [(x * width) / 100 + dx, (y * height) / 100]);
+      if (pts.length === 1) { g.beginPath(); g.arc(pts[0][0], pts[0][1], w / 2, 0, Math.PI * 2); g.fill(); return; }
+      g.lineWidth = w;
+      g.beginPath();
+      g.moveTo(pts[0][0], pts[0][1]);
+      for (const p of pts.slice(1)) g.lineTo(p[0], p[1]);
+      g.stroke();
+    };
+    for (const st of group) {
+      const { width: w } = strokeLook(st, width, height);
+      if (soft) { // a blur's edge fades: its shadow, cast from off the canvas, then the stroke itself a little narrower
+        g.shadowColor = "#000"; g.shadowBlur = Math.max(2, w * 0.25); g.shadowOffsetX = far;
+        trace(st, w, -far);
+        g.shadowColor = "transparent"; g.shadowBlur = 0; g.shadowOffsetX = 0;
+        trace(st, w * 0.8, 0);
+      } else trace(st, w, 0);
+    }
+    const layer = effectLayer(ctx.canvas, width, height, group[0].kind, reach);
+    const l = layer.getContext("2d");
+    l.globalCompositeOperation = "destination-in";
+    l.drawImage(mask, 0, 0);
+    ctx.drawImage(layer, 0, 0);
+  }
+}
+
 /**
  * Draws the cover into ctx at width x height: the photo (src rect optional, for the 9:16 story frame),
  * Image contrast, face mosaic, then the text. Returns { effectsSkipped } when the photo's pixels
@@ -610,6 +684,7 @@ export function drawCover(ctx, item, img, width, height, { quoteOn = Boolean(ite
       ctx.drawImage(tiny, 0, 0, tw, th, r.x, r.y, r.w, r.h);
       ctx.imageSmoothingEnabled = true;
     }
+    if (edit.strokes?.length) paintStrokes(ctx, edit.strokes, width, height); // part 92: what she painted
   }
   for (const box of textBoxes(item, quoteOn, slideAt)) {
     const L = coverLayout(box, width, height, (px) => { ctx.font = fontString(box, px); return (t) => ctx.measureText(t).width; }, { safe: held(box, safe, free) });

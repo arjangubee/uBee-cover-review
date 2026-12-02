@@ -18,6 +18,7 @@ import DraftsSheet from "./DraftsSheet.jsx";
 import { COMPOSE_HOLD_LOCKS, ComposeBar, TMenu } from "./Composer.jsx";
 import LibraryView from "./LibraryView.jsx";
 import QuickSort from "./QuickSort.jsx";
+import DrawView from "./DrawView.jsx";
 import RemixSheet from "./RemixSheet.jsx";
 import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu } from "./QueuePicker.jsx";
 import ReorderTheater from "./ReorderTheater.jsx";
@@ -62,6 +63,14 @@ const placeBox = (item, m) => (m.index === -1 ? { ...item, ...placed(m) }
 // never competes with her taps.
 const whenIdle = () => new Promise((done) => (typeof window !== "undefined" && window.requestIdleCallback
   ? window.requestIdleCallback(() => done(), { timeout: 1000 }) : setTimeout(done, 50)));
+
+// What hides part of the cover photo: mosaic and blur boxes, and the strokes she paints (part 92). They sit on the photo's
+// spots, so they come off when the photo changes, and Undo puts them back.
+const NO_MARKS = { mosaics: [], strokes: [] };
+const marksOn = (it) => {
+  const was = { mosaics: it?.imageEdit?.mosaics || [], strokes: it?.imageEdit?.strokes || [] };
+  return { was, any: was.mosaics.length > 0 || was.strokes.length > 0 };
+};
 
 export default function App({ onScreen, onView } = {}) {
   const [status, setStatus] = useState(null);
@@ -907,9 +916,9 @@ export default function App({ onScreen, onView } = {}) {
     if (!next) return;
     if (next.mediaType === "video") { say("The next one is a video, and a video can't be the cover. Move a photo up with Reorder first."); return; }
     const trash = { mediaUrls: photoUrls(current) };
-    const mosaics = current.imageEdit?.mosaics || [];
-    const before = { photos: [{ mediaUrl: current.imageUrl }], slide: { at: next.at, state: "active" }, trash: { ...trash, on: false }, ...(mosaics.length ? { imageEdit: { mosaics } } : {}) };
-    const after = { photos: [{ mediaUrl: next.mediaUrl }], slide: { at: next.at, state: "removed" }, trash: { ...trash, on: true }, ...(mosaics.length ? { imageEdit: { mosaics: [] } } : {}) };
+    const marks = marksOn(current);
+    const before = { photos: [{ mediaUrl: current.imageUrl }], slide: { at: next.at, state: "active" }, trash: { ...trash, on: false }, ...(marks.any ? { imageEdit: marks.was } : {}) };
+    const after = { photos: [{ mediaUrl: next.mediaUrl }], slide: { at: next.at, state: "removed" }, trash: { ...trash, on: true }, ...(marks.any ? { imageEdit: NO_MARKS } : {}) };
     await record("Trash cover photo", current.id, before, after);
     setSlide(0);
     say("The cover photo is trashed. The next photo is the cover now, and the text stayed.");
@@ -1512,9 +1521,9 @@ export default function App({ onScreen, onView } = {}) {
     const next = activeSlides[0];
     setCoverMinus(false);
     if (!next || next.mediaType === "video") return;
-    const mosaics = current.imageEdit?.mosaics || [];
-    const before = { photos: [{ mediaUrl: current.imageUrl }], slide: { at: next.at, state: "active" }, ...(mosaics.length ? { imageEdit: { mosaics } } : {}) };
-    const after = { photos: [{ mediaUrl: next.mediaUrl }], slide: { at: next.at, state: "removed" }, ...(mosaics.length ? { imageEdit: { mosaics: [] } } : {}) };
+    const marks = marksOn(current);
+    const before = { photos: [{ mediaUrl: current.imageUrl }], slide: { at: next.at, state: "active" }, ...(marks.any ? { imageEdit: marks.was } : {}) };
+    const after = { photos: [{ mediaUrl: next.mediaUrl }], slide: { at: next.at, state: "removed" }, ...(marks.any ? { imageEdit: NO_MARKS } : {}) };
     await record("Remove cover photo", current.id, before, after);
     setSlide(0);
     say("The next photo is the cover now. The text stayed.");
@@ -1534,8 +1543,8 @@ export default function App({ onScreen, onView } = {}) {
         if (!sl || sl.mediaType === "video") return "A video can't be the cover. Put a photo first.";
         before.photos = [{ mediaUrl: current.imageUrl }, { slide: first.key, mediaUrl: sl.mediaUrl, mediaType: sl.mediaType || "image", title: sl.title ?? "" }];
         after.photos = [{ mediaUrl: sl.mediaUrl }, { slide: first.key, mediaUrl: current.imageUrl, mediaType: "image", title: current.title ?? "" }];
-        const mosaics = current.imageEdit?.mosaics || [];
-        if (mosaics.length) { before.imageEdit = { mosaics }; after.imageEdit = { mosaics: [] }; }
+        const marks = marksOn(current);
+        if (marks.any) { before.imageEdit = marks.was; after.imageEdit = NO_MARKS; }
       }
       await record("Reorder carousel", current.id, before, after);
       setReorder(false);
@@ -1569,16 +1578,16 @@ export default function App({ onScreen, onView } = {}) {
     const r = await upload(`/api/items/${src.id}/photo`, "photo", file, s ? { slide: s.at } : {});
     let item = r.item;
     const after = { photo: r.photo };
-    const mosaics = s ? [] : src.imageEdit?.mosaics || [];
-    if (mosaics.length) {
-      item = (await post(`/api/items/${src.id}/image-edit`, { mosaics: [] })).item;
-      before.imageEdit = { mosaics };
-      after.imageEdit = { mosaics: [] };
+    const marks = marksOn(s ? null : src);
+    if (marks.any) {
+      item = (await post(`/api/items/${src.id}/image-edit`, NO_MARKS)).item;
+      before.imageEdit = marks.was;
+      after.imageEdit = NO_MARKS;
     }
     patchItem(item);
     history.current.push({ label: "Replace photo", itemId: src.id, before, after });
     bumpHistory();
-    say(mosaics.length ? "Photo replaced. The text stayed, and the face mosaics came off with the old photo." : "Photo replaced. The text stayed the same.");
+    say(marks.any ? "Photo replaced. The text stayed, and the mosaics and blurs came off with the old photo." : "Photo replaced. The text stayed the same.");
     return item;
   };
   // The photo editor (1.40.0 part 62, Arjang Nov 29 item 29): it opens on the photo she's on, from that photo's original,
@@ -1655,11 +1664,11 @@ export default function App({ onScreen, onView } = {}) {
       const r = await post(`/api/items/${src.id}/photo`, { fromItemId: id, ...(s ? { slide: s.at } : {}) });
       let item = r.item;
       const after = { photo: r.photo };
-      const mosaics = s ? [] : src.imageEdit?.mosaics || [];
-      if (mosaics.length) {
-        item = (await post(`/api/items/${src.id}/image-edit`, { mosaics: [] })).item;
-        before.imageEdit = { mosaics };
-        after.imageEdit = { mosaics: [] };
+      const marks = marksOn(s ? null : src);
+      if (marks.any) {
+        item = (await post(`/api/items/${src.id}/image-edit`, NO_MARKS)).item;
+        before.imageEdit = marks.was;
+        after.imageEdit = NO_MARKS;
       }
       patchItem(item);
       history.current.push({ label: "Replace photo", itemId: src.id, before, after });
@@ -1689,17 +1698,17 @@ export default function App({ onScreen, onView } = {}) {
       let item = r.item;
       const after = { photo: r.photo };
       // Face mosaics sit on the cover photo's old spots, so they come off with it, as with Replace Photo.
-      const mosaics = s ? [] : src.imageEdit?.mosaics || [];
-      if (mosaics.length) {
-        item = (await post(`/api/items/${src.id}/image-edit`, { mosaics: [] })).item;
-        before.imageEdit = { mosaics };
-        after.imageEdit = { mosaics: [] };
+      const marks = marksOn(s ? null : src);
+      if (marks.any) {
+        item = (await post(`/api/items/${src.id}/image-edit`, NO_MARKS)).item;
+        before.imageEdit = marks.was;
+        after.imageEdit = NO_MARKS;
       }
       patchItem(item);
       history.current.push({ label: "Edit photo", itemId: src.id, before, after });
       bumpHistory();
       closePhotoEditor();
-      say(mosaics.length ? "Photo saved. The text stayed, and the face mosaics came off with the old framing." : plain ? "The original photo is back." : "Photo saved. The text stayed the same.");
+      say(marks.any ? "Photo saved. The text stayed, and the mosaics and blurs came off with the old framing." : plain ? "The original photo is back." : "Photo saved. The text stayed the same.");
     });
   };
   // Collage (1.40.0 part 65, Arjang Nov 29 item 29): a photo to lay over hers, from her queue or her own upload. It's kept
@@ -1854,7 +1863,7 @@ export default function App({ onScreen, onView } = {}) {
   // A queued cover opens with the queue's look on it (1.20.0), and the lock as she set it, so a change knows what it changes.
   const editorCopy = (raw) => {
     const item = withLook(raw, lookNow.current);
-    return JSON.parse(JSON.stringify({ ...item, ...effectiveStyle(item), imageEdit: { contrast: "normal", mosaics: [], ...(item.imageEdit || {}) },
+    return JSON.parse(JSON.stringify({ ...item, ...effectiveStyle(item), imageEdit: { contrast: "normal", mosaics: [], strokes: [], ...(item.imageEdit || {}) },
       lockRaw: { ...paletteNow.current.lock } }));
   };
   // An undo or redo inside the editor (1.13.5): the editor shows the cover as it now is, with nothing waiting to save.
@@ -2147,6 +2156,7 @@ export default function App({ onScreen, onView } = {}) {
     // On a carousel photo the next box there is picked, or none; on the cover, the quote.
     setActiveBox(editSlide === null ? -1 : left.findIndex((b) => b.slide === editSlide));
   }
+  const [drawing, setDrawing] = useState(false); // Draw (part 92)
   // A box to hide part of the cover photo: a mosaic, or a blur (part 91).
   function addMosaic(kind = "mosaic") {
     setImageEdit({ mosaics: [...(draft.imageEdit?.mosaics || []), { x: 35, y: 25, w: 30, h: 30, ...(kind === "blur" ? { kind } : {}) }] });
@@ -2156,8 +2166,8 @@ export default function App({ onScreen, onView } = {}) {
   function draftChange(base, now) {
     const style = changedFields(effectiveStyle(base), effectiveStyle(now), [...STYLE_KEYS, "extraTexts"]);
     const edit = changedFields({ quote: base.quote || "", note: base.note || "" }, { quote: now.quote || "", note: now.note || "" }, ["quote", "note"]);
-    const imageEdit = changedFields({ contrast: base.imageEdit?.contrast || "normal", mosaics: base.imageEdit?.mosaics || [] },
-      { contrast: now.imageEdit?.contrast || "normal", mosaics: now.imageEdit?.mosaics || [] }, ["contrast", "mosaics"]);
+    const imageEdit = changedFields({ contrast: base.imageEdit?.contrast || "normal", mosaics: base.imageEdit?.mosaics || [], strokes: base.imageEdit?.strokes || [] },
+      { contrast: now.imageEdit?.contrast || "normal", mosaics: now.imageEdit?.mosaics || [], strokes: now.imageEdit?.strokes || [] }, ["contrast", "mosaics", "strokes"]);
     const flip = Boolean(base.showQuote) !== Boolean(now.showQuote);
     const lock = now.status === "queue" ? changedFields(base.lockRaw || {}, now.lockRaw || {}, LOOK_KEYS) : null; // 1.20.0
     if (!style && !edit && !imageEdit && !flip && !lock) return null;
@@ -2420,7 +2430,7 @@ export default function App({ onScreen, onView } = {}) {
                   <CoverEditor draft={draft} activeBox={activeBox} setActiveBox={setActiveBox} setBox={setBox} setItem={setDraftItem} setImageEdit={setImageEdit}
                     palette={palette.palette} brandColors={palette.brandColors} locked={draft.status === "queue"} fonts={palette.fonts} customColors={palette.customColors} quotesUnlocked={Boolean(quotesStatus?.unlocked)}
                     pickMode={pickMode} setPickMode={setPickMode} onRemoveBox={removeBox} photo={editSlide}
-                    onNewBox={newBox} onAddMosaic={addMosaic} canAddBox={boxesHere(draft) < MAX_BOXES}
+                    onNewBox={newBox} onAddMosaic={addMosaic} onDraw={() => setDrawing(true)} canAddBox={boxesHere(draft) < MAX_BOXES}
                     savedColors={palette.savedColors} onSaveColor={saveColor} onRemoveSavedColor={removeSavedColor}
                     onBarColor={pickBarColor} onSlideBar={pickSlideBar} onSlideFit={pickSlideFit} onRandomize={randomizeDraft}
                     onSaveNow={() => { saveNow.current = true; }} randomLocks={locks} onLock={setLock}
@@ -2556,6 +2566,11 @@ export default function App({ onScreen, onView } = {}) {
         <ReorderTheater entries={reorderEntries()} startAt={slide} onDone={saveOrder} onClose={() => setReorder(false)} />
       )}
 
+      {/* Draw (part 92): she paints a mosaic or a blur onto the cover photo. Done keeps the strokes as one step for Undo. */}
+      {drawing && draft && view === "cover" && (
+        <DrawView item={draft} onClose={() => setDrawing(false)}
+          onDone={(strokes) => { setImageEdit({ strokes }); setDrawing(false); say(strokes.length ? "Painted. Undo takes it back." : "No strokes on this photo now."); }} />
+      )}
       {remixOpen && current && view === "cover" && (
         <RemixSheet quotesLocked={!quotesStatus?.unlocked} onSubmit={submitRemix} onClose={closeRemix}
           onReplacePhoto={replacePhoto} slideNumber={slide > 0 && activeSlides[slide - 1] ? slide + 1 : null} />

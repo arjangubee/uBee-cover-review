@@ -126,6 +126,15 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Draw: paint a mosaic or a blur with a finger (part 92, Arjang Dec 2, 2:44 PM)
+
+| Piece | What a port needs |
+| --- | --- |
+| Kept | `imageEdit.strokes`: `[{ kind: "blur" \| "mosaic", size, strength, points: [[x, y], ...] }]`. Size is a percent of the photo's short side (1 to 40), strength 0 to 1, points are percents of the photo rounded to a tenth. At most 120 strokes of 400 points; a stroke with no points is dropped and any kind but blur is a mosaic (`cleanStrokes` in full.js, called by `/image-edit` beside `cleanMosaics`). JSON field, no migration upstream. Smoke: v1.4 image edit. |
+| Drawn | `drawCover` paints them after the boxes (`paintStrokes`): strokes next to each other that look alike are one pass. Each pass makes the whole cover blurred or in blocks (`effectLayer`, how far set by `strokeLook`: a blur smears 0.8% to 6% of the short side, a mosaic's blocks are 0.8% to 5%), keeps it only where she painted (a mask with round ends; a blur's edge fades), and lays it on. No canvas filter, so the phone and the posted cover match. Render test: part 92. CoverCanvas's base key now includes the strokes. |
+| The screen | `DrawView.jsx`, from Draw in the Mosaic row. The cover's frame drawn as the editor draws it, text hidden. One finger paints (a tap is a dot); two fingers pinch to zoom and move (`quickSortMath`); a double tap while zoomed goes back to the whole photo and paints nothing (a tap while zoomed waits 300 ms to know). Brush: Mosaic or Blur, Size 1 to 30, Strength 0 to 100, kept on the device (`cr-draw-brush`). Undo takes the last stroke; Done saves them all as one step for the editor's Undo; X leaves without the new ones. |
+| Photo swaps | Wherever the cover's photo changes (Trash, Remove, Reorder, Replace, Edit photo), the strokes come off with the boxes, and Undo puts both back (`marksOn`, `NO_MARKS` in App.jsx). |
+
 ### Mosaic gives Mosaic or Blur (part 91, Arjang Dec 2, 1:44 PM)
 
 | Piece | What a port needs |

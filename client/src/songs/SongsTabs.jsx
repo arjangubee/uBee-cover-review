@@ -84,13 +84,16 @@ export function LibraryTab({ rows, total, genres, genre, setGenre, shelf, setShe
   );
 }
 
-export function SearchTab({ q, setQ, rows, playingId, savedIds, focusKey, onPlay, onOpen }) {
+// Part 90 (Arjang Dec 2, 1:44 PM): a back arrow returns to where she opened Search from, and a song found by the words in
+// its hook shows the line that matched.
+export function SearchTab({ q, setQ, rows, playingId, savedIds, focusKey, backLabel, onBack, onPlay, onOpen }) {
   const input = useRef(null);
   useEffect(() => { if (focusKey) input.current?.focus(); }, [focusKey]);
   const typed = q.trim();
   return (
     <section aria-label="Search">
       <div className="symSearchBar">
+        <Back label={backLabel} onClose={onBack} />
         <label className="symSearchField">
           <Icon name="search" size={20} />
           <input ref={input} type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search songs" aria-label="Search songs" autoComplete="off" spellCheck={false} />
@@ -100,11 +103,12 @@ export function SearchTab({ q, setQ, rows, playingId, savedIds, focusKey, onPlay
       {!typed && (
         <div className="symFindHint">
           <h2>Find a song</h2>
-          <p>Search every song Symphony knows, by artist or title.</p>
+          <p>Search every song Symphony knows, by title, artist, genre or the words in its hook.</p>
         </div>
       )}
       <ul className="symRows">
-        {rows.map((r) => <SongsRow key={r.id} s={r} active={playingId === r.id} saved={savedIds.has(r.id)} onPlay={onPlay} onOpen={onOpen} />)}
+        {rows.map((r) => <SongsRow key={r.id} s={r} active={playingId === r.id} saved={savedIds.has(r.id)} onPlay={onPlay} onOpen={onOpen}
+          line={r.lyric ? <>{r.artist} · <q className="symLyricHit">{r.lyric}</q></> : undefined} />)}
       </ul>
       {typed && !rows.length && <p className="symEmpty">No song matches. Symphony adds new songs every morning.</p>}
     </section>

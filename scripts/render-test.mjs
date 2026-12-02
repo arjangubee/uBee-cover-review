@@ -704,6 +704,26 @@ check("songs: genre chips count measured songs only, and search matches artist o
   assert(searchSongs(songs, "  espRESSO ").length === 1 && searchSongs(songs, "hoobastank the").length === 1, "matches");
   assert(searchSongs(songs, "").length === 0 && searchSongs(songs, "zzz").length === 0 && searchSongs(songs, "e", 1).length === 1, "empty, none, limit");
 });
+check("songs: search finds words in any order, without accents or apostrophes, by genre and by the hook's lyrics, best match first (part 90)", () => {
+  const songs = [
+    { id: "plan", artist: "Drake", title: "God's Plan", genre: "Hip-Hop/Rap", popularity: 50 },
+    { id: "halo", artist: "Beyoncé", title: "Halo", genre: "Pop", popularity: 60 },
+    { id: "lyric", artist: "Sean Paul", title: "Temperature", genre: "Dancehall", popularity: 90, hook: { lines: ["The way you shake it off", "Make me feel the heat"] } },
+    { id: "off", artist: "Taylor Swift", title: "Shake It Off", genre: "Pop", popularity: 10 },
+    { id: "and", artist: "Simon & Garfunkel", title: "The Boxer", genre: "Folk", popularity: 5 },
+  ];
+  const ids = (q) => searchSongs(songs, q).map((s) => s.id).join();
+  assert(ids("plan gods") === "plan" && ids("god's plan") === "plan" && ids("GODS") === "plan", `any order, no apostrophes: ${ids("plan gods")}`);
+  assert(ids("beyonce") === "halo", `no accents: ${ids("beyonce")}`);
+  assert(ids("rap") === "plan", `by genre: ${ids("rap")}`);
+  assert(ids("shake it off") === "off,lyric", `a title match leads, a lyric match follows: ${ids("shake it off")}`);
+  const hit = searchSongs(songs, "feel the heat");
+  assert(hit.length === 1 && hit[0].id === "lyric" && hit[0].lyric === "Make me feel the heat", `by the hook's lyrics, with the line it matched: ${JSON.stringify(hit)}`);
+  assert(!("lyric" in searchSongs(songs, "temperature")[0]), "a title match carries no lyric line");
+  assert(ids("simon and garfunkel") === "and" && ids("simon & garfunkel") === "and", `& reads as and: ${ids("simon and garfunkel")}`);
+  assert(ids("dra") === "plan" && ids("swift tay") === "off", `a word she's still typing counts: ${ids("dra")}`);
+  assert(searchSongs(songs, "pop").map((s) => s.id).join() === "halo,off", `same rank, more popular first: ${ids("pop")}`);
+});
 check("songs: New hot lists its songs in order with their badges, and skips ids it doesn't have", () => {
   const rows = hotList({ songs: [{ id: "x", title: "X" }, { id: "y", title: "Y" }], hot: { rows: [{ id: "y", badges: [{ text: "New on Shazam" }] }, { id: "gone" }, { id: "x" }] } });
   assert(rows.map((r) => r.id).join() === "y,x" && rows[0].badges[0].text === "New on Shazam" && rows[1].badges.length === 0, JSON.stringify(rows));

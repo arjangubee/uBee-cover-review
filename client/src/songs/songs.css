@@ -65,6 +65,9 @@
 .symSearchField input:focus { outline: none; }
 .symSearchField input::-webkit-search-cancel-button { display: none; }
 .symCancel { flex: none; min-height: 44px; padding: 0; border: 0; background: none; font-size: 15px; font-weight: 600; }
+/* Part 90: Search's back arrow sits where the other tabs' does, and a lyric match shows its line, cut short to fit. */
+.symSearchBar > .iconBtn:first-child { flex: none; margin-left: -10px; margin-right: -4px; }
+.symLyricHit { min-width: 0; overflow: hidden; text-overflow: ellipsis; color: #fff; opacity: 0.8; }
 .symFindHint { padding: 96px 12px 0; text-align: center; }
 .symFindHint h2 { margin: 0 0 8px; font-size: 20px; font-weight: 700; }
 .symFindHint p { margin: 0; color: var(--sym-muted); font-size: 14px; line-height: 1.45; }

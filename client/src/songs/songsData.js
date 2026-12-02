@@ -51,10 +51,41 @@ export function topGenres(songs, limit = 8) {
   return Object.entries(n).sort((a, b) => b[1] - a[1]).slice(0, limit).map(([g]) => g);
 }
 
+// Search (part 90, Arjang Dec 2, 1:44 PM): words in any order, each one a word in the song or the start of one, so a word
+// she's still typing counts. Accents, apostrophes and other marks don't matter, and & reads as "and". It looks at the
+// title, the artist, the genre and the hook's lyrics. The best matches lead: the title, then the artist, then the two
+// together, then the genre, then the lyrics (her words in a row before her words anywhere), and the more popular song
+// first within each. A song found by its lyrics carries the line it matched (lyric), for its row.
+export const plainWords = (v) => String(v ?? "").normalize("NFD").replace(/\p{M}+/gu, "").toLowerCase()
+  .replace(/['’‘`´]/g, "").replace(/&/g, " and ").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+const hasAll = (words, tokens) => tokens.every((t) => words.some((w) => w.startsWith(t)));
 export function searchSongs(songs, q, limit = 60) {
-  const t = String(q || "").trim().toLowerCase();
-  if (!t) return [];
-  return songs.filter((s) => `${s.artist} ${s.title}`.toLowerCase().includes(t)).slice(0, limit);
+  const phrase = plainWords(q);
+  if (!phrase) return [];
+  const tokens = phrase.split(" ");
+  const ranked = [];
+  songs.forEach((s, at) => {
+    const title = plainWords(s.title), artist = plainWords(s.artist), genre = plainWords(s.genre);
+    const words = (v) => (v ? v.split(" ") : []);
+    const lines = (s.hook?.lines || []).map((l) => ({ line: l, plain: plainWords(l) }));
+    let rank = -1, lyric = null;
+    if (title.startsWith(phrase)) rank = 0;
+    else if (hasAll(words(title), tokens)) rank = 1;
+    else if (artist.startsWith(phrase) || hasAll(words(artist), tokens)) rank = 2;
+    else if (hasAll([...words(title), ...words(artist)], tokens)) rank = 3;
+    else if (genre && hasAll([...words(genre), ...words(title), ...words(artist)], tokens)) rank = 4;
+    else {
+      const inRow = lines.find((l) => ` ${l.plain} `.includes(` ${phrase}`));
+      const all = [...words(title), ...words(artist), ...words(genre), ...lines.flatMap((l) => words(l.plain))];
+      if (inRow) { rank = 5; lyric = inRow.line; }
+      else if (lines.length && hasAll(all, tokens)) {
+        rank = 6;
+        lyric = lines.map((l) => ({ l, n: tokens.filter((t) => words(l.plain).some((w) => w.startsWith(t))).length })).sort((a, b) => b.n - a.n)[0].l.line;
+      }
+    }
+    if (rank >= 0) ranked.push({ s: lyric ? { ...s, lyric } : s, rank, pop: Number(s.popularity) || 0, at });
+  });
+  return ranked.sort((a, b) => a.rank - b.rank || b.pop - a.pop || a.at - b.at).slice(0, limit).map((r) => r.s);
 }
 
 /** New hot's rows: each song with its badges, in New hot's order. */

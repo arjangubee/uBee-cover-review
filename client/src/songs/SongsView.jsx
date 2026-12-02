@@ -27,6 +27,7 @@ export default function SongsView({ forCover, closeLabel, onClose, onUse }) {
   const [sort, setSort] = useState("data");
   const [q, setQ] = useState("");
   const [focusKey, setFocusKey] = useState(0);
+  const [searchFrom, setSearchFrom] = useState("library"); // where Search's back arrow goes (part 90)
   const [openId, setOpenId] = useState(null);
   const [np, setNp] = useState(null); // what's loaded in the player
   const [playing, setPlaying] = useState(false);
@@ -207,14 +208,15 @@ export default function SongsView({ forCover, closeLabel, onClose, onUse }) {
       {tab === "library" && <LibraryTab rows={library.slice(0, LIBRARY_ROWS)} total={library.length} genres={genres} genre={genre} setGenre={setGenre}
         shelf={shelf} setShelf={setShelf} savedCount={savedCount} hiddenCount={hiddenCount} savedIds={savedIds}
         sort={sort} setSort={setSort} playingId={playingId} closeLabel={closeLabel} onClose={onClose} onPlay={onRowPlay} onOpen={setOpenId}
-        onSearch={() => { setTab("search"); setFocusKey((n) => n + 1); }} onUnhide={(s) => adjust("hide", s, false)} />}
-      {tab === "search" && <SearchTab q={q} setQ={setQ} rows={found} playingId={playingId} savedIds={savedIds} focusKey={focusKey} onPlay={onRowPlay} onOpen={setOpenId} />}
+        onSearch={() => { setSearchFrom("library"); setTab("search"); setFocusKey((n) => n + 1); }} onUnhide={(s) => adjust("hide", s, false)} />}
+      {tab === "search" && <SearchTab q={q} setQ={setQ} rows={found} playingId={playingId} savedIds={savedIds} focusKey={focusKey} onPlay={onRowPlay} onOpen={setOpenId}
+        backLabel={searchFrom === "hot" ? "Back to New hot" : "Back to the Library"} onBack={() => { setTab(searchFrom); window.scrollTo(0, 0); }} />}
 
       {np && !detail && (
         <MiniPlayer np={np} playing={playing} progress={progress} forCover={Boolean(forCover)} used={onCover(forCover, np.song)}
           onToggle={toggle} onOpen={() => setOpenId(np.id)} onUse={use} />
       )}
-      <TabBar tab={tab} setTab={(t) => { setOpenId(null); setTab(t); window.scrollTo(0, 0); }} />
+      <TabBar tab={tab} setTab={(t) => { setOpenId(null); if (t === "search" && tab !== "search") setSearchFrom(tab); setTab(t); window.scrollTo(0, 0); }} />
 
       {detail && (
         <NowPlaying song={detail} np={np} playing={playing && np?.id === detail.id} at={at} from={FROM[tab]} forCover={Boolean(forCover)}

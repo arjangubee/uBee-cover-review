@@ -126,6 +126,15 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Songs: search that finds, and a way back (part 90, Arjang Dec 2, 1:44 PM)
+
+Client only (`songs/songsData.js`, `songs/SongsTabs.jsx`, `songs/SongsView.jsx`, `songs/songs.css`). Same `/api/symphony` feed.
+
+| Piece | What a port needs |
+| --- | --- |
+| Search | `searchSongs` matches words in any order, each a word in the song or the start of one (so a word she's still typing counts), with accents, apostrophes and marks ignored and & read as "and" (`plainWords`). It looks at the title, the artist, the genre and the hook's lyrics (`hook.lines`, the only lyrics the feed carries). Order: title, artist, title and artist together, genre, her words in a row in the lyrics, her words anywhere in the lyrics; the more popular song first within each. A lyric match carries `lyric`, the line it matched, and its row shows it after the artist. Render test: part 90. |
+| Back | Search has a back arrow at the left of its field. It returns to the tab Search was opened from: the Library (its search button, or the tab bar from the Library) or New hot. Cancel still clears the field. |
+
 ### The +: Swipe to pick, Pick and Generate by the cover's shape (part 89, Arjang Dec 2, 1:44 PM)
 
 | Piece | What a port needs |

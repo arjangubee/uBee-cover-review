@@ -2,6 +2,8 @@
 // the review deck shows it, the words the Approved grid uses, and the new-version check for hosted copies.
 // Run: node scripts/render-test.mjs
 import { carouselPlace, placeInFrame, REEL_KEYS, reelView, strokeColorFor, textBlurOf, textStrokeOf, LANDSCAPE_MIN_WIDTH, autoLines, rewrapWidth, FONT_CSS, FONT_LABELS, HALF_PRESETS, PREVIEW_WIDTH, STYLE_DEFAULTS, autoLineCount, balanceLines, colorPatch, contrastPixel, coverLayout, drawCover, estimatedLineCount, insideSafeZone, lookOf, mosaicRects, normalizePlacement, presetOn, randomizeLayout, registerFonts, safeZoneFor, textBoxes, textHitBoxes, withLook } from "../client/src/renderCover.js";
+import { justifyLines, lookPatch } from "../client/src/renderCover.js";
+import { FLICK, sheetRelease, speedOf as sheetSpeed, track as sheetTrack } from "../client/src/sheetSwipe.js";
 import { createHistory } from "../client/src/undo.js";
 import { globalHide, overlayOf, ownQuote, quoteShown } from "../client/src/quoteOverlay.js";
 import { aspectLabel, RANDOM_LAYOUTS, ZOOM_REST, changedFields, displayTitle, parseSong, randomEditorialLayout, spotifyEmbedUrl, starsFor, storyCrop, valueForStars, zoomPan, zoomSettle, zoomTo } from "../client/src/reviewMath.js";
@@ -1246,6 +1248,51 @@ check("v1.40 part67 a cropped photo sits where she dragged it, and a photo's tex
   assert(Math.abs(tall.src.y - (1920 - 1350) * 0.25) < 1e-9, "up and down for a tall photo");
   const item = { quote: "", extraTexts: [{ quote: "on photo two", slide: 0 }], slides: [{ mediaUrl: "a.jpg" }] };
   assert(textBoxes(item, false, 0).length === 1 && textBoxes({ ...item, slides: [{ mediaUrl: "a.jpg", textOff: true }] }, false, 0).length === 0, "the T turns a photo's text off");
+});
+
+check("v1.40 part82 Justify width spreads a box at its exact size, narrower gives it more lines, and the Font and Weight locks (Arjang Dec 2)", () => {
+  const H = PREVIEW_WIDTH * 1.25;
+  const box = { ...STYLE_DEFAULTS, quote: "one two three four five six", layoutV: 2, textAlign: "justify", lineCount: 2, fontSize: 40 };
+  const natural = coverLayout({ ...box, textWidth: 10 }, PREVIEW_WIDTH, H, atPx);
+  const wide = coverLayout({ ...box, textWidth: 90 }, PREVIEW_WIDTH, H, atPx);
+  const longest = Math.max(...natural.rows.map((r) => atPx(40 * 0.55)(r.text)));
+  assert(Math.abs(natural.boxW - longest) < 1e-6, `narrower than its longest row, the box keeps that row's width: ${natural.boxW} ${longest}`);
+  assert(Math.abs(wide.boxW - 0.9 * PREVIEW_WIDTH) < 1e-6, `wider, it spreads to the width she set: ${wide.boxW}`);
+  assert(wide.rows.every((r) => Math.abs(r.width - wide.boxW) < 1e-6), "every row of two or more words runs edge to edge");
+  assert(Math.abs(coverLayout({ ...box, textAlign: "center", textWidth: 90 }, PREVIEW_WIDTH, H, atPx).boxW - longest) < 1e-6, "centered text has no width to set");
+  const wider = coverLayout({ ...box, textWidth: 90 }, PREVIEW_WIDTH * 2, H * 2, atPx);
+  assert(Math.abs(wider.boxW - 0.9 * PREVIEW_WIDTH * 2) < 1e-6, "the same share of a bigger cover");
+  // The slider: narrower than the longest row gives the fewest more lines that fit; wide enough keeps her Lines (Auto too).
+  assert(justifyLines(box, 90, 2, atPx) === 2 && justifyLines(box, 90, 0, atPx) === 0, `wide enough keeps her Lines: ${justifyLines(box, 90, 2, atPx)}`);
+  const n = justifyLines(box, 25, 2, atPx);
+  const fits = Math.max(...balanceLines(box.quote, n, atPx(22)).map(atPx(22)));
+  assert(n > 2 && fits <= 0.25 * PREVIEW_WIDTH + 0.5 && Math.max(...balanceLines(box.quote, n - 1, atPx(22)).map(atPx(22))) > 0.25 * PREVIEW_WIDTH + 0.5, `the fewest more lines that fit: ${n}`);
+  assert(justifyLines(box, 1, 2, atPx) === 6, "never more lines than words");
+  // The Font and Weight locks draw on every queued cover and every box, and a decided cover takes them for good.
+  const item = { status: "queue", textFont: "tiktok", fontWeight: 500, extraTexts: [{ quote: "a", fontWeight: 700, slide: 0 }] };
+  const look = { textFont: "serif", textColor: null, fontWeight: 300 };
+  const drawn = withLook(item, look);
+  assert(drawn.textFont === "serif" && drawn.fontWeight === 300 && drawn.extraTexts[0].fontWeight === 300 && drawn.extraTexts[0].textFont === "serif", "locked font and weight on the cover and its boxes");
+  assert(withLook({ ...item, status: "approved" }, look).fontWeight === 500, "a decided cover keeps its own");
+  const patch = lookPatch(item, look);
+  assert(patch && patch.textFont === "serif" && patch.fontWeight === 300 && patch.extraTexts[0].fontWeight === 300 && patch.extraTexts[0].slide === 0, `what approving takes: ${JSON.stringify(patch)}`);
+  assert(lookPatch({ ...item, ...patch }, look) === null && lookPatch(item, { textFont: null, fontWeight: null }) === null, "nothing to take");
+});
+
+check("v1.40 part82 a hard swipe down closes the text editor from either stop (Arjang Dec 2)", () => {
+  const stops = { span: 270, threshold: 136 };
+  const trail = [];
+  [0, 16, 32, 48, 64].forEach((y, i) => sheetTrack(trail, y, i * 10));
+  sheetTrack(trail, 64, 50); // the lift, where the last move left it
+  const fast = sheetSpeed(trail, 52);
+  assert(fast > FLICK && Math.abs(fast - 1.6) < 1e-9, `a flick: ${fast}`);
+  assert(sheetSpeed(trail, 300) === 0, "a finger that stopped before letting go wasn't swiping");
+  assert(sheetRelease({ dy: 64, speed: fast, tall: false, ...stops }) === "close" && sheetRelease({ dy: 64, speed: fast, tall: true, ...stops }) === "close", "closes from 56% and from 88%");
+  assert(sheetRelease({ dy: 64, speed: 0.3, tall: false, ...stops }) === "rest" && sheetRelease({ dy: 140, speed: 0.3, tall: false, ...stops }) === "close", "a slow drag at 56% closes past the threshold, like before");
+  assert(sheetRelease({ dy: 100, speed: 0.3, tall: true, ...stops }) === "rest" && sheetRelease({ dy: 40, speed: 0.3, tall: true, ...stops }) === "tall", "a slow drag from 88% goes back to 56%, or stays");
+  assert(sheetRelease({ dy: 270 + 137, speed: 0.2, tall: true, ...stops }) === "close", "a long drag from 88% carries on past 56% and away");
+  assert(sheetRelease({ dy: 12, speed: 3, tall: false, ...stops }) === "rest", "a twitch isn't a flick");
+  assert(sheetRelease({ dy: -100, speed: -2, tall: false, ...stops }) === "tall" && sheetRelease({ dy: -40, speed: -2, tall: false, ...stops }) === "rest", "up still grows it to 88%");
 });
 
 console.log(failed ? "RENDER TEST FAILED" : "RENDER TEST OK");

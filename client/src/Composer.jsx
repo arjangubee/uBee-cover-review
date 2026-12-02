@@ -25,7 +25,8 @@ export function TMenu({ anchor, onPhoto, quoteOn, photoQuote = false, photoText,
   const ref = useRef(null);
   useEffect(() => {
     ref.current?.querySelector("button")?.focus({ preventScroll: true });
-    const away = (e) => { if (!ref.current?.contains(e.target)) onClose(); };
+    // A tap on the T itself is the T's own: it closes the menu (part 82), so it isn't a tap away.
+    const away = (e) => { if (!ref.current?.contains(e.target) && !e.target.closest?.(".quoteBtn")) onClose(); };
     const esc = (e) => { if (e.key === "Escape") onClose(); };
     document.addEventListener("pointerdown", away, true);
     window.addEventListener("keydown", esc);
@@ -50,8 +51,9 @@ export function TMenu({ anchor, onPhoto, quoteOn, photoQuote = false, photoText,
 }
 
 // One button of the bar: a tap does its job, a hold switches it to its other job (Size and Height, Font and Weight,
-// Blur and Glass). Presses never take the focus, so the keyboard stays up.
-function BarButton({ label, icon, swatch = null, onTap, onHold = null, wide = false, ariaLabel, locked = false }) {
+// Blur and Glass). Presses never take the focus, so the keyboard stays up: the touch's own click is cancelled (a phone
+// moves the focus on it), and onKeep puts the focus back in the text in case anything took it (part 82, Arjang Dec 2).
+function BarButton({ label, icon, swatch = null, onTap, onHold = null, wide = false, ariaLabel, locked = false, onKeep = null }) {
   const press = useRef(null);
   useEffect(() => () => clearTimeout(press.current?.timer), []);
   return (
@@ -63,8 +65,10 @@ function BarButton({ label, icon, swatch = null, onTap, onHold = null, wide = fa
         if (onHold) p.timer = setTimeout(() => { p.held = true; navigator.vibrate?.(10); onHold(); }, HOLD_MS);
         press.current = p;
       }}
+      onMouseDown={(e) => e.preventDefault()}
+      onTouchEnd={(e) => { if (e.cancelable) e.preventDefault(); }}
       onPointerMove={(e) => { const p = press.current; if (p && !p.held && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 12) { clearTimeout(p.timer); press.current = null; } }}
-      onPointerUp={() => { const p = press.current; press.current = null; if (!p) return; clearTimeout(p.timer); if (!p.held) onTap(); }}
+      onPointerUp={() => { const p = press.current; press.current = null; if (!p) return; clearTimeout(p.timer); if (!p.held) onTap(); onKeep?.(); }}
       onPointerCancel={() => { clearTimeout(press.current?.timer); press.current = null; }}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={(e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); if (e.shiftKey && onHold) onHold(); else onTap(); } }}>
@@ -77,32 +81,34 @@ function BarButton({ label, icon, swatch = null, onTap, onHold = null, wide = fa
 
 // The bar above the keyboard. box: the text box as it draws now. lift: how far the keyboard covers the bottom of the
 // screen. modes and their switches live with the page, so a hold's switch survives a new box.
-export function ComposeBar({ box, fonts, colors, lift, modes, onMode, onChange, onRandomize, held = {}, onLock }) {
+export function ComposeBar({ box, fonts, colors, lift, modes, onMode, onChange, onRandomize, held = {}, onLock, onKeep = null }) {
   const size = SIZES.find(([, px]) => Math.abs(px - Number(box.fontSize)) < 1)?.[0] || "Size";
   const fontName = FONT_LABELS[box.textFont] || box.textFont;
   const color = String(box.textColor || "#FFFFFF").toUpperCase();
   const colorList = colors.map((c) => c.hex.toUpperCase());
   return (
-    <div className="composeBar" role="toolbar" aria-label="Text style" style={{ bottom: lift + 8 }}>
+    // It rests right on the keyboard (part 82). A touch anywhere on it keeps the keyboard up, the gaps between buttons too.
+    <div className="composeBar" role="toolbar" aria-label="Text style" style={{ bottom: lift + 4 }}
+      onPointerDown={(e) => e.preventDefault()} onMouseDown={(e) => e.preventDefault()} onTouchEnd={(e) => { if (e.cancelable) e.preventDefault(); }}>
       {modes.size === "size"
-        ? <BarButton label={size} icon="resize" ariaLabel={`Size ${size}. Tap for the next size, hold for Height`}
+        ? <BarButton onKeep={onKeep} label={size} icon="resize" ariaLabel={`Size ${size}. Tap for the next size, hold for Height`}
             onTap={() => onChange({ fontSize: nextOf(SIZES.map(([, px]) => px), box.fontSize) }, "size")} onHold={() => onMode("size", "height")} locked={held.size === true} />
-        : <BarButton label={`Height ${box.heightScale}`} icon="sort" ariaLabel={`Text height ${box.heightScale}. Tap for the next, hold for Size`}
+        : <BarButton onKeep={onKeep} label={`Height ${box.heightScale}`} icon="sort" ariaLabel={`Text height ${box.heightScale}. Tap for the next, hold for Size`}
             onTap={() => onChange({ heightScale: nextOf(HEIGHTS, box.heightScale) }, "height")} onHold={() => onMode("size", "size")} locked={held.height === true} />}
       {modes.font === "font"
-        ? <BarButton label={fontName} icon="text" ariaLabel={`Font ${fontName}. Tap for the next font, hold for Weight`}
+        ? <BarButton onKeep={onKeep} label={fontName} icon="text" ariaLabel={`Font ${fontName}. Tap for the next font, hold for Weight`}
             onTap={() => onChange({ textFont: nextFont(fonts, box.textFont) }, "font")} onHold={() => onMode("font", "weight")} locked={held.font === true} />
-        : <BarButton label={`Weight ${box.fontWeight}`} icon="text" ariaLabel={`Weight ${box.fontWeight}. Tap for the next, hold for Font`}
+        : <BarButton onKeep={onKeep} label={`Weight ${box.fontWeight}`} icon="text" ariaLabel={`Weight ${box.fontWeight}. Tap for the next, hold for Font`}
             onTap={() => onChange({ fontWeight: nextOf(WEIGHTS, box.fontWeight) }, "weight")} onHold={() => onMode("font", "font")} locked={held.weight === true} />}
-      <BarButton label="Randomize" icon="dice" wide onTap={onRandomize} ariaLabel="Randomize the layout. Hold to lock the placement"
+      <BarButton onKeep={onKeep} label="Randomize" icon="dice" wide onTap={onRandomize} ariaLabel="Randomize the layout. Hold to lock the placement"
         onHold={onLock ? () => onLock("placement") : null} locked={held.placement === true} />
-      <BarButton label="Color" swatch={color} ariaLabel="Color. Tap for the next color, hold to lock it" locked={held.color === true}
+      <BarButton onKeep={onKeep} label="Color" swatch={color} ariaLabel="Color. Tap for the next color, hold to lock it" locked={held.color === true}
         onHold={onLock ? () => onLock("color") : null}
         onTap={() => onChange(colorList.length ? { textColor: colorList[(colorList.indexOf(color) + 1) % colorList.length], opacity: Number(box.opacity) < 100 && modes.glass !== "glass" ? 100 : box.opacity } : {}, "color")} />
       {modes.glass === "blur"
-        ? <BarButton label={`Blur ${Math.max(0, Number(box.textBlur))}`} icon="filter" ariaLabel="Blur. Tap for 1, 2 or 3 px, hold for Glass"
+        ? <BarButton onKeep={onKeep} label={`Blur ${Math.max(0, Number(box.textBlur))}`} icon="filter" ariaLabel="Blur. Tap for 1, 2 or 3 px, hold for Glass"
             onTap={() => onChange({ textBlur: nextOf(BLURS, box.textBlur), opacity: 100 }, "blur")} onHold={() => onMode("glass", "glass")} locked={held.glass === true} />
-        : <BarButton label={`Glass ${box.opacity}%`} icon="filter" ariaLabel="Glass. Tap for the next see-through level, hold for Blur"
+        : <BarButton onKeep={onKeep} label={`Glass ${box.opacity}%`} icon="filter" ariaLabel="Glass. Tap for the next see-through level, hold for Blur"
             onTap={() => onChange({ opacity: nextOf(GLASS, box.opacity), textBlur: 0 }, "glass")} onHold={() => onMode("glass", "blur")} locked={held.glass === true} />}
     </div>
   );

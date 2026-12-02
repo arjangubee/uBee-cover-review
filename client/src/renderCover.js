@@ -53,11 +53,25 @@ export function lookOf() {
   // 1.26.0 (Arjang #1092, Quill #1140): the queue lock is gone. Each cover draws with its own font and color.
   return { textFont: null, textColor: null };
 }
-/** A queued cover as it draws: the queue's look on it and on every text box. A decided cover keeps its own. */
+/**
+ * A queued cover as it draws: the queue's look on it and on every text box. A decided cover keeps its own.
+ * Part 82 (Arjang Dec 2): her Font lock and Weight lock ride here too. A locked font or weight shows on every queued cover
+ * and every photo's text without rewriting a single cover; a cover takes it for good only when it's decided.
+ */
 export function withLook(item, look) {
-  if (!item || item.status !== "queue" || !look || (!look.textFont && !look.textColor)) return item;
-  const put = (b) => ({ ...b, ...(look.textFont ? { textFont: look.textFont } : {}), ...(look.textColor ? { textColor: look.textColor } : {}) });
+  if (!item || item.status !== "queue" || !look || (!look.textFont && !look.textColor && !look.fontWeight)) return item;
+  const put = (b) => ({ ...b, ...(look.textFont ? { textFont: look.textFont } : {}), ...(look.textColor ? { textColor: look.textColor } : {}),
+    ...(look.fontWeight ? { fontWeight: look.fontWeight } : {}) });
   return { ...put(item), extraTexts: (Array.isArray(item.extraTexts) ? item.extraTexts : []).map(put) };
+}
+/** What a cover takes for good from her Font and Weight locks when it's decided: the changed style, or null. */
+export function lookPatch(item, look) {
+  if (!item || !look || (!look.textFont && !look.fontWeight)) return null;
+  const set = { ...(look.textFont ? { textFont: look.textFont } : {}), ...(look.fontWeight ? { fontWeight: look.fontWeight } : {}) };
+  const differs = (b) => Object.entries(set).some(([k, v]) => b?.[k] !== v);
+  const boxes = Array.isArray(item.extraTexts) ? item.extraTexts : [];
+  if (!differs(item) && !boxes.some(differs)) return null;
+  return { ...set, extraTexts: boxes.map((b) => ({ ...b, ...set })) };
 }
 
 // Two presets beside the 11 colors (1.8, Arjang #263, Quill #269). Each sets the color and the opacity together;
@@ -307,10 +321,16 @@ function exactLayout(s, width, height, measureAt) {
   const lineHeight = (fontPx * clamp(s.textHeight, 60, 200)) / 100;
   const sx = clamp(Number(s.widthScale) || 30, 10, 50) / 30;
   const sy = clamp(Number(s.heightScale) || 30, 10, 50) / 30;
-  const boxW = lines.length ? Math.max(...lines.map((l) => measure(l))) : 0;
+  const justify = s.textAlign === "justify";
+  // Justify width (1.40.0 part 82, Arjang Dec 2: the slider did nothing on a box at its exact size): a justified box
+  // spreads its rows to the width she sets, when that's wider than its longest line. Within 0.6% of the frame of the
+  // longest line it's the saved rounding, not her setting, so the box draws as before. Narrower than the longest line,
+  // the editor gives the text more lines instead.
+  const natural = lines.length ? Math.max(...lines.map((l) => measure(l))) : 0;
+  const setW = justify ? ((Number(s.textWidth) || 0) / 100) * width / sx : 0;
+  const boxW = setW > natural + 0.006 * width ? setW : natural;
   const naturalH = lines.length * lineHeight;
   const cx = (width * s.horizontalPosition) / 100, cy = (height * s.verticalPosition) / 100;
-  const justify = s.textAlign === "justify";
   const align = justify ? "left" : ["left", "right"].includes(s.textAlign) ? s.textAlign : "center";
   const boxLeft = cx - boxW / 2, top = cy - naturalH / 2;
   const rows = lines.map((text, i) => {
@@ -329,6 +349,24 @@ function exactLayout(s, width, height, measureAt) {
   return { fontPx, lines, rows, x, top, lineHeight, align, justify, boxLeft, boxW, alpha: clamp(s.opacity, 0, 100) / 100,
     color: s.textColor, font: s.textFont, weight: s.fontWeight, sx, sy, fit: 1, kx: sx, ky: sy, anchorX: cx, anchorY: cy, bounds, halfW, halfH,
     naturalW: boxW, naturalH, exact: true };
+}
+
+/**
+ * Justify width on a box at its exact size (1.40.0 part 82, Arjang Dec 2): the Lines that let its rows fit `textWidth`.
+ * Narrower than its longest row gives the text the fewest more rows that fit, the way a narrower column would; wide
+ * enough keeps `base`, the Lines the drag started from (0 is Auto).
+ */
+export function justifyLines(box, textWidth, base, measureAt) {
+  const text = String(box.quote || "");
+  const words = text.split(/\s+/).filter(Boolean).length;
+  if (!words || !measureAt) return base;
+  const measure = measureAt(Math.max(1, Number(box.fontSize) * 0.55));
+  const room = ((textWidth / 100) * PREVIEW_WIDTH) / (clamp(Number(box.widthScale) || 30, 10, 50) / 30) + 0.5;
+  const widest = (n) => Math.max(...balanceLines(text, n, measure).map((l) => measure(l)));
+  const start = base > 0 ? Math.min(base, words) : estimatedLineCount(text);
+  let n = start;
+  while (n < words && widest(n) > room) n += 1;
+  return n === start ? base : n;
 }
 
 /** How many rows Lines on Auto draws for this box. The stepper shows it, and its first tap starts from it. */

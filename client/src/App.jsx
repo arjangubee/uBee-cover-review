@@ -23,7 +23,7 @@ import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu, 
 import ReorderTheater from "./ReorderTheater.jsx";
 import FolderSheet from "./FolderSheet.jsx";
 import ShuffleTheater from "./ShuffleTheater.jsx";
-import { STYLE_DEFAULTS, canvasMeasureAt, carouselPlace, colorPatch, ensureFonts, hasCarousel, lookOf, reelView, registerFonts, renderCover, slideFont, textBoxes, withDefaults, withLook } from "./renderCover.js";
+import { STYLE_DEFAULTS, canvasMeasureAt, carouselPlace, colorPatch, ensureFonts, hasCarousel, lookOf, lookPatch, reelView, registerFonts, renderCover, slideFont, textBoxes, withDefaults, withLook } from "./renderCover.js";
 import { changedFields, displayTitle, valueForStars } from "./reviewMath.js";
 import ScheduleSheet from "./ScheduleSheet.jsx";
 import SchedulePostSheet, { SchedulePostButton } from "./SchedulePostSheet.jsx";
@@ -40,6 +40,7 @@ const FIT_SLIVER = 10; // px left under the icon row on a phone (part 68)
 // Part 78: the layout pass starts a black cover in a reference color (white most often), never yellow.
 const START_COLORS = ["#FFFFFF", "#FFFFFF", "#FFFFFF", "#FFB8CF", "#FAFFB4"];
 const LOOK_KEYS = ["textFont", "textColor"]; // the queue's look (1.20.0, Big Edit item 1): one font and one color for every queued cover
+const STICKY_KEY = "cr-sticky-look"; // her Font lock and Weight lock, on this device (part 82)
 const NO_PALETTE = { palette: [], fonts: [], customColors: [], savedColors: [], brandColors: [], lock: { textFont: null, textColor: null }, customFonts: [] };
 
 /** A cover's style with every default filled in, so an edit compares what she actually sees. */
@@ -356,7 +357,18 @@ export default function App({ onScreen, onView } = {}) {
   useEffect(() => { setScreenBusy("covers", inUse); }, [inUse]);
   useEffect(() => () => setScreenBusy("covers", false), []);
   // A queued cover draws with the queue's look (1.20.0, Big Edit items 1 and 2): her last font and color, or her default color.
-  const look = useMemo(() => lookOf(palette), [palette]);
+  // Part 82 (Arjang Dec 2): her Font lock and Weight lock are this device's look. Locked, a font or weight shows on every
+  // queued cover and every photo's text until she unlocks it, with nothing rewritten (a cover takes it when it's decided).
+  const [sticky, setStickyState] = useState(() => { try { return JSON.parse(localStorage.getItem(STICKY_KEY) || "{}") || {}; } catch { return {}; } });
+  const setSticky = (patch) => setStickyState((was) => {
+    const next = { ...was, ...patch };
+    for (const k of Object.keys(next)) if (next[k] == null) delete next[k];
+    try { localStorage.setItem(STICKY_KEY, JSON.stringify(next)); } catch { /* private mode: it lasts this visit */ }
+    return next;
+  });
+  const look = useMemo(() => ({ ...lookOf(palette), ...sticky }), [palette, sticky]);
+  const lookNow = useRef(look);
+  lookNow.current = look;
   // A text box she's placing by hold and drag (1.20.0, Big Edit item 9) shows where her thumb has it until it's saved.
   const [moving, setMoving] = useState(null);
   const movingNow = useRef(null);
@@ -503,6 +515,7 @@ export default function App({ onScreen, onView } = {}) {
     if (lk.size) { p.fontSize = was.fontSize; p.lineCount = was.lineCount; }
     if (lk.align) p.textAlign = was.textAlign;
     if (lk.height) { p.heightScale = was.heightScale; p.textHeight = was.textHeight; }
+    if (lk.stroke) p.textStroke = was.textStroke; // the Stroke slider's lock (part 82)
     if (!lk.font && (palette.fonts || []).length) p.textFont = palette.fonts[Math.floor(Math.random() * palette.fonts.length)];
     if (!lk.weight) p.fontWeight = [400, 500, 700][Math.floor(Math.random() * 3)];
     if (!lk.glass) { p.textBlur = Math.floor(Math.random() * 4); p.opacity = 100; }
@@ -694,8 +707,10 @@ export default function App({ onScreen, onView } = {}) {
     swipes.current.push(entry);
     bumpHistory();
     inFlight.current += 1;
+    const baked = dir > 0 ? lookPatch(item, lookNow.current) : null; // her Font and Weight locks, kept for good (part 82)
     entry.done = (async () => {
       if (pe) await post(`/api/items/${id}/edit`, pe.after);
+      if (baked) await post(`/api/items/${id}/style`, baked);
       await post(`/api/items/${id}/decide`, { decision });
     })();
     entry.done.catch((e) => {
@@ -1057,6 +1072,8 @@ export default function App({ onScreen, onView } = {}) {
     setPostSheet({
       item: current, slides: activeSlides, mode: story ? "reel" : "post",
       drawCover: async () => {
+        const baked = lookPatch(current, look); // the post goes out with her locked font and weight, and the cover keeps them
+        if (baked) patchItem((await post(`/api/items/${id}/style`, baked)).item);
         await keep(`/api/items/${id}/render`, ahead.current.key === key && ahead.current.blob ? ahead.current.blob : await renderCover(cover, { quoteOn: on, free: held }));
         if (reel) await keep(`/api/items/${id}/render?kind=reel`, await renderCover(reel, { quoteOn: reelOn, free: held }));
       },
@@ -1084,7 +1101,11 @@ export default function App({ onScreen, onView } = {}) {
   // The T opens its menu (1.40.0 part 73, Arjang Nov 29, 3:26 PM item 2): New Text Box and Quote. The old tap (the quote
   // off or on, or a carousel photo's own text) lives on in the menu.
   const [tMenu, setTMenu] = useState(null); // the T button's box on screen while its menu is open
-  const openTMenu = () => { const el = document.querySelector(".actionRow .quoteBtn"); if (el) setTMenu(el.getBoundingClientRect()); };
+  // A second tap on the T closes its menu (part 82, Arjang Dec 2).
+  const openTMenu = () => {
+    const el = document.querySelector(".actionRow .quoteBtn");
+    setTMenu((open) => (open || !el ? null : el.getBoundingClientRect()));
+  };
   const tapQuote = () => attempt(async () => {
     const c = current;
     // On a carousel photo the T is that photo's text (1.40.0 part 67, Arjang Nov 29, 12:38 PM item 3): the crossed T means
@@ -1716,7 +1737,7 @@ export default function App({ onScreen, onView } = {}) {
   // What the editor works on: the cover with its full style and its photo edits filled in.
   // A queued cover opens with the queue's look on it (1.20.0), and the lock as she set it, so a change knows what it changes.
   const editorCopy = (raw) => {
-    const item = withLook(raw, lookOf(paletteNow.current));
+    const item = withLook(raw, lookNow.current);
     return JSON.parse(JSON.stringify({ ...item, ...effectiveStyle(item), imageEdit: { contrast: "normal", mosaics: [], ...(item.imageEdit || {}) },
       lockRaw: { ...paletteNow.current.lock } }));
   };
@@ -1893,6 +1914,8 @@ export default function App({ onScreen, onView } = {}) {
     const photoBox = raw && Number.isInteger(raw.slide);
     saveNow.current = true; // each tap saves (item 2: every change saves as she goes)
     setBox(kind === "font" && photoBox ? { ...patch, fontSet: true } : patch);
+    if (patch.textFont && lookNow.current.textFont) setSticky({ textFont: patch.textFont }); // a locked font follows her pick (part 82)
+    if (patch.fontWeight && lookNow.current.fontWeight) setSticky({ fontWeight: patch.fontWeight });
     setComposing((c) => (c && !c.pressed ? { ...c, pressed: true } : c));
     // Part 77 (Arjang Nov 30): a value set through a hold (Height, Weight, Glass) locks that setting for every Randomize,
     // button, swipe or this bar's, on every slide, until she unlocks it in the Randomize menu.
@@ -1973,20 +1996,29 @@ export default function App({ onScreen, onView } = {}) {
     : { ...d, extraTexts: d.extraTexts.map((b, i) => (i === box ? { ...b, ...placed({ h, v, w, s }) } : b)) }));
   // The text boxes on the photo the editor is on: up to 5 on each photo (1.20.0).
   const boxesHere = (d) => (d?.extraTexts || []).filter((b) => (editSlide === null ? b.slide == null : b.slide === editSlide)).length;
-  // A new text box starts in TikTok Sans Medium (1.28.0, room #1194 and #1199: Medium 500, the original's default), with
-  // the rest of the cover's look. On a carousel photo it starts in the cover's font, and follows it (part 72).
-  // Since part 57 a new box is at its exact size (layoutV 2), at the old default size, with no size limit and 100%.
-  function makeBox(d, photo, quote = "Your text") {
+  // A new text box starts in Medium (1.28.0, room #1194 and #1199: Medium 500, the original's default), with the rest of
+  // the cover's look. Since part 57 a new box is at its exact size (layoutV 2), at the old default size, with no size limit
+  // and 100%. Its font is the photo's (part 82, Arjang Dec 2): on the cover, the cover's; on a carousel photo, the font of
+  // that photo's own text when it has one, else the cover's, which it follows (part 72). Her Font lock wins over both.
+  // A new box takes the font of the photo she's on (part 82, Arjang Dec 2): the box she's on (on the cover, the quote
+  // unless she's on one of its boxes), else the last box on this carousel photo, else the cover's own font. A carousel
+  // photo's box draws in the cover's font until she picks one for it. A locked font (the Font lock) wins.
+  function makeBox(d, photo, quote = "Your text", from = -1) {
     const main = effectiveStyle(d);
-    const font = photo !== null ? d.textFont || "tiktok" : (d.status === "queue" && lookOf(paletteNow.current).textFont) || "tiktok";
-    return { ...pickStyle(d, STYLE_KEYS), textFont: font, fontWeight: 500, quote, verticalPosition: main.verticalPosition > 55 ? 22 : 78, lineCount: 0,
+    const boxes = d.extraTexts || [];
+    const here = (b) => Boolean(b) && (photo === null ? b.slide == null : b.slide === photo);
+    const pick = (from >= 0 && here(boxes[from]) ? boxes[from] : null) || (photo === null ? null : [...boxes].reverse().find(here));
+    const own = pick && (photo === null || pick.fontSet) && pick.textFont ? pick : null;
+    const font = lookNow.current.textFont || (own ? own.textFont : d.textFont) || "tiktok";
+    return { ...pickStyle(d, STYLE_KEYS), textFont: font, ...(own && photo !== null ? { fontSet: true } : {}), fontWeight: lookNow.current.fontWeight || 500, quote,
+      verticalPosition: main.verticalPosition > 55 ? 22 : 78, lineCount: 0,
       layoutV: 2, fontSize: STYLE_DEFAULTS.fontSize, opacity: 100, textAlign: "center", horizontalPosition: 50,
       ...(photo === null ? {} : { slide: photo, verticalPosition: 50, horizontalPosition: 50 }) }; // on a carousel photo, its middle
   }
   function newBox() {
     if (!draft || boxesHere(draft) >= MAX_BOXES) return;
     const at = draft.extraTexts.length;
-    const box = makeBox(draft, editSlide);
+    const box = makeBox(draft, editSlide, "Your text", activeBox);
     setDraft((d) => ({ ...d, extraTexts: [...d.extraTexts, box] }));
     setActiveBox(at);
   }
@@ -2058,11 +2090,14 @@ export default function App({ onScreen, onView } = {}) {
     closeEditor();
     return true;
   }
+  // The editor's color page takes a color picked off the photo (part 82): Text, Custom or Background, whichever is shown.
+  const editorPick = useRef(null);
   function onPick(hex) {
     setPickMode(false);
+    if (!hex) { say("Couldn't read that color. Try another spot."); return; }
+    if (editorPick.current) { editorPick.current(hex); return; }
     // A color from the photo is a color like any other: after a 50% preset the text is 100% again (1.20.0).
-    if (hex) setBox(colorPatch(withDefaults(activeBox === -1 ? draft : draft?.extraTexts?.[activeBox] || {}), hex));
-    else say("Couldn't read that color. Try another spot.");
+    setBox(colorPatch(withDefaults(activeBox === -1 ? draft : draft?.extraTexts?.[activeBox] || {}), hex));
   }
 
   // ---------- Library, info and setup ----------
@@ -2261,7 +2296,8 @@ export default function App({ onScreen, onView } = {}) {
                     onNewBox={newBox} onAddMosaic={addMosaic} canAddBox={boxesHere(draft) < MAX_BOXES}
                     savedColors={palette.savedColors} onSaveColor={saveColor} onRemoveSavedColor={removeSavedColor}
                     onBarColor={pickBarColor} onSlideBar={pickSlideBar} onSlideFit={pickSlideFit} onRandomize={randomizeDraft}
-                    onSaveNow={() => { saveNow.current = true; }} randomLocks={locks} onLock={setLock} />
+                    onSaveNow={() => { saveNow.current = true; }} randomLocks={locks} onLock={setLock}
+                    sticky={sticky} onSticky={setSticky} pickRef={editorPick} />
                 </EditorSheet>
               )}
             </>
@@ -2318,7 +2354,8 @@ export default function App({ onScreen, onView } = {}) {
         const own = new Set((palette.brandColors || []).map((c) => c.hex.toUpperCase()));
         const colors = [...(palette.brandColors || []), ...(palette.palette || []).filter((c) => !own.has(c.hex.toUpperCase()))];
         return <ComposeBar box={box} fonts={palette.fonts || []} colors={colors} lift={kbLift} modes={composeModes}
-          onMode={composeMode} onChange={composeChange} onRandomize={composeRandomize} held={lockSaved} onLock={composeLock} />;
+          onMode={composeMode} onChange={composeChange} onRandomize={composeRandomize} held={lockSaved} onLock={composeLock}
+          onKeep={() => { if (document.activeElement !== composeInput.current) composeInput.current?.focus({ preventScroll: true }); }} />;
       })()}
       {draftsOpen && <DraftsSheet onOpen={openDraft} onClose={() => setDraftsOpen(false)} />}
       {quickSort && <QuickSort onClose={closeQuickSort} />}

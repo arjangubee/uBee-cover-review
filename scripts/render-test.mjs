@@ -14,6 +14,7 @@ import { knobX, sideOfKnob } from "../client/src/sliderTap.js";
 import { BLURS, GLASS, HEIGHTS, SIZES, WEIGHTS, nextFont, nextOf } from "../client/src/composeMath.js";
 import { canScrollUp, isPullDown } from "../client/src/noPullRefresh.js";
 import { justifyRow } from "../client/src/renderCover.js";
+import { heldSide, movedOrder } from "../client/src/reorderMath.js";
 import { ZOOM_MAX, clampPan, pinchTo } from "../client/src/quickSortMath.js";
 import { DEFAULT_TEMPLATE, piecesOf, regenFillPrompt, regenPromptProblems, slotFor, slotsOf, templateFill, templateProblem } from "../server/regenFill.js";
 import { imageKind, namesAiTool, pressureWash, washPlace, washReport, washedName } from "../server/pressureWash.js";
@@ -1024,6 +1025,16 @@ check("v1.40 part71 a reel's text is the cover's on every photo, in the same spo
   const reel = textBoxes({ ...item, reelText: true }, true, 0), cover = textBoxes(item, true, null);
   const spots = (boxes) => JSON.stringify(boxes.map((b) => [b.quote, b.horizontalPosition, b.verticalPosition, Boolean(b.main), b.extraIndex ?? null]));
   assert(reel.length === 2 && spots(reel) === spots(cover), `the reel's photo draws the cover's text in the same spots: ${spots(reel)}`);
+});
+
+check("v1.40 part81 Reorder: held on a side, the photo moves that way; a video never ends up first (Arjang Dec 1 item 4)", () => {
+  assert(heldSide(0.5, -80, 390) === "left" && heldSide(0.5, 80, 390) === "right" && heldSide(0.5, 30, 390) === "mid", "dragged far enough to a side, from the middle");
+  assert(heldSide(0.1, -14, 390) === "left" && heldSide(0.9, 14, 390) === "right", "a short drag that way into that side of the screen");
+  assert(heldSide(0.1, 20, 390) === "mid" && heldSide(0.1, 0, 390) === "mid", "picked up near the left edge, it doesn't move left on its own, nor when dragged right a little");
+  const list = [{ key: "cover" }, { key: 1 }, { key: 2, video: true }, { key: 3 }];
+  assert(movedOrder(list, 0, 1).map((e) => e.key).join() === "1,cover,2,3", "one place later");
+  assert(movedOrder(list, 3, 0).map((e) => e.key).join() === "3,cover,1,2", "to the front");
+  assert(movedOrder(list, 2, 0) === null && movedOrder([{ key: "cover" }, { key: 1, video: true }], 0, 1) === null, "never a video first");
 });
 
 check("v1.40 part80 justify widens only the spaces between words, never the letters of a word (Arjang Dec 1 item 1)", () => {

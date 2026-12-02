@@ -21,12 +21,13 @@ const FREE = 3; // a drag past this many pixels lets the box leave the safe rect
 const HOLD_MS = 320; // a press held this long on a text box lifts it for placing (1.20.0, Big Edit item 9)
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 // A swipe down (part 76, Arjang #2267; a swipe up in part 68): past this many px, or a quick flick down, letting go draws a
-// new layout. The card follows at PULL of the finger, so it feels held back. It only works while the photo's top edge is
-// at the top of the screen, within TOP_TOUCH px.
-const PULL_SWIPE = 60, PULL = 0.35, TOP_TOUCH = 12;
-// A scroll that comes to rest with the photo's top edge this close to the top of the screen settles it there (part 76).
-const SETTLE_NEAR = 48, SETTLE_MS = 140;
-const topTouching = (el) => Boolean(el) && Math.abs(el.getBoundingClientRect().top) <= TOP_TOUCH;
+// new layout. The card follows at PULL of the finger, so it feels held back.
+// Part 80 (Arjang Dec 1 item 5: scrolling must never lock): part 76 kept every up-and-down touch on the card whenever the
+// photo's top edge sat at the top of the screen, and a scroll that came to rest near there was pulled to it, so a drag on
+// the photo often scrolled by hand with no glide, or not at all. Now the page always scrolls the page's own way, and a
+// swipe down randomizes only from the top of the page, where a drag down has nothing to scroll (a pull to randomize).
+const PULL_SWIPE = 60, PULL = 0.35;
+const pageAtTop = () => (window.scrollY || document.scrollingElement?.scrollTop || 0) <= 0;
 
 // The next cover, drawn under the card so a swipe uncovers it. It only shows while a card is moving.
 const UnderCard = memo(function UnderCard({ item, quoteOn, maxW, maxH, story, safe }) {
@@ -115,20 +116,31 @@ export default function CoverStage({
     document.addEventListener("visibilitychange", off);
     return () => document.removeEventListener("visibilitychange", off);
   }, []);
-  // While a box is lifted, her finger places it and the page never scrolls under it.
+  // While a box is lifted, dragged or pinched, or a photo is moved in its frame, her finger is the stage's and the page
+  // never scrolls under it. Every other touch on the photo scrolls the page as usual, in the editor too (part 80, Arjang
+  // Dec 1 item 5: the user is never locked). The check reads the press as it is, so it can't get stuck on.
   useEffect(() => {
     const el = stageRef.current;
     if (!el) return undefined;
     const hold = (e) => {
-      if (press.current) press.current.multi = e.touches.length > 1; // a two-finger drag doesn't snap
-      if (press.current?.lifted && e.cancelable) e.preventDefault();
+      const p = press.current;
+      if (p) p.multi = e.touches.length > 1; // a two-finger drag doesn't snap
+      if (p && (p.lifted || p.drag || p.pinch || p.recrop) && e.cancelable) e.preventDefault();
     };
     el.addEventListener("touchmove", hold, { passive: false });
-    // While she composes (part 73), a touch on the photo selects, moves or pinches text without taking the focus from the
-    // text, so the keyboard stays up.
+    // While she composes (part 73), a tap on the photo selects, moves or pinches text without taking the focus from the
+    // text, so the keyboard stays up. Part 80: kept at the tap's end instead of its start, so a drag still scrolls.
     const keep = (e) => { if (keepRef.current && e.cancelable) e.preventDefault(); };
-    el.addEventListener("touchstart", keep, { passive: false });
-    return () => { el.removeEventListener("touchmove", hold); el.removeEventListener("touchstart", keep); };
+    el.addEventListener("touchend", keep, { passive: false });
+    // A press whose element went away mid-press (a redraw, a new cover) never hears its finger lift: forget it then, so the
+    // next touch isn't taken for a second finger.
+    const ended = (e) => { const p = press.current; if (p && p.id === e.pointerId) { clearTimeout(p.timer); press.current = null; } };
+    window.addEventListener("pointerup", ended);
+    window.addEventListener("pointercancel", ended);
+    return () => {
+      el.removeEventListener("touchmove", hold); el.removeEventListener("touchend", keep);
+      window.removeEventListener("pointerup", ended); window.removeEventListener("pointercancel", ended);
+    };
   }, []);
   const keepRef = useRef(keepFocus);
   keepRef.current = keepFocus;
@@ -199,10 +211,8 @@ export default function CoverStage({
       p.recrop = { slideAt, src: place.src, w: p.natural.w, h: p.natural.h, f0: { ...((slideNow ? slideNow.focus : item.coverFocus) || { x: 0.5, y: 0.5 }) } };
       p.drag = true; // the swipe lets go of this press
       try { el.setPointerCapture?.(p.id); } catch { /* the pointer may be gone already */ }
-      document.addEventListener("touchmove", stopScroll, { passive: false });
-    }, HOLD_MS);
+    }, HOLD_MS); // from here the stage's touchmove check keeps the page still (part 80)
   }
-  const stopScroll = (e) => e.preventDefault();
   function recropAt(p, e, cssW, cssH) {
     const r = p.recrop, s = r.src;
     const k = s.w / cssW; // photo pixels per screen pixel
@@ -213,7 +223,6 @@ export default function CoverStage({
     onRecropMove?.(r.slideAt, r.f);
   }
   function endRecrop(p) {
-    document.removeEventListener("touchmove", stopScroll);
     const r = p.recrop;
     if (r?.f) onRecrop?.(r.slideAt, r.f0, r.f);
   }
@@ -387,36 +396,6 @@ export default function CoverStage({
   const drawn = useCallback((id) => { drawnRef.current = id; setDrawnHere(id); onDrawn?.(id); }, [onDrawn]);
   const canSwipe = Boolean(swipe) && !editing && !pickMode;
   const swipeDownOn = canSwipe && Boolean(onSwipeDown);
-  // Whether the photo's top edge is at the top of the screen (part 76). Only then does the card keep its own up-and-down
-  // touches; otherwise the page scrolls as usual. A scroll that comes to rest with the edge within SETTLE_NEAR px of the
-  // top settles it there, so she can get there without aiming.
-  const [atTop, setAtTop] = useState(false);
-  useEffect(() => {
-    if (!swipeDownOn) { setAtTop(false); return undefined; }
-    let raf = 0, rest = 0, touching = 0;
-    const check = () => { raf = 0; setAtTop(topTouching(cardRef.current)); };
-    const settle = () => {
-      rest = 0;
-      const el = cardRef.current;
-      if (!el || touching || gesture.current) return;
-      const top = el.getBoundingClientRect().top;
-      if (Math.abs(top) <= TOP_TOUCH || Math.abs(top) > SETTLE_NEAR) return;
-      window.scrollTo({ top: Math.max(0, Math.round(window.scrollY + top)), behavior: reducedMotion() ? "auto" : "smooth" });
-    };
-    const onScroll = () => { if (!raf) raf = requestAnimationFrame(check); clearTimeout(rest); rest = setTimeout(settle, SETTLE_MS); };
-    const down = () => { touching += 1; }, up = () => { touching = Math.max(0, touching - 1); clearTimeout(rest); rest = setTimeout(settle, SETTLE_MS); };
-    check();
-    window.addEventListener("scroll", onScroll, { passive: true });
-    window.addEventListener("resize", onScroll);
-    window.addEventListener("touchstart", down, { passive: true });
-    window.addEventListener("touchend", up, { passive: true });
-    window.addEventListener("touchcancel", up, { passive: true });
-    return () => {
-      cancelAnimationFrame(raf); clearTimeout(rest);
-      window.removeEventListener("scroll", onScroll); window.removeEventListener("resize", onScroll);
-      window.removeEventListener("touchstart", down); window.removeEventListener("touchend", up); window.removeEventListener("touchcancel", up);
-    };
-  }, [swipeDownOn]);
   const swipeNow = useRef(swipe);
   swipeNow.current = swipe;
   const timers = useRef(new Set());
@@ -479,30 +458,26 @@ export default function CoverStage({
     const r = el.getBoundingClientRect();
     gesture.current = { id: e.pointerId, x0: e.clientX, y0: e.clientY, ox: e.clientX - r.left, oy: e.clientY - r.top, w: r.width, h: r.height,
       low: e.clientY - r.top > r.height / 2, on: false, off: false, dx: 0, dy: 0, lead: 0, solid: false, itemId: item.id,
-      armed: swipeDownOn && topTouching(cardRef.current), // part 76: a swipe down counts only from the top of the screen
+      armed: swipeDownOn && pageAtTop(), // part 80: a swipe down counts only from the top of the page
       samples: [{ t: e.timeStamp, x: e.clientX, y: e.clientY }] };
   }
   function cardMove(e) {
     const g = gesture.current;
     if (!g || g.id !== e.pointerId || g.off) return;
     const dx = e.clientX - g.x0, dy = e.clientY - g.y0;
-    if (!g.on && !g.down && g.scroll == null) {
+    if (!g.on && !g.down) {
       const p = press.current;
       if (p?.lifted || p?.drag) { g.off = true; return; } // she's placing a text box
       if (Math.abs(dx) < SWIPE.slop && Math.abs(dy) < SWIPE.slop) return;
       if (Math.abs(dx) < Math.abs(dy)) {
-        // More up or down than sideways. Part 76 (Arjang #2267): with the photo's top edge at the top of the screen, a
-        // swipe down draws a new layout. A swipe up scrolls the page by hand, since the card keeps its touches then.
-        // Anywhere else the page scrolls as usual.
-        if (!swipeDownOn || !g.armed) { g.off = true; return; } // the page scrolls
+        // More up or down than sideways: the page's, to scroll. Part 80: at the top of the page a drag down has nothing to
+        // scroll (no pull to refresh, part 77), so there it's the card's, and letting go past the line draws a new layout.
+        if (!swipeDownOn || !g.armed || dy <= 0) { g.off = true; return; } // the page scrolls
         if (p) { clearTimeout(p.timer); p.moved = true; }
-        if (dy > 0) {
-          g.down = true;
-          try { cardRef.current.setPointerCapture(e.pointerId); } catch { /* the pointer may be gone already */ }
-        } else if (e.pointerType === "mouse") { g.off = true; return; } else { g.scroll = e.clientY; }
+        g.down = true;
+        try { cardRef.current.setPointerCapture(e.pointerId); } catch { /* the pointer may be gone already */ }
       }
     }
-    if (g.scroll != null) { window.scrollBy(0, g.scroll - e.clientY); g.scroll = e.clientY; return; }
     if (g.down) {
       g.dy = dy;
       g.samples.push({ t: e.timeStamp, x: e.clientX, y: e.clientY });
@@ -548,7 +523,6 @@ export default function CoverStage({
       if (go && g.itemId === item.id) { if (!buzzesMidDrag()) haptic(); onSwipeDown?.(); }
       return;
     }
-    if (g.scroll != null) return;
     if (!g.on) return; // a tap or a scroll: the photo's own press handles it
     if (press.current) { clearTimeout(press.current.timer); press.current = null; }
     // A flick's speed is the finger's while it moved; one that stopped before lifting doesn't flick.
@@ -839,7 +813,7 @@ export default function CoverStage({
       className={[editing && "editing", pickMode && "picking"].filter(Boolean).join(" ")}>
       {({ cssW, cssH, natural, place }) => (
         <>
-          <div className="hitLayer" style={{ touchAction: editing ? "none" : "auto" }} {...pointer(cssW, cssH, slideAt, place, natural)} />
+          <div className="hitLayer" style={{ touchAction: editing ? "pan-y" : "auto" }} {...pointer(cssW, cssH, slideAt, place, natural)} />
           <div className="snapLines" aria-hidden="true">
             {(() => {
               const g = guidesFor(cssW, cssH), on = (id) => guide && guide.slideAt === slideAt && (guide.x === id || guide.y === id);
@@ -886,7 +860,7 @@ export default function CoverStage({
           <UnderCard key={below.item.id} item={below.item} quoteOn={below.quoteOn} maxW={stageW} maxH={stageH} story={story} safe={safe} />
         </div>
       )}
-      <div className="swipeCard" ref={cardRef} style={canSwipe ? { touchAction: swipeDownOn && atTop ? "none" : "pan-y" } : undefined}
+      <div className="swipeCard" ref={cardRef} style={canSwipe ? { touchAction: "pan-y" } : undefined}
         onPointerDown={cardDown} onPointerMove={cardMove} onPointerUp={cardUp} onPointerCancel={cardCancel}
         onLostPointerCapture={(e) => { if (e.target === e.currentTarget) cardCancel(e); /* the photo's own one bubbles here too */ }}>
         {single ? (

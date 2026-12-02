@@ -16,8 +16,10 @@ const ALIGNS = [["left", "L", "Left"], ["center", "C", "Center"], ["right", "R",
 export default function CoverEditor({
   draft, activeBox, setActiveBox, setBox, setItem, setImageEdit, palette, brandColors = [], locked = false, fonts, customColors, quotesUnlocked,
   pickMode, setPickMode, onRemoveBox, onNewBox, onAddMosaic, canAddBox, savedColors = [], onSaveColor, onRemoveSavedColor, photo = null,
-  onBarColor, onSlideBar, onSlideFit, onRandomize = null, onSaveNow,
+  onBarColor, onSlideBar, onSlideFit, onRandomize = null, onSaveNow, randomLocks = null, onLock = null,
 }) {
+  // A held slider locks its setting for Randomize (part 80): which lock each slider holds.
+  const lockOf = (key) => ({ lockKey: key, locks: randomLocks, onLock });
   // Custom colors (1.35.0, Arjang Nov 26) are the ones she saves on purpose with Save Color, as many as she likes. Remove
   // colors turns each one into a remove button until Done (1.9.1). Her recent colors sit in the fold too, as Recents, since
   // 1.40.0 part 59.
@@ -240,14 +242,15 @@ export default function CoverEditor({
       {!hasBox && carousel && slideHere && slideHere.mediaType !== "video" && colorSection}
 
       {hasBox && (<>
-      {/* Size took Text width's place at the top (1.35.0, Arjang Nov 26). Holding any slider still puts it back to its default. */}
+      {/* Size took Text width's place at the top (1.35.0, Arjang Nov 26). Holding a slider locks its setting for Randomize since
+          part 80; Stroke, which Randomize never changes, still goes back to its default when held. */}
       <div className="twoUp">
         {/* No size limit (1.40.0 part 57, Arjang Nov 29 item 7): on a box at its exact size the slider's end moves out as she
             reaches it, and she can type any size. An older box keeps its old range, since its column caps it anyway. */}
         {box.layoutV >= 2
-          ? <Slider label="Size" typed value={box.fontSize} min={8} max={Math.max(300, Math.ceil(Number(box.fontSize) * 1.25))} def={STYLE_DEFAULTS.fontSize} onChange={(v) => setBox({ fontSize: v })} />
-          : <Slider label="Size" value={box.fontSize} min={24} max={110} def={STYLE_DEFAULTS.fontSize} onChange={(v) => setBox({ fontSize: v })} />}
-        <Slider label="Text height" value={box.heightScale} min={10} max={50} def={STYLE_DEFAULTS.heightScale} onChange={(v) => setBox({ heightScale: v })} />
+          ? <Slider label="Size" typed value={box.fontSize} min={8} max={Math.max(300, Math.ceil(Number(box.fontSize) * 1.25))} def={STYLE_DEFAULTS.fontSize} onChange={(v) => setBox({ fontSize: v })} {...lockOf("size")} />
+          : <Slider label="Size" value={box.fontSize} min={24} max={110} def={STYLE_DEFAULTS.fontSize} onChange={(v) => setBox({ fontSize: v })} {...lockOf("size")} />}
+        <Slider label="Text height" value={box.heightScale} min={10} max={50} def={STYLE_DEFAULTS.heightScale} onChange={(v) => setBox({ heightScale: v })} {...lockOf("height")} />
       </div>
 
       <label className="fieldLabel" htmlFor="quoteField">{isMain ? "Quote" : "Text"}</label>
@@ -291,7 +294,7 @@ export default function CoverEditor({
 
       {/* Justified text gets its own width (1.20.0, Big Edit item 6): both sides of the column move in and out together. */}
       {box.textAlign === "justify" && (
-        <Slider label="Justify width" value={box.textWidth} min={20} max={100} unit="%" inline def={STYLE_DEFAULTS.textWidth} onChange={(v) => setBox({ textWidth: v })} />
+        <Slider label="Justify width" value={box.textWidth} min={20} max={100} unit="%" inline def={STYLE_DEFAULTS.textWidth} onChange={(v) => setBox({ textWidth: v })} {...lockOf("placement")} />
       )}
 
 
@@ -310,12 +313,12 @@ export default function CoverEditor({
       {/* Image contrast left the editor (1.40.0 part 59, Arjang Nov 29 item 19). A cover that has it keeps drawing it. */}
 
       {/* The space between lines (1.20.0, Big Edit item 7): the box's line height, 60 to 200% of the text size. */}
-      <Slider label="Line spacing" value={box.textHeight} min={60} max={200} unit="%" inline def={STYLE_DEFAULTS.textHeight} onChange={(v) => setBox({ textHeight: v })} />
-      <Slider label="Opacity" value={box.opacity} min={25} max={100} unit="%" inline def={STYLE_DEFAULTS.opacity} onChange={(v) => setBox({ opacity: v })} />
-      <Slider label="Horizontal" value={box.horizontalPosition} min={0} max={100} unit="%" inline def={STYLE_DEFAULTS.horizontalPosition} onChange={(v) => setBox({ horizontalPosition: v })} />
-      <Slider label="Vertical" value={box.verticalPosition} min={0} max={100} unit="%" inline def={STYLE_DEFAULTS.verticalPosition} onChange={(v) => setBox({ verticalPosition: v })} />
+      <Slider label="Line spacing" value={box.textHeight} min={60} max={200} unit="%" inline def={STYLE_DEFAULTS.textHeight} onChange={(v) => setBox({ textHeight: v })} {...lockOf("height")} />
+      <Slider label="Opacity" value={box.opacity} min={25} max={100} unit="%" inline def={STYLE_DEFAULTS.opacity} onChange={(v) => setBox({ opacity: v })} {...lockOf("glass")} />
+      <Slider label="Horizontal" value={box.horizontalPosition} min={0} max={100} unit="%" inline def={STYLE_DEFAULTS.horizontalPosition} onChange={(v) => setBox({ horizontalPosition: v })} {...lockOf("placement")} />
+      <Slider label="Vertical" value={box.verticalPosition} min={0} max={100} unit="%" inline def={STYLE_DEFAULTS.verticalPosition} onChange={(v) => setBox({ verticalPosition: v })} {...lockOf("placement")} />
       {/* Blur and Stroke (1.40.0 part 60, Arjang Nov 29 item 20): both start subtle at 1 px. Holding one puts it back at 1. */}
-      <Slider label="Blur" value={textBlurOf(box)} min={0} max={20} unit="px" inline def={1} onChange={(v) => setBox({ textBlur: v })} />
+      <Slider label="Blur" value={textBlurOf(box)} min={0} max={20} unit="px" inline def={1} onChange={(v) => setBox({ textBlur: v })} {...lockOf("glass")} />
       <Slider label="Stroke" value={textStrokeOf(box)} min={0} max={12} unit="px" inline def={1} onChange={(v) => setBox({ textStroke: v })} />
 
       {!isMain && <button type="button" className="dangerLink" onClick={onRemoveBox}>Remove this text box</button>}
@@ -331,10 +334,11 @@ export default function CoverEditor({
 /** Holding a slider without sliding it puts it back to its default (1.35.0, Arjang Nov 26). A slide or a lift before the
  *  hold lands is an ordinary slide. A phone may jump the thumb to the finger as it lands, so a change that soon still
  *  counts as holding; a change after that is her sliding. Returns the pointer handlers, the input's change guard and
- *  whether it just reset (for a short flash). */
+ *  whether it just reset (for a short flash). With action, the hold does that instead (part 80: a slider Randomize can
+ *  change locks or unlocks it). */
 const HOLD_RESET_MS = 600;
 const LANDING_MS = 150;
-function useHoldReset(def, apply) {
+function useHoldReset(def, apply, action = null) {
   const hold = useRef(null);
   const [flash, setFlash] = useState(false);
   const stop = () => { if (hold.current) { clearTimeout(hold.current.timer); hold.current = null; } };
@@ -344,14 +348,14 @@ function useHoldReset(def, apply) {
     const t = setTimeout(() => setFlash(false), 500);
     return () => clearTimeout(t);
   }, [flash]);
-  if (def == null) return { handlers: {}, changed: () => {}, flash: false };
+  if (def == null && !action) return { handlers: {}, changed: () => {}, flash: false };
   const handlers = {
     onPointerDown(e) {
       stop();
       const h = { x: e.clientX, y: e.clientY, at: Date.now() };
       h.timer = setTimeout(() => {
         hold.current = null;
-        apply(def);
+        if (action) action(); else apply(def);
         setFlash(true);
         try { navigator.vibrate?.(10); } catch { /* no vibration here */ }
       }, HOLD_RESET_MS);
@@ -364,20 +368,27 @@ function useHoldReset(def, apply) {
   return { handlers, changed, flash };
 }
 
-/** A labelled slider: label and value on one line, the track under them (or beside, when inline). Hold it to reset. */
-function Slider({ label, value, min, max, unit = "", inline = false, def = null, typed = false, onChange }) {
+/** A labelled slider: label and value on one line, the track under them (or beside, when inline). Hold it to reset.
+ *  Part 80 (Arjang Dec 1, 10:11 PM): a slider whose setting Randomize can change (lockKey) locks or unlocks that setting
+ *  when held instead, the same lock as the Randomize menu's. A locked slider shows it quietly: a small lock by its name
+ *  and on its knob, and a softer fill. It still slides. */
+function Slider({ label, value, min, max, unit = "", inline = false, def = null, typed = false, onChange, lockKey = null, locks = null, onLock = null }) {
   const id = `s-${label.replace(/\s+/g, "-").toLowerCase()}`;
   const v = Math.round(Number(value));
-  const reset = useHoldReset(def, onChange);
+  const canLock = Boolean(lockKey && onLock && locks);
+  const locked = canLock && Boolean(locks[lockKey]);
+  const reset = useHoldReset(def, onChange, canLock ? () => { onLock(lockKey, !locked); } : null);
+  const says = canLock ? (locked ? "Locked for Randomize. Press and hold to unlock it" : "Press and hold to lock it for Randomize")
+    : def != null ? `Press and hold to reset to ${def}${unit}` : undefined;
   return (
-    <div className={[inline ? "slider inline" : "slider", reset.flash && "justReset"].filter(Boolean).join(" ")}>
-      <label htmlFor={id}>{label}</label>
+    <div className={[inline ? "slider inline" : "slider", locked && "locked", reset.flash && "justReset"].filter(Boolean).join(" ")}>
+      <label htmlFor={id}>{label}{locked && <span className="sliderLock" aria-hidden="true"><Icon name="lock" size={12} /></span>}</label>
       {typed ? (
         <input className="sliderNum" type="number" inputMode="numeric" min={min} value={v} aria-label={`${label}, typed`}
           onChange={(e) => { const n = Number(e.target.value); if (Number.isFinite(n) && n >= min) onChange(Math.round(n)); }} />
       ) : <output htmlFor={id}>{v}{unit}</output>}
       <input id={id} type="range" min={min} max={max} value={v} onChange={(e) => { reset.changed(); onChange(Number(e.target.value)); }}
-        aria-description={def != null ? `Press and hold to reset to ${def}${unit}` : undefined} {...reset.handlers}
+        aria-description={says} {...reset.handlers}
         style={{ "--pct": `${Math.min(100, Math.max(0, ((v - min) / (max - min)) * 100))}%` }} />
     </div>
   );

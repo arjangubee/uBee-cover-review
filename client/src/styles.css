@@ -207,7 +207,7 @@ html, body { overscroll-behavior-y: none; }
 .swipeBtn.arrow:disabled { opacity: 0.25; }
 .swipeBtn.minus, .swipeBtn.plus, .swipeBtn.randomize { color: #fff; }
 .swipeBtn.plus.glowing { border-color: rgba(197, 253, 41, 0.7); box-shadow: 0 0 0 1px rgba(197, 253, 41, 0.7), 0 0 22px rgba(197, 253, 41, 0.45); animation: beaconGlow 1.8s ease-in-out infinite; }
-.swipeBtn.randomize { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+.swipeBtn.randomize { -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
 .swipeBtn.randomize.open { background: var(--surface-2); }
 /* Randomize's hold menu (part 68, item 13): what stays as it is the next time it randomizes. Small and quiet, over the row. */
 .randomizeWrap { position: relative; flex: none; display: grid; place-items: center; }
@@ -215,6 +215,8 @@ html, body { overscroll-behavior-y: none; }
   border: 1px solid var(--line-strong); border-radius: 14px; background: rgba(24, 24, 26, 0.97); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.5);
   animation: lockIn 0.16s cubic-bezier(0.2, 0.8, 0.2, 1); }
 @keyframes lockIn { from { opacity: 0; transform: translate(-50%, 6px); } }
+.lockMenu.below { bottom: auto; top: calc(100% + 10px); } /* no room above the button (part 80) */
+.lockMenu { max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; }
 .lockOpt { display: flex; align-items: center; gap: 9px; min-height: 40px; padding: 0 12px; border: 0; border-radius: 10px; background: none; color: var(--muted); font-size: 15px; font-weight: 600; text-align: left; white-space: nowrap; }
 .lockOpt.on { color: #fff; }
 .lockOpt.over, .lockOpt:hover { background: var(--surface-2); }
@@ -473,7 +475,7 @@ html, body { overscroll-behavior-y: none; }
    shows through. A transparent layer behind it catches taps outside, which close it and keep the edits (1.8); the
    cover sits above that layer and stays live, and a tap on its empty frame closes it too. */
 .behind { display: contents; }
-.sheetLayer { position: fixed; inset: 0; z-index: 40; touch-action: none; }
+.sheetLayer { position: fixed; inset: 0; z-index: 40; touch-action: pan-y; } /* a drag on it scrolls the page behind (part 80); a tap closes the sheet */
 .app.editing .stage { z-index: 45; }
 .app.editing .topbar { z-index: 46; } /* its undo and redo stay reachable with the editor open (1.13.5) */
 .editorSheet { --stop: 56svh; position: fixed; left: 50%; bottom: 0; z-index: 50; display: flex; flex-direction: column; width: min(760px, 100%);
@@ -517,7 +519,13 @@ html, body { overscroll-behavior-y: none; }
 .slider.inline { grid-template-columns: 92px 52px 1fr; }
 .slider.inline input { grid-column: auto; }
 .slider output { transition: color 0.2s ease; }
-.slider.justReset output { color: var(--accent); } /* a held slider just went back to its default (1.35.0) */
+.slider.justReset output { color: var(--accent); } /* a held slider just went back to its default (1.35.0), or locked (part 80) */
+/* A slider held to lock its setting for Randomize (part 80): a small lock by its name and on its knob, and a softer fill. */
+.slider .sliderLock { display: inline-flex; margin-left: 6px; vertical-align: -1px; color: var(--muted); }
+.slider.locked input[type="range"]::-webkit-slider-runnable-track { background: linear-gradient(to right, rgba(255, 255, 255, 0.42) 0 var(--pct, 0%), var(--line-strong) var(--pct, 0%)); }
+.slider.locked input[type="range"]::-webkit-slider-thumb { background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233a3a3c' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='11' width='14' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E") center / 12px 12px no-repeat; }
+.slider.locked input[type="range"]::-moz-range-progress { background: rgba(255, 255, 255, 0.42); }
+.slider.locked input[type="range"]::-moz-range-thumb { background: #fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%233a3a3c' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Crect x='5' y='11' width='14' height='10' rx='2'/%3E%3Cpath d='M8 11V7a4 4 0 0 1 8 0v4'/%3E%3C/svg%3E") center / 12px 12px no-repeat; }
 input[type="range"] { width: 100%; height: 32px; margin: 0; background: transparent; -webkit-appearance: none; appearance: none; touch-action: pan-y; }
 input[type="range"]::-webkit-slider-runnable-track { height: 5px; border-radius: 3px; background: linear-gradient(to right, var(--fill) 0 var(--pct, 0%), var(--line-strong) var(--pct, 0%)); }
 input[type="range"]::-webkit-slider-thumb { width: 34px; height: 24px; margin-top: -9.5px; border: 0; border-radius: 12px; background: #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, 0.55); -webkit-appearance: none; appearance: none; }
@@ -920,7 +928,6 @@ button.mini, button.ghost.mini { min-height: 34px; padding: 0 12px; font-size: 1
 .reorderCard { max-width: 84%; transition: transform 0.18s cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 0.18s ease; touch-action: none; z-index: 2; }
 .reorderCard.held { cursor: grabbing; transition: transform 0.12s ease-out; }
 .reorderCard.held img, .reorderCard.held video { box-shadow: 0 18px 40px rgba(0, 0, 0, 0.6), 0 0 0 2px rgba(255, 255, 255, 0.85); }
-.reorderCard.settled img, .reorderCard.settled video { box-shadow: 0 22px 48px rgba(0, 0, 0, 0.65), 0 0 0 3px #fff; }
 .reorderCard video, .reorderBehind video, .reorderBehind img { display: block; max-width: 100%; max-height: calc(100dvh - 300px - var(--host-bar)); border-radius: 14px; object-fit: contain; pointer-events: none; }
 .reorderBehind { position: absolute; display: grid; place-items: center; inset: 0 8%; opacity: 0.55; transform: translateX(var(--peek, 0)) scale(0.86); transform-origin: center; z-index: 1;
   transition: transform 0.2s ease; }
@@ -937,7 +944,6 @@ button.mini, button.ghost.mini { min-height: 34px; padding: 0 12px; font-size: 1
 .reorderDots span { width: 6px; height: 6px; border-radius: 50%; background: rgba(255, 255, 255, 0.35); transition: transform 0.18s ease, background 0.18s ease; }
 .reorderDots span.on { background: #fff; }
 .reorderDots span.target { transform: scale(1.6); }
-.reorderDots span.settled { transform: scale(2.2); }
 .reorderMove { color: #fff; }
 /* The tutorial: a translucent white dot presses, then slides to the side and leaves a fading line, under a short line of words. */
 .reorderTutorial { position: absolute; inset: 0; display: grid; place-items: center; pointer-events: none; z-index: 4; animation: tutFade 5.2s ease forwards; }

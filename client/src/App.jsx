@@ -1128,28 +1128,63 @@ export default function App({ onScreen, onView } = {}) {
     const typing = el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.isContentEditable);
     if (!typing && randomizeBtn.current && el !== randomizeBtn.current) randomizeBtn.current.focus({ preventScroll: true });
   });
-  // Swipe down on the cover (part 76, Arjang #2267; a swipe up in part 68): a new layout. It only works with the photo's top
-  // edge at the top of the screen, so the page stays put and another swipe down draws another.
+  // Swipe down on the cover (part 76, Arjang #2267; a swipe up in part 68): a new layout. Since part 80 it works from the
+  // top of the page only, where a drag down has nothing to scroll, so it never takes a scroll from her.
   const swipeDownRandomize = () => randomize();
+  // What her locks keep, for the layout to be drawn around instead of pasted over afterwards (part 80, Arjang Dec 1 item
+  // 7): a kept size is placed where it fits, a kept place gets a size that fits around it, a kept alignment sets the side
+  // it reads from, and a kept height is laid out with (part 75). withLocks still pins the kept values after.
+  const keepsFor = (box, lk = locks) => ({
+    heightScale: keptHeight(box, lk),
+    size: lk.size ? { fontSize: Number(box.fontSize), lineCount: Number(box.lineCount) } : null,
+    at: lk.placement ? { h: Number(box.horizontalPosition), v: Number(box.verticalPosition) } : null,
+    align: lk.align ? box.textAlign || null : null,
+  });
   const randomize = () => attempt(async () => {
     // The editorial rules (1.40.0 part 57, Arjang Nov 29 items 3, 6, 8, 9 and 12): a new draw of archetype, column,
     // Lines (any count the words allow), size and place, inside the margins, on the frame the cover shows in (a
     // carousel's frame when it has one, so the text never lands on a carousel's bars). With Color lock off it also
     // draws a genuinely random color, pastel or saturated, rarely darker (item 13).
     // In the Reel with its own text (part 60), the reel's text is the one that moves.
-    const own = Boolean(story && current.reel?.unlinked), src = own ? reelView(current) : current;
-    const img = await loadImage(imageUrlFor(current));
+    // Part 80 (Arjang Dec 1 item 8): only the photo she's on. On a carousel photo that's its own text boxes.
+    const c = current;
+    if (!c) return;
+    const onPhoto = !story && slide > 0 ? activeSlides[slide - 1] : null;
+    if (onPhoto) { await randomizePhoto(c, onPhoto); return; }
+    const own = Boolean(story && c.reel?.unlinked), src = own ? reelView(c) : c;
+    const img = await loadImage(imageUrlFor(c));
     const drawn = withLook(src, look);
     const box = effectiveStyle(drawn);
     const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
-    const aspect = coverFrameAspect(img.naturalWidth / img.naturalHeight, hasCarousel(current));
-    const laid = editorialLayout(src.quote || "", aspect, measure, Math.random, { heightScale: keptHeight(box) });
-    if (!laid) return;
+    const aspect = coverFrameAspect(img.naturalWidth / img.naturalHeight, hasCarousel(c));
+    const laid = editorialLayout(src.quote || "", aspect, measure, Math.random, keepsFor(box));
+    if (!laid) { say("This cover has no quote to randomize."); return; }
     const patch = withLocks(laid, box); // part 68: her locks
-    if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(imageUrlFor(current), box).catch(() => null));
+    if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(imageUrlFor(c), box).catch(() => null));
     const before = { style: pickStyle(drawn, Object.keys(patch)) }, after = { style: patch };
-    await record("Randomize", current.id, own ? toReelSide(before) : before, own ? toReelSide(after) : after);
+    await record("Randomize", c.id, own ? toReelSide(before) : before, own ? toReelSide(after) : after);
   }).finally(refocusRandomize);
+  // A carousel photo's own text boxes, each laid out anew on that photo (inside its bars when it has them) with her
+  // locks; the cover and the other photos stay as they are. One step for Undo.
+  async function randomizePhoto(c, onPhoto) {
+    if (onPhoto.mediaType === "video") { say("Text goes on photos. This one is a video."); return; }
+    if (onPhoto.textOff) { say("This photo's text is hidden. Show it from the T menu first."); return; }
+    const was = c.extraTexts || [];
+    const here = was.map((b, i) => [b, i]).filter(([b]) => b.slide === onPhoto.at && String(b.quote || "").trim());
+    if (!here.length) { say("This photo has no text to randomize. Add some from the T menu."); return; }
+    const next = [...was];
+    for (const [b, i] of here) {
+      const font = slideFont(c, b);
+      const box = withDefaults(font ? { ...b, textFont: font } : b); // as it draws: a box that follows the cover's font (part 72)
+      const { laid, toneUrl } = await layoutFor(c, onPhoto.at, b.quote, box, keepsFor(box));
+      if (!laid) continue;
+      const patch = withLocks(laid, box);
+      if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(toneUrl, box).catch(() => null));
+      if (patch.textFont && patch.textFont !== box.textFont) patch.fontSet = true; // a drawn font is this box's own
+      next[i] = { ...b, ...patch };
+    }
+    await record("Randomize this photo", c.id, { style: { extraTexts: was } }, { style: { extraTexts: next } });
+  }
   // Save Color (1.35.0): the wheel's color joins her Custom colors. Remove takes one off; covers that use it keep it.
   const saveColor = (hex) => attempt(async () => {
     applyPalette(await post("/api/palette/saved-colors", { hex }));
@@ -1194,6 +1229,18 @@ export default function App({ onScreen, onView } = {}) {
     const { item } = await post(`/api/items/${current.id}/verify`);
     patchItem(item);
   });
+  // After photos join a carousel or a reel (part 80, Arjang Dec 1 item 6), the page scrolls so the photo sits in the middle
+  // of what she can see, above the Muse tab bar, once the sheet that added them has closed. A photo taller than that space
+  // shows from its top edge.
+  const centerStage = (ms = 120) => setTimeout(() => requestAnimationFrame(() => {
+    const st = document.querySelector("main .stage");
+    if (!st) return;
+    const hostBar = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--host-bar")) || 0;
+    const r = st.getBoundingClientRect(), room = window.innerHeight - hostBar;
+    const top = r.height >= room ? window.scrollY + r.top : window.scrollY + r.top + r.height / 2 - room / 2;
+    const still = typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+    window.scrollTo({ top: Math.max(0, Math.round(top)), behavior: still ? "auto" : "smooth" });
+  }), ms);
   const addSlide = (file) => attempt(async () => {
     const { item } = await upload(`/api/items/${current.id}/slides`, "slide", file);
     patchItem(item);
@@ -1202,6 +1249,7 @@ export default function App({ onScreen, onView } = {}) {
     history.current.push({ label: "Add slide", itemId: item.id, before: { slide: { at, state: "removed" } }, after: { slide: { at, state: "active" } } });
     bumpHistory();
     setSlide(item.slides.filter((s) => !s.deletedAt).length);
+    centerStage();
   });
   // The carousel's + (1.37.0, Arjang Nov 26) opens a small menu: Choose From Queue, or the phone's own picker. Closing
   // either one puts the focus back on the +.
@@ -1210,7 +1258,7 @@ export default function App({ onScreen, onView } = {}) {
   const closeQueuePick = () => { setQueuePick(false); backToPlus(); };
   // New Reel (1.40.0 part 44, Arjang #1846): the photos she picks join the cover's carousel, which is what the reel is
   // made of, and Story view opens as the reel editor, where every photo fills 9:16 with no bars.
-  const toReel = () => { setReelPick(false); setSlide(0); setStory(true); if (current) unlinkReel(current.id); };
+  const toReel = () => { setReelPick(false); setSlide(0); setStory(true); if (current) unlinkReel(current.id); centerStage(); };
   const addReelPhotos = async (ids) => { const why = await addFromQueue(ids); if (!why) toReel(); return why; };
   const addReelFile = async (file) => { setReelPick(false); await addSlide(file); toReel(); };
   // New Reel in the Reel (1.40.0 part 71, Arjang Nov 29, 12:38 PM item 8): a new cover, the first photo she picks as its
@@ -1221,6 +1269,7 @@ export default function App({ onScreen, onView } = {}) {
     pendingOpen.current = item.id;
     if (list !== "queue") switchList("queue"); else await load();
     setView("cover");
+    centerStage(450); // once the new cover has drawn
     say("Your new reel is ready. Its first photo is the cover.");
   };
   const makeNewReel = async (ids) => {
@@ -1249,6 +1298,7 @@ export default function App({ onScreen, onView } = {}) {
       before: { slides: ats.map((at) => ({ at, state: "removed" })) }, after: { slides: ats.map((at) => ({ at, state: "active" })) } });
     bumpHistory();
     setSlide(item.slides.filter((s) => !s.deletedAt).length - n + 1);
+    centerStage();
   };
   const addFromQueue = async (ids) => {
     const src = current;
@@ -1578,6 +1628,7 @@ export default function App({ onScreen, onView } = {}) {
       bumpHistory();
       setRegenPick(false);
       setSlide(r.item.slides.filter((x) => !x.deletedAt).length - r.ats.length + 1);
+      centerStage();
       followWash(src.id);
       say(ns.length === 1 ? "The new photo joined the carousel." : `${ns.length} new photos joined the carousel.`);
       return null;
@@ -1746,7 +1797,7 @@ export default function App({ onScreen, onView } = {}) {
   // (item 12), so the text never lands on the bars. Color lock works the same way.
   // An editorial draw for some text on the cover's photo or a carousel photo (slideAt), inside a photo's bars when it has
   // them, and the photo to read the color from. Null laid when there are no words.
-  async function layoutFor(d, slideAt, text, box, heightScale = null) {
+  async function layoutFor(d, slideAt, text, box, keeps = {}) {
     const coverImg = await loadImage(imageUrlFor(d));
     const aspect = coverFrameAspect(coverImg.naturalWidth / coverImg.naturalHeight, hasCarousel(d));
     const sl = slideAt !== null && slideAt !== undefined ? (d.slides || [])[slideAt] : null;
@@ -1758,14 +1809,14 @@ export default function App({ onScreen, onView } = {}) {
       toneUrl = sl.mediaUrl;
     }
     const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
-    return { laid: editorialLayout(String(text || ""), aspect, measure, Math.random, { photo, heightScale }), toneUrl };
+    return { laid: editorialLayout(String(text || ""), aspect, measure, Math.random, { ...keeps, photo }), toneUrl }; // keeps: keepsFor (part 80)
   }
   const randomizeDraft = () => attempt(async () => {
     if (!draft) return;
     const isMain = activeBox === -1;
     const box = withDefaults(isMain ? draft : draft.extraTexts[activeBox] || {});
     const text = isMain ? String(draft.quote || "") : String(box.quote || "");
-    const { laid, toneUrl } = await layoutFor(draft, editSlide, text, box, keptHeight(box));
+    const { laid, toneUrl } = await layoutFor(draft, editSlide, text, box, keepsFor(box));
     if (!laid) return;
     const patch = withLocks(laid, box); // part 68: her locks
     if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(toneUrl, box).catch(() => null));
@@ -1867,7 +1918,7 @@ export default function App({ onScreen, onView } = {}) {
     const text = isMain ? d.quote : raw.quote;
     if (!String(text || "").trim()) { say("Type a few words first."); return; }
     const held = Object.fromEntries(Object.entries(lockSavedRef.current).filter(([, on]) => on === true));
-    const { laid, toneUrl } = await layoutFor(d, editSlide, text, box, keptHeight(box, held)); // laid out with her height when it's locked
+    const { laid, toneUrl } = await layoutFor(d, editSlide, text, box, keepsFor(box, held)); // laid out around what she locked
     if (!laid) return;
     let patch;
     if (composingRef.current?.pressed) {
@@ -2175,7 +2226,8 @@ export default function App({ onScreen, onView } = {}) {
               <div className="behind" inert={draft ? true : undefined}>
                 <SwipeRow item={current} intent={intent} busy={busy || !coverReady} canRewind={canRewind} onRewind={rewind}
                   onNope={() => flyCard(-1)} onLike={() => flyCard(1)} onSkip={null} onBurn={list === "queue" ? burn : null} nopeSkips={list === "queue"}
-                  slide={slide} total={activeSlides.length + 1} onSlide={setSlide} onAddSlide={() => setAddMenu(true)}
+                  slide={slide} total={activeSlides.length + 1} onAddSlide={() => setAddMenu(true)}
+                  canPrevPost={index > 0} canNextPost={index < items.length - 1} onPrevPost={() => goTo(index - 1)} onNextPost={() => goTo(index + 1)}
                   onRemoveSlide={() => (slide > 0 ? removeSlide() : setCoverMinus(true))} removeLabel={slide > 0 ? "Remove this photo" : "Remove or reorder the cover"}
                   onRandomize={randomize} randomizeRef={randomizeBtn} locks={locks} onLock={setLock} glowing={Boolean(current.regen && current.regen.status !== "failed")} />
                 <ActionRow item={current} busy={busy || !coverReady} onRemix={() => setRemixOpen(true)} onDownload={activeSlides.length ? openDlMenu : download}
@@ -2209,7 +2261,7 @@ export default function App({ onScreen, onView } = {}) {
                     onNewBox={newBox} onAddMosaic={addMosaic} canAddBox={boxesHere(draft) < MAX_BOXES}
                     savedColors={palette.savedColors} onSaveColor={saveColor} onRemoveSavedColor={removeSavedColor}
                     onBarColor={pickBarColor} onSlideBar={pickSlideBar} onSlideFit={pickSlideFit} onRandomize={randomizeDraft}
-                    onSaveNow={() => { saveNow.current = true; }} />
+                    onSaveNow={() => { saveNow.current = true; }} randomLocks={locks} onLock={setLock} />
                 </EditorSheet>
               )}
             </>

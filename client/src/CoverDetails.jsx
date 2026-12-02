@@ -13,21 +13,24 @@ import { composePasses, driveLinkFor, parseSong, starsFor, whyProblem } from "./
 // 1.40.0 part 45 (Arjang #1915): in the queue the X and a left swipe skip, and the star's place holds Burn, which sends
 // the cover to the rejected pile. Outside the queue the X still passes.
 // 1.40.0 part 68 (Arjang Nov 29, 12:38 PM, second list item 3, and item 13): one row for everything she does with her
-// thumb. The slide arrows sit at the far ends (bare chevrons, no circles), then Rewind, the X, Randomize, Trash, minus
+// thumb. The arrows sit at the far ends (bare chevrons, no circles; posts since part 80), then Rewind, the X, Randomize, Trash, minus
 // (remove this photo), plus (add a photo) and the heart. The old stepper and Randomize bar are gone.
 // Part 77 (Arjang Nov 30): Placement (where the text sits and how wide) and Blur and glass join the list.
 export const LOCKS = [
   ["placement", "Placement"], ["color", "Text color"], ["size", "Size"], ["align", "Alignment"], ["height", "Height"], ["font", "Font"],
   ["weight", "Weight"], ["glass", "Blur and glass"],
 ];
+// Part 80 (Arjang Dec 1 item 2): the arrows at the two ends move between the posts in the list (the cover before and the
+// one after), not between a carousel's photos; a swipe or a side tap on the photo still moves through its photos.
 export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLike, onSkip, onBurn, nopeSkips = false,
-  slide = 0, total = 1, onSlide, onAddSlide, onRemoveSlide, removeLabel = "Remove this photo", onRandomize, locks = {}, onLock, glowing = false, randomizeRef }) {
+  slide = 0, total = 1, onAddSlide, onRemoveSlide, removeLabel = "Remove this photo", onRandomize, locks = {}, onLock, glowing = false, randomizeRef,
+  canPrevPost = false, canNextPost = false, onPrevPost, onNextPost }) {
   const dir = intent?.dir || 0;
   const leading = Boolean(dir) && intent.phase !== "pop";
   const side = (s, name) => ["swipeBtn", "big", name, dir === s && (leading ? "lead" : "pop")].filter(Boolean).join(" ");
   return (
     <div className={leading ? "swipeRow leading" : "swipeRow"} role="toolbar" aria-label="Decide">
-      <button type="button" className="swipeBtn arrow" aria-label="Previous photo" disabled={slide <= 0} onClick={() => onSlide?.(slide - 1)}>
+      <button type="button" className="swipeBtn arrow" aria-label="Previous post" disabled={!canPrevPost} onClick={() => onPrevPost?.()}>
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
       {/* 1.40.0: with nothing to bring back it stays tappable and says so, so it never just sits there dim (Quill #1412c). */}
@@ -52,7 +55,7 @@ export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLi
       <button type="button" className={side(1, "like")} onClick={onLike} disabled={busy} aria-label="Approve this cover" aria-pressed={item.status === "approved"}>
         <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M12 21s-7.6-4.6-9.4-9.5C1.4 8 3.6 4.5 7.1 4.5c2 0 3.7 1.1 4.9 3 1.2-1.9 2.9-3 4.9-3 3.5 0 5.7 3.5 4.5 7C19.6 16.4 12 21 12 21z" fill="currentColor" /></svg>
       </button>
-      <button type="button" className="swipeBtn arrow" aria-label="Next photo" disabled={slide >= total - 1} onClick={() => onSlide?.(slide + 1)}>
+      <button type="button" className="swipeBtn arrow" aria-label="Next post" disabled={!canNextPost} onClick={() => onNextPost?.()}>
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M9 5l7 7-7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
     </div>
@@ -62,15 +65,30 @@ export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLi
 // Randomize (part 68, item 13): a tap draws a new layout. A hold opens a small menu of what to keep as it is (Placement,
 // Text color, Size, Alignment, Height, Font, Weight, Blur and glass, the first and last since part 77); sliding her thumb onto one and letting go locks or unlocks it, and the menu stays
 // a moment longer (1.2 s after each tap) so she can tap others. A tap anywhere else closes it.
-const LOCK_HOLD_MS = 350, LOCK_STAY_MS = 1200;
+// Part 80 (Arjang Dec 1 item 7, locking broke the button): on a phone the slide up to an option was taken by the page as
+// a scroll, so the press was cancelled, nothing locked, the page jumped and the menu stayed open. Once the hold has
+// opened the menu, her thumb's moves are the menu's alone (before that, a drag still scrolls the page). The menu opens
+// below the button when there's no room above it, and closes on its own after a cancelled press too.
+const LOCK_HOLD_MS = 350, LOCK_STAY_MS = 1200, MENU_ROOM = 380;
 function RandomizeButton({ onRandomize, locks, onLock, busy, btnRef }) {
   const [open, setOpen] = useState(false);
+  const [below, setBelow] = useState(false);
   const [over, setOver] = useState(null);
   const press = useRef(null);
   const stay = useRef(null);
   const wrap = useRef(null);
+  const own = useRef(null);
+  const slid = useRef(null); // the option her slide just toggled, so a click that follows it doesn't toggle it back
+  const setRef = (el) => { own.current = el; if (typeof btnRef === "function") btnRef(el); else if (btnRef) btnRef.current = el; };
   const keepOpen = () => { clearTimeout(stay.current); stay.current = setTimeout(() => setOpen(false), LOCK_STAY_MS); };
   useEffect(() => () => { clearTimeout(stay.current); clearTimeout(press.current?.timer); }, []);
+  useEffect(() => {
+    const el = own.current;
+    if (!el) return undefined;
+    const hold = (e) => { if (press.current?.held && e.cancelable) e.preventDefault(); }; // the menu's slide, not a scroll
+    el.addEventListener("touchmove", hold, { passive: false });
+    return () => el.removeEventListener("touchmove", hold);
+  }, []);
   useEffect(() => {
     if (!open) return undefined;
     const away = (e) => { if (!wrap.current?.contains(e.target)) setOpen(false); };
@@ -81,28 +99,35 @@ function RandomizeButton({ onRandomize, locks, onLock, busy, btnRef }) {
   }, [open]);
   const optionAt = (x, y) => document.elementFromPoint(x, y)?.closest?.("[data-lock]")?.dataset.lock || null;
   const toggle = (key) => { onLock?.(key, !locks[key]); keepOpen(); };
+  const openMenu = () => {
+    const r = own.current?.getBoundingClientRect();
+    setBelow(Boolean(r) && r.top < MENU_ROOM && window.innerHeight - r.bottom > r.top);
+    setOpen(true);
+  };
   return (
     <div className="randomizeWrap" ref={wrap}>
       {open && (
-        <div className="lockMenu" role="group" aria-label="Keep as it is when it randomizes">
+        <div className={below ? "lockMenu below" : "lockMenu"} role="group" aria-label="Keep as it is when it randomizes">
           {LOCKS.map(([key, label]) => (
             <button key={key} type="button" data-lock={key} className={["lockOpt", locks[key] && "on", over === key && "over"].filter(Boolean).join(" ")}
-              aria-pressed={Boolean(locks[key])} onClick={() => toggle(key)}>
+              aria-pressed={Boolean(locks[key])}
+              onClick={() => { const s = slid.current; slid.current = null; if (s && s.key === key && Date.now() - s.at < 600) return; toggle(key); }}>
               <Icon name={locks[key] ? "lock" : "unlock"} size={15} /> {label}
             </button>
           ))}
         </div>
       )}
-      <button type="button" ref={btnRef} className={open ? "swipeBtn randomize open" : "swipeBtn randomize"} disabled={busy}
+      <button type="button" ref={setRef} className={open ? "swipeBtn randomize open" : "swipeBtn randomize"} disabled={busy}
         aria-label="Randomize layout. Press and hold to choose what stays as it is" aria-expanded={open}
         onPointerDown={(e) => {
           if (e.pointerType === "mouse" && e.button !== 0) return;
           const el = e.currentTarget, id = e.pointerId;
           press.current = { held: false, timer: setTimeout(() => {
+            if (!press.current) return;
             press.current.held = true;
             navigator.vibrate?.(10);
             clearTimeout(stay.current);
-            setOpen(true);
+            openMenu();
             try { el.setPointerCapture?.(id); } catch { /* the pointer may be gone already */ }
           }, LOCK_HOLD_MS) };
         }}
@@ -115,11 +140,18 @@ function RandomizeButton({ onRandomize, locks, onLock, busy, btnRef }) {
           if (!p.held) { onRandomize?.(); return; }
           const key = optionAt(e.clientX, e.clientY);
           setOver(null);
-          if (key) toggle(key); else keepOpen();
+          if (key) { slid.current = { key, at: Date.now() }; toggle(key); } else keepOpen();
         }}
-        onPointerCancel={() => { if (press.current) clearTimeout(press.current.timer); press.current = null; setOver(null); }}
+        onPointerCancel={() => {
+          const p = press.current;
+          press.current = null;
+          setOver(null);
+          if (!p) return;
+          clearTimeout(p.timer);
+          if (p.held) keepOpen(); // the menu never stays open on its own
+        }}
         onContextMenu={(e) => e.preventDefault()}
-        onKeyDown={(e) => { if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); setOpen((o) => !o); } }}
+        onKeyDown={(e) => { if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); if (open) setOpen(false); else openMenu(); } }}
         onClick={(e) => { if (e.detail === 0) onRandomize?.(); /* a keyboard press */ }}>
         <Icon name="dice" size={22} />
       </button>

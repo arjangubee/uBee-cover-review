@@ -126,6 +126,16 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Quick Sort: full screen, and Trash (part 88, Arjang Dec 2, 1:44 PM)
+
+Client only (`QuickSort.jsx`, `styles.css`, App's `closeQuickSort`). No new action or field.
+
+| Piece | What a port needs |
+| --- | --- |
+| Full screen | The photo spans the screen from edge to edge at its own shape (`width: 100%`, height from the photo), centered on black, above the host bar; a photo taller than the screen is cropped top and bottom. The next photo under it is drawn the same way. The back button, the count, the hint and the buttons float over the photo (`.qsHead`, `.qsFoot`, soft shades behind them), quiet at 0.7 until pressed. The title is for screen readers only. |
+| Trash | Burn is Trash: the swipe row's bin on the button and the swipe stamp, white, "Trash this photo", and the hint and notes say trash. Still `decide` with `rejected`. |
+| Going back | A decision counts the moment it starts, and `onClose(changed, settled)` hands back a promise for the decisions still on their way. The app reloads the queue once they land. Root cause of "a trashed photo stays in the queue": going back right after a swipe closed before the decision was counted, so the queue didn't reload. |
+
 ### Covers: the swipe row, Trash on one photo, Randomize and the color locks (part 87, Arjang Dec 2, 1:44 PM)
 
 | Piece | What a port needs |

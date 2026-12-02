@@ -2247,7 +2247,12 @@ export default function App({ onScreen, onView } = {}) {
   const [draftsOpen, setDraftsOpen] = useState(false);
   // Quick Sort (part 79): the fast sorter over the queue's photos. Closing it reloads the list when it decided any.
   const [quickSort, setQuickSort] = useState(false);
-  const closeQuickSort = (changed) => { setQuickSort(false); if (changed) load({ keep: true }).catch(() => {}); };
+  // Quick Sort goes back at once; the queue reloads once its last decisions have landed (part 88), so a photo she trashed
+  // or approved on the way out isn't still in the list.
+  const closeQuickSort = (changed, settled) => {
+    setQuickSort(false);
+    if (changed) Promise.resolve(settled).then(() => load({ keep: true })).catch(() => {});
+  };
   function openDraft(item, kind) {
     setDraftsOpen(false);
     setStory(kind === "reel");

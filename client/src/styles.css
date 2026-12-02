@@ -1210,32 +1210,38 @@ input[type="range"].glassRange::-moz-range-thumb { width: 26px; height: 26px; bo
 /* While she composes, the page holds only the photo, the keyboard and the bar: the rows under the photo step aside. */
 .app.composing main .behind, .app.composing .slideBars { visibility: hidden; }
 
-/* Quick Sort (1.40.0 part 79): the queue's photos one at a time, no text, swipe to approve or burn, pinch to zoom. */
-.quickSort { position: fixed; inset: 0; z-index: 90; display: flex; flex-direction: column; background: #000; color: var(--text);
-  padding: env(safe-area-inset-top) 0 calc(var(--host-bar) + env(safe-area-inset-bottom)); overscroll-behavior: none; }
-.qsHead { display: flex; align-items: center; gap: 8px; min-height: 52px; padding: 0 12px 0 4px; }
-.qsHead h1 { flex: 1; margin: 0; font-size: 18px; font-weight: 700; }
-.qsCount { color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
-.qsStage { position: relative; flex: 1; min-height: 0; margin: 0 12px; display: grid; place-items: center; }
-.qsUnder, .qsCard { position: absolute; inset: 0; border-radius: 16px; overflow: hidden; }
-.qsUnder { width: 100%; height: 100%; object-fit: contain; opacity: 0.5; }
-.qsCard { display: grid; place-items: center; background: #000; touch-action: none; cursor: grab; will-change: transform;
-  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
-.qsCard img { max-width: 100%; max-height: 100%; object-fit: contain; transform-origin: center; pointer-events: none; }
-.qsStamp { position: absolute; top: 24px; display: grid; place-items: center; width: 92px; height: 92px; border-radius: 50%; opacity: 0;
+/* Quick Sort (1.40.0 part 79): the queue's photos one at a time, no text, swipe to approve or trash, pinch to zoom.
+   Part 88 (Arjang Dec 2, 1:44 PM): full screen. Each photo spans the screen from edge to edge at its own shape, centered on
+   black (bars above and below are fine), and the controls float over it, quiet until pressed, so the photo leads. */
+.quickSort { position: fixed; inset: 0; z-index: 90; background: #000; color: var(--text); overscroll-behavior: none; }
+.qsStage { position: absolute; inset: 0 0 calc(var(--host-bar) + env(safe-area-inset-bottom)); overflow: hidden; display: grid; place-items: center; }
+.qsUnder { position: absolute; left: 0; top: 50%; width: 100%; height: auto; transform: translateY(-50%); opacity: 0.45; pointer-events: none; }
+.qsCard { position: absolute; inset: 0; display: grid; place-items: center; overflow: hidden; background: #000; touch-action: none; cursor: grab;
+  will-change: transform; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.qsCard img { width: 100%; height: auto; max-width: none; max-height: none; transform-origin: center; pointer-events: none; }
+.qsStamp { position: absolute; top: calc(env(safe-area-inset-top) + 72px); display: grid; place-items: center; width: 92px; height: 92px; border-radius: 50%; opacity: 0;
   pointer-events: none; background: rgba(0, 0, 0, 0.45); }
 .qsStamp.like { left: 24px; color: var(--heart); }
-.qsStamp.burn { right: 24px; color: #ff9f0a; }
-.qsEmpty { display: grid; gap: 6px; justify-items: center; text-align: center; padding: 24px; }
-.qsNote { min-height: 20px; margin: 10px 16px 0; text-align: center; }
-.qsRow { display: flex; align-items: center; justify-content: center; gap: 22px; padding: 12px 0 14px; }
-.qsBtn { display: grid; place-items: center; width: 68px; height: 68px; padding: 0; border: 1px solid var(--line-strong); border-radius: 50%;
-  background: var(--surface); color: #fff; touch-action: manipulation; transition: transform 0.15s ease; }
-.qsBtn:active { transform: scale(0.94); }
-.qsBtn:disabled { opacity: 0.35; }
-.qsBtn.undo { width: 48px; height: 48px; color: var(--muted); }
+.qsStamp.trash { right: 24px; color: #fff; }
+.qsEmpty { position: relative; display: grid; gap: 6px; justify-items: center; text-align: center; padding: 24px; }
+/* The controls over the photo: a soft shade behind them for legibility, and quiet (0.7) until a finger is on them. */
+.qsHead { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between;
+  min-height: 52px; padding: env(safe-area-inset-top) 14px 12px 4px; background: linear-gradient(rgba(0, 0, 0, 0.42), rgba(0, 0, 0, 0)); pointer-events: none; }
+.qsHead > * { pointer-events: auto; }
+.qsBack { opacity: 0.7; transition: opacity 0.15s ease; }
+.qsBack:active, .qsBack:focus-visible { opacity: 1; }
+.qsCount { color: rgba(255, 255, 255, 0.7); font-size: 14px; font-variant-numeric: tabular-nums; text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+.qsFoot { position: absolute; left: 0; right: 0; bottom: calc(var(--host-bar) + env(safe-area-inset-bottom)); z-index: 2; padding: 22px 0 14px;
+  background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, 0.38)); pointer-events: none; }
+.qsFoot > * { pointer-events: auto; }
+.qsNote { min-height: 20px; margin: 0 16px; text-align: center; color: rgba(255, 255, 255, 0.62); text-shadow: 0 1px 2px rgba(0, 0, 0, 0.6); }
+.qsRow { display: flex; align-items: center; justify-content: center; gap: 22px; padding: 10px 0 0; }
+.qsBtn { display: grid; place-items: center; width: 64px; height: 64px; padding: 0; border: 1px solid rgba(255, 255, 255, 0.22); border-radius: 50%;
+  background: rgba(0, 0, 0, 0.3); color: #fff; opacity: 0.72; touch-action: manipulation; transition: transform 0.15s ease, opacity 0.15s ease; }
+.qsBtn:active { transform: scale(0.94); opacity: 1; }
+.qsBtn:focus-visible { opacity: 1; outline: 2px solid var(--ring); outline-offset: 2px; }
+.qsBtn:disabled { opacity: 0.3; }
+.qsBtn.undo { width: 46px; height: 46px; }
 .qsBtn.like { color: var(--heart); }
-.qsBtn.burn { color: #ff9f0a; }
-.qsBtn:focus-visible { outline: 2px solid var(--ring); outline-offset: 2px; }
-@media (prefers-reduced-motion: reduce) { .qsBtn { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .qsBtn, .qsBack { transition: none; } }
 .listTabs .quickTab { color: #fff; border-color: var(--line-strong); }

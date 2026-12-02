@@ -8,6 +8,10 @@
 //   HF_API_KEY_ID, HF_API_KEY_SECRET  the API key
 //   HIGGSFIELD_SOUL_ID                the creator's Soul 2 ID on that API account
 // HIGGSFIELD_API_URL points somewhere else for tests. Images are made at 720p, the API's cheapest size.
+// Connect Higgsfield (1.40.0 part 85, call 46 path 2): or the owner pastes the key and the Soul 2 ID into the app
+// (POST /api/connectors/higgsfield). The key is checked with Higgsfield first (a request that doesn't exist: a key it knows
+// gets 404, any other key 401, and no photo is made). The three are kept in settings.higgsfield { keyId, keySecret, soulId },
+// take over from the secrets, and no endpoint ever answers with them.
 //
 // Her words, her template (part 74, Arjang Nov 29 3:29 PM): Make 8 sends her plain request to regen-fill first, which
 // fills her prompt template's blanks (regenFill.js), then sends the filled prompt here.
@@ -27,11 +31,14 @@ const POLL_MS = Number(process.env.COVER_REVIEW_REGEN_POLL_MS || 3000);
 const GIVE_UP_MS = 10 * 60 * 1000;
 const RATIOS = { "9:16": 9 / 16, "3:4": 3 / 4, "2:3": 2 / 3, "1:1": 1, "4:3": 4 / 3, "3:2": 3 / 2, "16:9": 16 / 9 };
 
+const saved = () => (store.settings.higgsfield && typeof store.settings.higgsfield === "object" ? store.settings.higgsfield : {});
 const creds = () => {
-  const id = String(process.env.HF_API_KEY_ID || "").trim(), secret = String(process.env.HF_API_KEY_SECRET || "").trim();
+  const h = saved();
+  const [a, b] = h.keyId && h.keySecret ? [h.keyId, h.keySecret] : [process.env.HF_API_KEY_ID, process.env.HF_API_KEY_SECRET];
+  const id = String(a || "").trim(), secret = String(b || "").trim();
   return id && secret ? `Key ${id}:${secret}` : null;
 };
-const soulId = () => String(process.env.HIGGSFIELD_SOUL_ID || "").trim() || null;
+const soulId = () => String(saved().soulId || process.env.HIGGSFIELD_SOUL_ID || "").trim() || null;
 
 /** The API's nearest shape to the photo's (width over height). */
 export function nearestRatio(aspect) {
@@ -44,14 +51,43 @@ export function nearestRatio(aspect) {
 export function regenStatus() {
   const s = store.shared?.regenTimes || [];
   const avg = s.length ? Math.round(s.reduce((a, b) => a + b, 0) / s.length / 1000) : 45;
+  const h = saved();
   return {
     ready: Boolean(creds() && soulId()),
+    connected: Boolean(h.keyId && h.keySecret && h.soulId), // pasted into the app (part 85), not the space's secrets
     keySet: Boolean(creds()),
     soulSet: Boolean(soulId()),
     etaSeconds: Math.max(15, avg),
-    problem: !creds() ? "Regenerate needs the Higgsfield API key in this space's secrets (HF_API_KEY_ID and HF_API_KEY_SECRET)."
-      : !soulId() ? "Regenerate needs the creator's Soul 2 ID from the Higgsfield API account in this space's secrets (HIGGSFIELD_SOUL_ID)." : null,
+    problem: !creds() ? "Regenerate needs a Higgsfield API key. Connect Higgsfield with the key from console.higgsfield.ai."
+      : !soulId() ? "Regenerate needs her Soul 2 ID from the same Higgsfield API account. Connect Higgsfield to add it." : null,
   };
+}
+
+const TOKEN = /^[\x21-\x7e]{4,300}$/; // a key ID, a secret or a Soul ID: printable, no spaces
+const NO_REQUEST = "00000000-0000-4000-8000-000000000000";
+const refused = (status, message) => Object.assign(new Error(message), { status });
+
+/** Checks the pasted key with Higgsfield, then keeps the key and the Soul 2 ID. Answers the status, never the key. */
+export async function connectHiggsfield(body = {}) {
+  const keyId = String(body.keyId ?? "").trim(), keySecret = String(body.keySecret ?? "").trim(), soul = String(body.soulId ?? "").trim();
+  if (!keyId || !keySecret || !soul) throw refused(400, "Paste all three: the API key ID, its secret and the Soul 2 ID.");
+  if (![keyId, keySecret, soul].every((x) => TOKEN.test(x))) throw refused(400, "That doesn't look like a Higgsfield key. Copy it again from console.higgsfield.ai, with no spaces.");
+  let r;
+  try {
+    r = await fetch(`${API()}/requests/${NO_REQUEST}/status`, { headers: { Authorization: `Key ${keyId}:${keySecret}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(15000) });
+  } catch { throw refused(502, "Higgsfield didn't answer. Try again in a minute."); }
+  if (r.status === 401 || r.status === 403) throw refused(400, "Higgsfield didn't accept that key. Check the key ID and its secret at console.higgsfield.ai.");
+  if (r.status !== 404 && !r.ok) throw refused(502, `Higgsfield answered ${r.status}. Try again in a minute.`);
+  store.settings.higgsfield = { keyId, keySecret, soulId: soul, connectedAt: Date.now() };
+  store.saveSettings();
+  return regenStatus();
+}
+
+export function disconnectHiggsfield() {
+  delete store.settings.higgsfield;
+  store.saveSettings();
+  return regenStatus();
 }
 
 async function hf(path, init = {}) {
@@ -208,6 +244,10 @@ export function registerRegenerate(app) {
     return item;
   };
   app.get("/api/regen/status", (_req, res) => res.json(regenStatus()));
+  app.post("/api/connectors/higgsfield", async (req, res) => {
+    try { res.json(await connectHiggsfield(req.body || {})); } catch (e) { fail(res, e); }
+  });
+  app.delete("/api/connectors/higgsfield", (_req, res) => res.json(disconnectHiggsfield()));
   // Her prompt template (part 74). Her Muse saves it with a bank of choices per blank: { template, bank } or { reset: true }.
   const templateState = () => ({ template: regenTemplate(), slots: slotsOf(regenTemplate()), bank: regenBank(), custom: Boolean(String(store.settings.regenTemplate || "").trim()) });
   app.get("/api/settings/regen-template", (_req, res) => res.json(templateState()));

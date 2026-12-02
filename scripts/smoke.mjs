@@ -278,10 +278,10 @@ try {
     const q = await (await fetch(`${base}/api/quotes`)).json();
     assert(q.quotes.length > 300, `expected 300+ default quotes, got ${q.quotes.length}`);
   });
-  await check("connectors registry lists drive, spotify, instagram, pollen, the songs folder and Symphony with Muse steps", async () => {
+  await check("connectors registry lists drive, spotify, instagram, pollen, Higgsfield, the songs folder and Symphony with Muse steps", async () => {
     const c = await (await fetch(`${base}/api/connectors`)).json();
     const ids = c.connectors.map((x) => x.id).sort().join(",");
-    assert(ids === "google_drive,instagram,pollen,songs,spotify,symphony", `unexpected connectors: ${ids}`);
+    assert(ids === "google_drive,higgsfield,instagram,pollen,songs,spotify,symphony", `unexpected connectors: ${ids}`);
     assert(c.connectors.find((x) => x.id === "songs").claudeSteps.some((t) => t.includes("/api/songs/folder")), "the songs folder steps say how to connect it");
     assert(c.connectors.find((x) => x.id === "symphony").claudeSteps.some((t) => t.includes("/api/connectors/symphony")), "the Symphony steps say how to connect it");
     assert(c.connectors.every((x) => x.claudeSteps.length >= 3), "each connector needs Muse steps");
@@ -4044,9 +4044,62 @@ try {
         COVER_REVIEW_REGEN_POLL_MS: "50", COVER_REVIEW_PHOTO_ORIGINS: hfBase });
       await withCopy(4313, () => {}, async (c) => {
         const st = await c.get("/api/regen/status");
-        assert(st.ready === false && /HF_API_KEY_ID/.test(st.problem), `without the key it says what's missing: ${JSON.stringify(st)}`);
+        assert(st.ready === false && /Connect Higgsfield/.test(st.problem), `without the key it says what's missing, and how: ${JSON.stringify(st)}`);
       });
     } finally { hfServer.close(); }
+  });
+  await check("v1.40 part85 Connect Higgsfield: the owner pastes the API key and her Soul 2 ID once; the key is checked with Higgsfield (no photo made), kept in the app's settings, and never comes back out (call 46, path 2)", async () => {
+    // A stand-in for Higgsfield: a request that doesn't exist answers 404 to a key it knows and 401 to any other.
+    const hf = { checks: [] };
+    const srv = http.createServer((req, res) => {
+      const send = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
+      if (req.method === "GET" && /^\/requests\/[0-9a-f-]{36}\/status$/.test(req.url)) {
+        hf.checks.push(req.headers.authorization);
+        return req.headers.authorization === "Key hf-id-new:hf-secret-new" ? send(404, { detail: "Request not found" }) : send(401, { detail: "Invalid credentials" });
+      }
+      send(500, { detail: "only the key check is expected here" });
+    }).listen(0);
+    await new Promise((r) => srv.once("listening", r));
+    const hfBase = `http://127.0.0.1:${srv.address().port}`;
+    const at = "http://localhost:4316";
+    const send = (body, method = "POST") => fetch(`${at}/api/connectors/higgsfield`, { method, headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+    const settingsOf = (dir) => JSON.parse(readFileSync(join(dir, "settings.json"), "utf8"));
+    try {
+      await withCopy(4316, () => {}, async (c) => {
+        let st = await c.get("/api/regen/status");
+        assert(st.ready === false && st.connected === false && /Connect Higgsfield/.test(st.problem), `not connected, and it says how: ${JSON.stringify(st)}`);
+        const missing = await send({ keyId: "hf-id-new", keySecret: "", soulId: "soul-2-id" });
+        assert(missing.status === 400 && hf.checks.length === 0, "all three are needed, and nothing goes to Higgsfield without them");
+        const spaced = await send({ keyId: "hf id new", keySecret: "hf-secret-new", soulId: "soul-2-id" });
+        assert(spaced.status === 400 && hf.checks.length === 0, "a key ID with spaces in it isn't one");
+        const wrong = await send({ keyId: "hf-id-new", keySecret: "not-the-secret", soulId: "soul-2-id" });
+        const wrongBody = await wrong.json();
+        assert(wrong.status === 400 && /didn't accept/.test(wrongBody.error) && hf.checks.length === 1, `a key Higgsfield refuses isn't kept: ${JSON.stringify(wrongBody)}`);
+        assert(!settingsOf(c.dir).higgsfield && (await c.get("/api/regen/status")).connected === false, "nothing was saved");
+        const ok = await send({ keyId: " hf-id-new ", keySecret: "hf-secret-new", soulId: " soul-2-id" });
+        const okBody = await ok.json();
+        assert(ok.status === 200 && okBody.ready === true && okBody.connected === true && hf.checks[1] === "Key hf-id-new:hf-secret-new", `checked with Higgsfield, then connected: ${JSON.stringify(okBody)}`);
+        const saved = settingsOf(c.dir).higgsfield;
+        assert(saved.keyId === "hf-id-new" && saved.keySecret === "hf-secret-new" && saved.soulId === "soul-2-id", "kept in the app's settings, trimmed");
+        for (const p of ["/api/regen/status", "/api/connectors", "/api/health"]) {
+          const text = await (await fetch(`${at}${p}`)).text();
+          assert(!text.includes("hf-secret-new") && !text.includes("soul-2-id"), `${p} never says the key or the Soul ID`);
+        }
+        assert(!JSON.stringify(okBody).includes("hf-secret-new") && !JSON.stringify(okBody).includes("soul-2-id"), "the connect answer never says them either");
+        const hfList = (await c.get("/api/connectors")).connectors.find((x) => x.id === "higgsfield");
+        assert(hfList && hfList.claudeSteps.some((s) => /never/i.test(s)), "the connectors list tells a Muse how, and never to paste the key anywhere");
+        const off = await (await send({}, "DELETE")).json();
+        assert(off.ready === false && off.connected === false && !settingsOf(c.dir).higgsfield, `Disconnect forgets all three: ${JSON.stringify(off)}`);
+      }, { HIGGSFIELD_API_URL: hfBase });
+      await withCopy(4316, () => {}, async (c) => {
+        // The space's secrets still work on their own, and a pasted key takes over from them.
+        let st = await c.get("/api/regen/status");
+        assert(st.ready === true && st.connected === false, `the secrets alone are enough: ${JSON.stringify(st)}`);
+        const ok = await send({ keyId: "hf-id-new", keySecret: "hf-secret-new", soulId: "soul-2-id" });
+        st = await ok.json();
+        assert(ok.status === 200 && st.ready === true && st.connected === true, `a pasted key takes over: ${JSON.stringify(st)}`);
+      }, { HIGGSFIELD_API_URL: hfBase, HF_API_KEY_ID: "env-id", HF_API_KEY_SECRET: "env-secret", HIGGSFIELD_SOUL_ID: "env-soul" });
+    } finally { srv.close(); }
   });
   await check("v1.40 part65 collage: a layer's photo comes from her upload or a queue cover, and the layers are kept with the edit (Arjang Nov 29 item 29)", async () => {
     const it = await newItem("collage65.png"), other = await newItem("collage65b.png");

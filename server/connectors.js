@@ -59,6 +59,18 @@ export const CONNECTORS = [
     ],
   },
   {
+    id: "higgsfield",
+    name: "Higgsfield (Regenerate, uBee clients only)",
+    required: false,
+    purpose: "Regenerate in the photo editor makes 8 new photos of the creator with Higgsfield Soul 2. It needs an API key from console.higgsfield.ai (the API has its own prepaid balance; a website plan doesn't cover it) and her Soul 2 ID made on that same API account.",
+    env: ["HF_API_KEY_ID", "HF_API_KEY_SECRET", "HIGGSFIELD_SOUL_ID"],
+    claudeSteps: [
+      "Only for uBee clients, once uBee has the API key and her Soul 2 ID. Skip this for everyone else.",
+      "The owner pastes the key ID, its secret and the Soul 2 ID into Connect Higgsfield (the photo editor's Regenerate, or the info sheet). The app checks the key with Higgsfield and keeps all three in data/settings.json. Never ask for them in a chat, and never put them in a file, a commit or a grievance.",
+      "Check GET /api/regen/status: ready is true. It never answers with the key or the Soul ID.",
+    ],
+  },
+  {
     id: "songs",
     name: "Downloaded songs (Symphony)",
     required: false,

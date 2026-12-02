@@ -1511,6 +1511,22 @@ export default function App({ onScreen, onView } = {}) {
       label: s ? `photo ${slide + 1}` : activeSlides.length ? "the cover photo" : "the photo" });
   };
   const closePhotoEditor = () => { setPhotoEditor(null); requestAnimationFrame(() => document.querySelector(".photoEditBtn")?.focus({ preventScroll: true })); };
+  // Connect Higgsfield (1.40.0 part 85, call 46 path 2): the key and her Soul 2 ID go to the app once, from the Regenerate
+  // tool or the info sheet. The answer is Regenerate's status, never the key.
+  const connectHiggsfield = async (body) => {
+    const st = await post("/api/connectors/higgsfield", body);
+    setRegenInfo(st);
+    say(st.ready ? "Higgsfield is connected. Regenerate is ready." : st.problem || "Higgsfield is connected.");
+  };
+  const disconnectHiggsfield = async () => {
+    const st = await api("/api/connectors/higgsfield", { method: "DELETE" });
+    setRegenInfo(st);
+    say("Higgsfield is disconnected. Regenerate needs a key again.");
+  };
+  const openInfo = () => {
+    setInfoOpen(true);
+    api("/api/regen/status").then(setRegenInfo).catch(() => {});
+  };
   // The Photos tool and Reorder (1.40.0 part 63, Arjang Nov 29 item 29): Add opens the carousel's + menu, Remove takes the
   // photo out (a photo with no other home goes back to the queue until she rejects it), Replace puts a queue photo or
   // her own file in its place, and Reorder opens the hold-and-drag reorder. Each closes the editor first.
@@ -2240,7 +2256,7 @@ export default function App({ onScreen, onView } = {}) {
         <main className="review" inert={zoom || remixOpen || addMenu || queuePick || theater || postSheet || reelPick || reorder || photoEditor || replacePick || regenPick || washAsk ? true : undefined}>
           <CoverHeader list={list} count={counts?.[list] ?? items.length} position={index + 1} total={items.length}
             canUndo={history.current.canUndo()} canRedo={history.current.canRedo()} locked={Boolean(draft)} away={playerUp || Boolean(composing)}
-            onBack={showLibrary} onInfo={() => setInfoOpen(true)} onSearch={() => setSearchOpen(true)} onUndo={() => step("undo")} onRedo={() => step("redo")} onNav={goPlace} />
+            onBack={showLibrary} onInfo={openInfo} onSearch={() => setSearchOpen(true)} onUndo={() => step("undo")} onRedo={() => step("redo")} onNav={goPlace} />
           {!current ? (
             loadError?.items ? (
             <div className="emptyCover">{loadErrorBar}</div>
@@ -2322,7 +2338,7 @@ export default function App({ onScreen, onView } = {}) {
         </main>
         {photoEditor && (
           <PhotoEditor key={`${photoEditor.itemId}-${photoEditor.at}`} sourceUrl={photoEditor.sourceUrl} initial={photoEditor.initial} label={photoEditor.label}
-            onCancel={closePhotoEditor} onSave={savePhotoEdit} onMedia={photoMedia} onRegen={startRegen} onCollage={collagePhoto}
+            onCancel={closePhotoEditor} onSave={savePhotoEdit} onMedia={photoMedia} onRegen={startRegen} onCollage={collagePhoto} onConnectHiggsfield={connectHiggsfield}
             regen={regenInfo && { ...regenInfo, running: current?.regen?.status === "running", prompt: current?.regen?.ask || current?.description || "" }}
             carousel={{ count: activeSlides.length, isCover: photoEditor.at === null,
               canRemove: photoEditor.at !== null || (activeSlides.length > 0 && activeSlides[0].mediaType !== "video"),
@@ -2386,6 +2402,7 @@ export default function App({ onScreen, onView } = {}) {
             await load();
           })}
           onConnectPollen={async (code) => { await post("/api/connectors/pollen", { code }); await load(); }}
+          regen={regenInfo} onConnectHiggsfield={connectHiggsfield} onDisconnectHiggsfield={disconnectHiggsfield}
           onQuizDecide={(text, keep) => attempt(async () => { await post("/api/quiz/decide", { text, keep }); await load(); })}
           onConnectQuotes={(raw) => attempt(async () => {
             const quotes = raw.split("\n").map((s) => s.trim()).filter(Boolean);

@@ -126,6 +126,15 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: Connect Higgsfield for Regenerate (part 85, call 46 path 2, Rose #2442)
+
+| Piece | What a port needs |
+| --- | --- |
+| The action | `POST /api/connectors/higgsfield` with `{ keyId, keySecret, soulId }`, each trimmed. All three are needed, each 4 to 300 printable characters with no spaces, or it answers 400 with the reason. It checks the key with Higgsfield before keeping anything: `GET {HIGGSFIELD_API_URL or https://api.higgsfield.ai}/requests/00000000-0000-4000-8000-000000000000/status` with `Authorization: Key <keyId>:<keySecret>`. 404 (no such request) means the key works; 401 or 403 is refused (400 "Higgsfield didn't accept that key..."); anything else, or no answer in 15 s, is 502 and nothing is kept. No photo is made and nothing is spent. Then `settings.higgsfield = { keyId, keySecret, soulId, connectedAt }`, and it answers Regenerate's status. `DELETE /api/connectors/higgsfield` forgets all three. In the space this is the `higgsfield` settings row, which its settings export already redacts. |
+| Where Regenerate reads them | `creds()` and `soulId()` take the saved key and Soul ID first, then the secrets (`HF_API_KEY_ID`, `HF_API_KEY_SECRET`, `HIGGSFIELD_SOUL_ID`). `regenStatus()` adds `connected` (all three saved), and its problems now say Connect Higgsfield. No endpoint answers with the key or the Soul ID: the smoke test checks `/api/regen/status`, the connect answer, `/api/connectors` and `/api/health`. |
+| The form | New `HiggsfieldConnect.jsx`: three fields (API key ID; API key secret, a password field; Soul 2 ID), a hint, and Connect Higgsfield ("Checking the key" while it waits; a refusal shows under it). The photo editor's Regenerate shows it `compact` (no hint: the problem line above it says what's missing) until Regenerate is ready (`onConnectHiggsfield`); then the prompt and Make 8 as before. The info sheet has a new Regenerate section (opening the info sheet reads `/api/regen/status`): the same form, or once connected, a line saying so and Disconnect Higgsfield (a second tap confirms, in red). With only the secrets set, it says Regenerate is ready. |
+| Connectors list | A `higgsfield` entry: uBee clients only; the owner pastes the three into Connect Higgsfield, never in a chat, a file, a commit or a grievance; then `GET /api/regen/status` reads ready. |
+
 ### Covers: the photo editor's Cover, the bee menu's ends, the song's name scrolls, and holding the photo never stops the page (part 84, Arjang Dec 2)
 
 | Piece | What a port needs |

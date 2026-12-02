@@ -625,6 +625,12 @@ textarea.field { resize: vertical; }
 .infoBlock ul { margin: 6px 0 10px; padding-left: 18px; }
 .stackBtns { display: grid; gap: 8px; }
 .inlineForm { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+/* Connect Higgsfield (1.40.0 part 85): the key ID, its secret and the Soul 2 ID, one per line, then Connect. */
+.hfConnect { display: grid; gap: 8px; }
+.hfConnect .hint, .hfConnect .problem { margin: 0; }
+.hfConnect .secondaryBtn { justify-self: start; }
+.hfConnect.compact .field { padding: 10px 12px; border-radius: 12px; font-size: 16px; }
+.secondaryBtn.danger { border-color: var(--red); color: var(--red); }
 .inlineForm .field { flex: 1 1 180px; }
 .quizQuote { margin: 10px 0 12px; color: #fff !important; font-size: 20px !important; line-height: 1.35 !important; }
 .toast { position: fixed; left: 50%; bottom: calc(var(--host-bar) + 20px + env(safe-area-inset-bottom)); z-index: 90; max-width: calc(100% - 32px); padding: 12px 18px; border-radius: 999px;

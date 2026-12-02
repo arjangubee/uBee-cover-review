@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import Icon from "./icons.jsx";
 import { loadImage } from "./CoverCanvas.jsx";
 import { COLLAGE_MAX, DEFAULT_EDIT, FILTERS, FULL, RATIOS, applyFilter, bakePhoto, cleanEdit, dragCrop, dragLayer, fitRatio, isPlain, layerHeight, mirrorEdit, newLayer, ratioValue, rotateEdit, turned } from "./photoEdit.js";
+import HiggsfieldConnect from "./HiggsfieldConnect.jsx";
 
 // The photo editor (1.40.0 part 62, Arjang Nov 29 item 29): the tool row left of the pencil opens it on the photo she's
 // on, the cover's own photo or a carousel photo. Crop dims the rest of the photo and has sides and corners to drag, with
@@ -28,9 +29,11 @@ const PREVIEW_SIDE = 1600;
 // Replace (from the queue, or a file), Reorder and Cover (part 84: this photo becomes the cover); they act on the carousel,
 // so they wait until her photo edit is saved or reset.
 // regen (part 64): { ready, problem, etaSeconds, running, prompt } and onRegen(words, aspect, onStage) start 8 new photos.
+// Until it's ready, onConnectHiggsfield({ keyId, keySecret, soulId }) connects it right there (part 85).
 // Part 74: she writes it in her own words, and her prompt template fills in the blanks; onStage names the step.
 // onCollage(kind, file) (part 65): "queue" or "file", answers the new layer's photo address, or null.
-export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSave, carousel = null, onMedia = null, regen = null, onRegen = null, onCollage = null }) {
+export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSave, carousel = null, onMedia = null, regen = null, onRegen = null, onCollage = null,
+  onConnectHiggsfield = null }) {
   const [img, setImg] = useState(null);
   const [failed, setFailed] = useState(false);
   const [edit, setEdit] = useState(() => cleanEdit({ ...DEFAULT_EDIT, ...(initial || {}) }));
@@ -346,7 +349,13 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
             )}
           </div>
         )}
-        {tool === "regen" && (
+        {tool === "regen" && regen && !regen.ready && onConnectHiggsfield && (
+          <div className="peRegen">
+            <p className="hint">{regen.problem}</p>
+            <HiggsfieldConnect compact onConnect={onConnectHiggsfield} />
+          </div>
+        )}
+        {tool === "regen" && !(regen && !regen.ready && onConnectHiggsfield) && (
           <form className="peRegen" onSubmit={async (e) => {
             e.preventDefault();
             if (!onRegen || sending || !regen?.ready || regen.running || prompt.trim().length < 3) return;

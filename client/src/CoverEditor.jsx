@@ -172,6 +172,17 @@ export default function CoverEditor({
   ) : null;
   // On a carousel photo with no text yet, the color section shows on its own, on Background (part 72).
   const titleOf = (kind) => (kind === "custom" ? "Custom Colors" : kind === "bg" ? "Background Color" : "Text Color");
+  // A section title that locks a Randomize setting, the way a slider's name does (part 87).
+  const lockTitle = (key, label) => {
+    if (!onLock || !randomLocks) return <span className="fieldLabel" aria-live="polite">{label}</span>;
+    const locked = Boolean(randomLocks[key]);
+    return (
+      <button type="button" className={locked ? "fieldLabel lockLabel locked" : "fieldLabel lockLabel"} aria-pressed={locked}
+        aria-label={`${label}: ${locked ? "locked for Randomize. Tap to unlock" : "tap to lock it for Randomize"}`} onClick={() => onLock(key, !locked)}>
+        {label}<span className="sliderLock" aria-hidden="true"><Icon name={locked ? "lock" : "unlock"} size={11} /></span>
+      </button>
+    );
+  };
   const tools = (
     <>
       {/* The far-left picker opens on the color wheel (1.26.0, Arjang #1092). */}
@@ -240,7 +251,9 @@ export default function CoverEditor({
   const colorSection = (
     <div className="colorPages">
       <div className="colorPageHead">
-        <span className="fieldLabel" aria-live="polite">{titleOf(shown)}</span>
+        {/* Text Color and Background Color lock at their titles, like the sliders (part 87, Arjang Dec 2, 1:44 PM). */}
+        {shown === "text" ? lockTitle("color", "Text Color") : shown === "bg" ? lockTitle("background", "Background Color")
+          : <span className="fieldLabel" aria-live="polite">{titleOf(shown)}</span>}
         {shown === "custom" && savedColors.length > 0 && hasBox && (removing
           ? <button type="button" className="linkBtn deckLink" onClick={() => setRemoving(false)}>Done</button>
           : <button type="button" className="linkBtn muted deckLink" onClick={() => setRemoving(true)}>Remove colors</button>)}
@@ -387,9 +400,6 @@ export default function CoverEditor({
 
       </>)}
 
-      <label className="fieldLabel" htmlFor="noteField">Note for the next revision</label>
-      <textarea id="noteField" className="field" rows={2} value={draft.note || ""} placeholder="Say it how you would say it"
-        onChange={(e) => setItem({ note: e.target.value })} />
     </section>
   );
 }

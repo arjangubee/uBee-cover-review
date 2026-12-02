@@ -126,6 +126,21 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the swipe row, Trash on one photo, Randomize and the color locks (part 87, Arjang Dec 2, 1:44 PM)
+
+| Piece | What a port needs |
+| --- | --- |
+| Right swipe | Approves at once, like the heart. The Single, Carousel or Reel question (`FormatMenu`, `formatAsk`) is gone. |
+| The swipe row | Rewind left the row (Undo up top takes a swipe back; the empty queue's "Bring back the last cover you rejected" stays). Randomize is the biggest button: `--hero` (54 to 68 px), a 2 px chartreuse ring, a chartreuse dice at 30 px, a soft shadow under it. |
+| Trash on a carousel | `onTrash` (was `onBurn`) with `trashLabel`. In Post view on a cover with carousel photos, Trash trashes only the photo on screen, one Undo step: a carousel photo leaves (`slide: removed`), or the cover's photo is swapped for the next photo, as Remove on the cover does (a video next: it says to Reorder first). Each step carries `trash: { mediaUrls, on }`, sent after the slide change: `POST /api/items/:id/photos/trash` (new). On: each photo the cover no longer has is marked `trashed` in its `photoLog` (part 63's return skips it, so it never comes back to the queue); a photo picked from another queued cover sends that cover to rejected too (`trashedFrom`, `trashedUrl`, and `trashedWas` so Undo puts it back in the queue); one from an approved cover leaves it alone; a copy part 63 already put back is rejected; a photo with no other home becomes a rejected cover of its own. Off (Undo): the mark comes off, a cover with `trashedWas` goes back to the queue, a made copy is deleted. Answers `{ item, trashed: [{ id, imageUrl }], restored: [ids] }`; the page drops trashed covers from the list and reloads when one is restored. No carousel photos, or Reel view: the whole cover, as before. |
+| Randomize and justify | The font and weight are drawn first (`drawLook`), loaded, and the layout is measured in them (`measureIn`), in all four Randomize paths. They were drawn after the layout, so a new font drew up to 5% wider or narrower than its layout and a justified block spread to a width meant for another font. With Placement locked, the layout keeps the block's width too (`keepsFor` passes `width`; `editorialLayout` takes `width` in percent as the column). |
+| Background color | A new lock, `background`, in the Randomize menu and at the Background Color title, locked by default (`LOCK_DEFAULTS`), since Randomize never changed bars. Unlocked, Randomize on a carousel photo that shows bars (`barsOn`) also sets that photo's bar color (`slideBars`, the same step) from `randomBarColor` in houseColor.js: black about 2 in 5, white 1 in 5, else a deep or soft shade of the photo's own hue. |
+| Color titles | Text Color and Background Color lock at their titles, like a slider's name (`lockTitle`, `.lockLabel`): `color` and `background`. |
+| Hot Fuchsia | The palette's last color is Hot Fuchsia `#FE0956` again (server/brand.js `PALETTE`, houseColor.js `HOUSE`). Covers already in `#E94151` keep it. |
+| The pencil editor | The "Note for the next revision" field is gone; the note row under the cover stays. |
+| One line under the note | `.noteRow + .rateQuality { border-top: 0 }`. |
+| Post Now on the Reel | The Reel row has Post Now too (`reelNow`). Server: `schedule-post` takes `reel: { now: true, trial }`; it skips the time check and `submitFormat` times it now, as for the post. |
+
 ### Covers: the grid's look, kept (part 86, Arjang Dec 2, 11:47 AM)
 
 His report: the Queue grid's text (narrow, set to one side) is what he wants posted, and tapping a cover showed it

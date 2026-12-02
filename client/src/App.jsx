@@ -7,7 +7,7 @@ import ZoomView from "./ZoomView.jsx";
 import PhotoEditor from "./PhotoEditor.jsx";
 import { RegenBeacon, RegenPicker, WashAsk } from "./RegenParts.jsx";
 import { imageUrlFor, loadImage } from "./CoverCanvas.jsx";
-import { NEVER_START, photoTone, pickHouseColor, randomTextColor, seeded } from "./houseColor.js";
+import { NEVER_START, photoTone, pickHouseColor, randomBarColor, randomTextColor, seeded } from "./houseColor.js";
 import { coverFrameAspect, editorialLayout, seededRand } from "./editorialLayout.js";
 import CoverStage from "./CoverStage.jsx";
 import { CoverHeader, ModeSwitch, SongRow } from "./CoverTop.jsx";
@@ -19,7 +19,7 @@ import { COMPOSE_HOLD_LOCKS, ComposeBar, TMenu } from "./Composer.jsx";
 import LibraryView from "./LibraryView.jsx";
 import QuickSort from "./QuickSort.jsx";
 import RemixSheet from "./RemixSheet.jsx";
-import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu, FormatMenu } from "./QueuePicker.jsx";
+import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu } from "./QueuePicker.jsx";
 import ReorderTheater from "./ReorderTheater.jsx";
 import FolderSheet from "./FolderSheet.jsx";
 import ShuffleTheater from "./ShuffleTheater.jsx";
@@ -115,7 +115,6 @@ export default function App({ onScreen, onView } = {}) {
   const [coverMinus, setCoverMinus] = useState(false); // the minus on the cover asks: remove or reorder (1.40.0 part 38)
   const [reorder, setReorder] = useState(false); // the hold-and-drag reorder (1.40.0 part 38)
   const [reelPick, setReelPick] = useState(false); // New Reel's picker (1.40.0 part 44)
-  const [formatAsk, setFormatAsk] = useState(false); // Single, Carousel or Reel, asked by a right swipe (1.40.0 part 45)
   const [folderEdit, setFolderEdit] = useState(null); // a folder sheet: { folder } to edit, { folder: null } for a new one (part 50)
   // The reel's safe zone in Story view (1.40.0 part 43): on or off, and how strong, kept on this device.
   const [reelSafe, setReelSafeNow] = useState(() => {
@@ -507,7 +506,8 @@ export default function App({ onScreen, onView } = {}) {
   // Randomize never changed them. A lock she sets from the composer (a value set in Height, Weight or Glass, a hold on Color,
   // a hold on its Randomize) lands here too, so it holds on every slide and cover until she unlocks it in the menu.
   const LOCK_KEY = "cr-randomize-locks";
-  const LOCK_DEFAULTS = { color: true, font: true, weight: true, glass: true };
+  // Background color (part 87) starts locked too: Randomize never changed a photo's bars before.
+  const LOCK_DEFAULTS = { color: true, font: true, weight: true, glass: true, background: true };
   const [lockSaved, setLockSaved] = useState(() => {
     try { const v = JSON.parse(localStorage.getItem(LOCK_KEY) || "{}"); return v && typeof v === "object" ? v : {}; } catch { return {}; }
   });
@@ -524,17 +524,31 @@ export default function App({ onScreen, onView } = {}) {
   // A new layout with her locks: what's locked keeps her value; an unlocked font or weight is drawn at random too.
   // Part 77: Placement keeps where the text sits and how wide it runs; Blur and glass, when unlocked, draws a blur of 0 to 3
   // px at full opacity.
-  const withLocks = (patch, was, lk = locks) => {
+  // chosen: the font and weight drawLook picked before the layout (part 87), so the text was measured in them.
+  const withLocks = (patch, was, lk = locks, chosen = null) => {
     const p = { ...patch };
     if (lk.placement) for (const k of ["horizontalPosition", "verticalPosition", "textWidth", "widthScale"]) p[k] = was[k];
     if (lk.size) { p.fontSize = was.fontSize; p.lineCount = was.lineCount; }
     if (lk.align) p.textAlign = was.textAlign;
     if (lk.height) { p.heightScale = was.heightScale; p.textHeight = was.textHeight; }
     if (lk.stroke) p.textStroke = was.textStroke; // the Stroke slider's lock (part 82)
-    if (!lk.font && (palette.fonts || []).length) p.textFont = palette.fonts[Math.floor(Math.random() * palette.fonts.length)];
-    if (!lk.weight) p.fontWeight = [400, 500, 700][Math.floor(Math.random() * 3)];
+    const drawn = chosen || drawLook(was, lk);
+    if (!lk.font && drawn.textFont) p.textFont = drawn.textFont;
+    if (!lk.weight && drawn.fontWeight) p.fontWeight = drawn.fontWeight;
     if (!lk.glass) { p.textBlur = Math.floor(Math.random() * 4); p.opacity = 100; }
     return p;
+  };
+  // The font and weight a Randomize draws (part 87, Arjang Dec 2, 1:44 PM: justify didn't hold up after Randomize). They
+  // were drawn after the layout, which was measured in the old font, so a new font drew wider or narrower than its
+  // layout, and a justified block spread to a width meant for another font. Now they're drawn first and laid out in.
+  const drawLook = (was, lk = locks) => ({
+    textFont: !lk.font && (palette.fonts || []).length ? palette.fonts[Math.floor(Math.random() * palette.fonts.length)] : was.textFont,
+    fontWeight: !lk.weight ? [400, 500, 700][Math.floor(Math.random() * 3)] : was.fontWeight,
+  });
+  // A measure in the font and weight a box draws in, once they're loaded (part 87).
+  const measureIn = async (box) => {
+    await ensureFonts({ ...box, quote: box.quote || "Aa", showQuote: true }).catch(() => {});
+    return canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
   };
   // The height a locked Height keeps, so the layout is drawn for it (part 75's rule, for every Randomize since part 77).
   const keptHeight = (box, lk = locks) => (lk.height ? Number(box.heightScale) || null : null);
@@ -592,6 +606,18 @@ export default function App({ onScreen, onView } = {}) {
     if (ch.remix) item = (await post(`/api/items/${itemId}/remix-fields`, { fields: ch.remix })).item; // a remix on the spot (1.21.0)
     if (ch.slide) item = (await post(`/api/items/${itemId}/slides/${ch.slide.at}/${ch.slide.state === "removed" ? "remove" : "restore"}`)).item;
     for (const sl of ch.slides || []) item = (await post(`/api/items/${itemId}/slides/${sl.at}/${sl.state === "removed" ? "remove" : "restore"}`)).item; // 1.37.0
+    if (ch.trash) { // a trashed photo (part 87), after it left the cover: another queued cover of that photo leaves the list too
+      const r = await post(`/api/items/${itemId}/photos/trash`, ch.trash);
+      item = r.item;
+      const gone = new Set((r.trashed || []).map((t) => t.id).filter((id) => id !== itemId));
+      if (gone.size) { // the cover on screen keeps its place
+        const next = itemsNow.current.filter((i) => !gone.has(i.id));
+        setItems(next);
+        const at = next.findIndex((i) => i.id === itemId);
+        if (at >= 0) setIndex(at);
+      }
+      if ((r.restored || []).length) await load({ keep: true });
+    }
     if (ch.arrange) item = (await post(`/api/items/${itemId}/slides/arrange`, { ats: ch.arrange })).item; // Reorder (1.40.0 part 38)
     if (ch.slideFit) item = (await post(`/api/items/${itemId}/slides/${ch.slideFit.at}/fit`, { fit: ch.slideFit.fit })).item; // 1.40.0 part 39
     if (ch.slideBars) item = (await post(`/api/items/${itemId}/slide-bars`, { bars: ch.slideBars })).item; // a photo's own background (part 72)
@@ -684,18 +710,15 @@ export default function App({ onScreen, onView } = {}) {
   // heart and X buttons, which send the card off the same way. The card leaves the list the moment it flies, and its
   // decision goes to the server behind it, with a note she typed but didn't post, as one step for Undo up top. One that
   // fails comes back with a toast. Rewind takes back her last swipe in this list and flies the card back in.
-  // 1.40.0 part 45 (Arjang #1915): in the queue a left swipe (and the X) skips; Burn sends a cover to the rejected pile; and
-  // a right swipe on a cover with no format picked yet asks what it is first: Single, Carousel or Reel. Single approves it.
-  // Carousel and Reel open their pickers, and once it has photos, the next right swipe approves it.
+  // 1.40.0 part 45 (Arjang #1915): in the queue a left swipe (and the X) skips, and Burn (Trash since part 87) sends a
+  // cover to the rejected pile. A right swipe asked Single, Carousel or Reel first until part 87 (Arjang Dec 2, 1:44 PM):
+  // now it approves at once, like the heart.
   const burnAt = useRef(0); // when Burn was tapped: the left flight that follows rejects instead of skipping
-  const singleAt = useRef(0); // when Single was picked: the right flight that follows approves
-  const hasFormat = (it) => (it?.slides || []).some((sl) => !sl.deletedAt);
   const canSwipe = (dir) => {
     if (!current || busy || draft || enterFrom) return false;
     const burning = dir < 0 && Date.now() - burnAt.current < 2500;
     if (list === "queue" && dir < 0 && !burning) return true; // a skip
     if (current.status === (dir > 0 ? "approved" : "rejected")) { say(dir > 0 ? "Already approved." : "Already passed."); return false; }
-    if (dir > 0 && list === "queue" && !hasFormat(current) && Date.now() - singleAt.current > 2500) { setFormatAsk(true); return false; }
     return true;
   };
   function settle() {
@@ -705,7 +728,6 @@ export default function App({ onScreen, onView } = {}) {
   function commitSwipe(dir, id) {
     const burning = dir < 0 && Date.now() - burnAt.current < 2500;
     burnAt.current = 0;
-    if (dir > 0) singleAt.current = 0;
     if (dir < 0 && !burning && list === "queue") return skipCover(id);
     const item = itemsNow.current.find((i) => i.id === id);
     const decision = dir > 0 ? "approved" : "rejected";
@@ -753,7 +775,6 @@ export default function App({ onScreen, onView } = {}) {
   // Passed is empty. So the button works whenever Passed has a cover, and says so when it has none.
   const rewindable = () => [...swipes.current].reverse().find((e) => history.current.includes(e)) || null;
   const passedCount = status?.counts?.rejected ?? 0;
-  const canRewind = Boolean(rewindable()) || passedCount > 0;
   const rewinding = useRef(false);
   async function rewindSkip(entry) {
     rewinding.current = true;
@@ -828,7 +849,7 @@ export default function App({ onScreen, onView } = {}) {
   }, [enterFrom]);
   const flyCard = (dir) => { stageApi.current?.fly(dir); };
   // Something open over the cover: the arrow keys and a trackpad's swipe (1.39.0) leave the deck alone.
-  const overlayOpen = Boolean(draft || zoom || infoOpen || sheet || remixOpen || addMenu || queuePick || theater || dlMenu || postSheet || reelPick || reorder || coverMinus || formatAsk || photoEditor || replacePick || regenPick || washAsk);
+  const overlayOpen = Boolean(draft || zoom || infoOpen || sheet || remixOpen || addMenu || queuePick || theater || dlMenu || postSheet || reelPick || reorder || coverMinus || photoEditor || replacePick || regenPick || washAsk);
   const swipe = view === "cover" && current ? {
     onSwipe: commitSwipe, canSend: canSwipe, onIntent: setIntent, enterFrom, onEntered: () => setEnterFrom(null), wheelOff: overlayOpen,
   } : null;
@@ -865,7 +886,35 @@ export default function App({ onScreen, onView } = {}) {
   }
   const skip = () => { if (current && !busy && current.status === "queue") flyCard(-1); };
   const burn = () => { if (!current || busy) return; burnAt.current = Date.now(); flyCard(-1); };
-  const pickSingle = () => { setFormatAsk(false); singleAt.current = Date.now(); requestAnimationFrame(() => flyCard(1)); };
+  // Trash in the swipe row (part 87, Arjang Dec 2, 1:44 PM): on a carousel, only the photo on screen goes to the rejected
+  // pile, the cover's own photo included (the next photo becomes the cover, and the text stays). The photo never comes
+  // back to the queue. Without carousel photos it's the whole cover, as before. Each is one step for Undo.
+  const trashHere = () => {
+    if (!current || busy) return;
+    if (story || !activeSlides.length) { burn(); return; }
+    if (slide > 0) trashSlide(activeSlides[slide - 1]); else trashCoverPhoto();
+  };
+  const photoUrls = (p) => [p.mediaUrl || p.imageUrl, p.photoEdit?.source].filter(Boolean); // an edited photo's original goes too
+  const trashSlide = (s) => attempt(async () => {
+    if (!s) return;
+    const trash = { mediaUrls: photoUrls(s) };
+    await record("Trash photo", current.id, { slide: { at: s.at, state: "active" }, trash: { ...trash, on: false } },
+      { slide: { at: s.at, state: "removed" }, trash: { ...trash, on: true } });
+    setSlide((n) => Math.max(0, n - 1));
+    say("Photo trashed. The rest of the carousel stays.");
+  });
+  const trashCoverPhoto = () => attempt(async () => {
+    const next = activeSlides[0];
+    if (!next) return;
+    if (next.mediaType === "video") { say("The next one is a video, and a video can't be the cover. Move a photo up with Reorder first."); return; }
+    const trash = { mediaUrls: photoUrls(current) };
+    const mosaics = current.imageEdit?.mosaics || [];
+    const before = { photos: [{ mediaUrl: current.imageUrl }], slide: { at: next.at, state: "active" }, trash: { ...trash, on: false }, ...(mosaics.length ? { imageEdit: { mosaics } } : {}) };
+    const after = { photos: [{ mediaUrl: next.mediaUrl }], slide: { at: next.at, state: "removed" }, trash: { ...trash, on: true }, ...(mosaics.length ? { imageEdit: { mosaics: [] } } : {}) };
+    await record("Trash cover photo", current.id, before, after);
+    setSlide(0);
+    say("The cover photo is trashed. The next photo is the cover now, and the text stayed.");
+  });
   // The remix menu (1.17.0; Rose #796 and #797, Quill #798). Since 1.21.0 (Big Edit item 16) Submit remixes the cover she's
   // on, right away, as one step for Undo. One that can't pick changes nothing, and the sheet stays open to say why.
   // A remix a page from before 1.21.0 started is still made in the background: once it's done, the page puts it right
@@ -1177,6 +1226,7 @@ export default function App({ onScreen, onView } = {}) {
     heightScale: keptHeight(box, lk),
     size: lk.size ? { fontSize: Number(box.fontSize), lineCount: Number(box.lineCount) } : null,
     at: lk.placement ? { h: Number(box.horizontalPosition), v: Number(box.verticalPosition) } : null,
+    width: lk.placement ? Number(box.textWidth) || null : null, // part 87: Placement keeps how wide it is too
     align: lk.align ? box.textAlign || null : null,
   });
   const randomize = () => attempt(async () => {
@@ -1194,35 +1244,55 @@ export default function App({ onScreen, onView } = {}) {
     const img = await loadImage(imageUrlFor(c));
     const drawn = withLook(src, look);
     const box = effectiveStyle(drawn);
-    const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
+    const chosen = drawLook(box); // part 87: the new font and weight first, so the layout is measured in them
+    const measure = await measureIn(effectiveStyle(withLook({ ...src, ...chosen }, look)));
     const aspect = coverFrameAspect(img.naturalWidth / img.naturalHeight, hasCarousel(c));
     const laid = editorialLayout(src.quote || "", aspect, measure, Math.random, keepsFor(box));
     if (!laid) { say("This cover has no quote to randomize."); return; }
-    const patch = withLocks(laid, box); // part 68: her locks
+    const patch = withLocks(laid, box, locks, chosen); // part 68: her locks
     if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(imageUrlFor(c), box).catch(() => null));
     const before = { style: pickStyle(drawn, Object.keys(patch)) }, after = { style: patch };
     await record("Randomize", c.id, own ? toReelSide(before) : before, own ? toReelSide(after) : after);
   }).finally(refocusRandomize);
   // A carousel photo's own text boxes, each laid out anew on that photo (inside its bars when it has them) with her
   // locks; the cover and the other photos stay as they are. One step for Undo.
+  // Part 87 (Arjang Dec 2, 1:44 PM): a photo with bars gets a new background color too, unless Background color is locked.
   async function randomizePhoto(c, onPhoto) {
     if (onPhoto.mediaType === "video") { say("Text goes on photos. This one is a video."); return; }
-    if (onPhoto.textOff) { say("This photo's text is hidden. Show it from the T menu first."); return; }
     const was = c.extraTexts || [];
-    const here = was.map((b, i) => [b, i]).filter(([b]) => b.slide === onPhoto.at && String(b.quote || "").trim());
-    if (!here.length) { say("This photo has no text to randomize. Add some from the T menu."); return; }
+    const here = onPhoto.textOff ? [] : was.map((b, i) => [b, i]).filter(([b]) => b.slide === onPhoto.at && String(b.quote || "").trim());
+    const bars = !locks.background && (await barsOn(c, onPhoto.at).catch(() => false));
+    if (!here.length && !bars) {
+      say(onPhoto.textOff ? "This photo's text is hidden. Show it from the T menu first." : "This photo has no text to randomize. Add some from the T menu.");
+      return;
+    }
+    const before = {}, after = {};
+    if (bars) {
+      const hex = randomBarColor(Math.random, await photoTone(onPhoto.mediaUrl, { verticalPosition: 50 }).catch(() => null));
+      before.slideBars = [{ at: onPhoto.at, color: (c.slides || [])[onPhoto.at]?.barColor || null }];
+      after.slideBars = [{ at: onPhoto.at, color: hex }];
+    }
+    if (!here.length) { await record("Randomize this photo", c.id, before, after); return; }
     const next = [...was];
     for (const [b, i] of here) {
       const font = slideFont(c, b);
       const box = withDefaults(font ? { ...b, textFont: font } : b); // as it draws: a box that follows the cover's font (part 72)
-      const { laid, toneUrl } = await layoutFor(c, onPhoto.at, b.quote, box, keepsFor(box));
+      const chosen = drawLook(box); // part 87: measured in the font and weight it will draw in
+      const { laid, toneUrl } = await layoutFor(c, onPhoto.at, b.quote, { ...box, ...chosen }, keepsFor(box));
       if (!laid) continue;
-      const patch = withLocks(laid, box);
+      const patch = withLocks(laid, box, locks, chosen);
       if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(toneUrl, box).catch(() => null));
       if (patch.textFont && patch.textFont !== box.textFont) patch.fontSet = true; // a drawn font is this box's own
       next[i] = { ...b, ...patch };
     }
-    await record("Randomize this photo", c.id, { style: { extraTexts: was } }, { style: { extraTexts: next } });
+    await record("Randomize this photo", c.id, { ...before, style: { extraTexts: was } }, { ...after, style: { extraTexts: next } });
+  }
+  // Whether a carousel photo shows bars (part 87): its frame and fit, as the editor and the post draw it.
+  async function barsOn(d, at) {
+    const sl = (d.slides || [])[at];
+    if (!sl || sl.mediaType === "video") return false;
+    const [coverImg, img] = await Promise.all([loadImage(imageUrlFor(d)), loadImage(sl.mediaUrl)]);
+    return Boolean(carouselPlace(d, sl, { w: coverImg.naturalWidth, h: coverImg.naturalHeight }, { w: img.naturalWidth, h: img.naturalHeight })?.bars);
   }
   // Save Color (1.35.0): the wheel's color joins her Custom colors. Remove takes one off; covers that use it keep it.
   const saveColor = (hex) => attempt(async () => {
@@ -1876,7 +1946,7 @@ export default function App({ onScreen, onView } = {}) {
       if (place?.bars) photo = { x: place.bars.x, y: place.bars.y, w: place.bars.w, h: place.bars.h };
       toneUrl = sl.mediaUrl;
     }
-    const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
+    const measure = await measureIn({ ...box, quote: String(text || "") }); // part 87: in the font it draws in, once loaded
     return { laid: editorialLayout(String(text || ""), aspect, measure, Math.random, { ...keeps, photo }), toneUrl }; // keeps: keepsFor (part 80)
   }
   const randomizeDraft = () => attempt(async () => {
@@ -1884,9 +1954,10 @@ export default function App({ onScreen, onView } = {}) {
     const isMain = activeBox === -1;
     const box = withDefaults(isMain ? draft : draft.extraTexts[activeBox] || {});
     const text = isMain ? String(draft.quote || "") : String(box.quote || "");
-    const { laid, toneUrl } = await layoutFor(draft, editSlide, text, box, keepsFor(box));
+    const chosen = drawLook(box); // part 87: measured in the font and weight it will draw in
+    const { laid, toneUrl } = await layoutFor(draft, editSlide, text, { ...box, ...chosen }, keepsFor(box));
     if (!laid) return;
-    const patch = withLocks(laid, box); // part 68: her locks
+    const patch = withLocks(laid, box, locks, chosen); // part 68: her locks
     if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(toneUrl, box).catch(() => null));
     setBox(patch);
   });
@@ -1988,15 +2059,17 @@ export default function App({ onScreen, onView } = {}) {
     const text = isMain ? d.quote : raw.quote;
     if (!String(text || "").trim()) { say("Type a few words first."); return; }
     const held = Object.fromEntries(Object.entries(lockSavedRef.current).filter(([, on]) => on === true));
-    const { laid, toneUrl } = await layoutFor(d, editSlide, text, box, keepsFor(box, held)); // laid out around what she locked
+    const pressed = Boolean(composingRef.current?.pressed);
+    const lk = pressed ? { ...held, font: true, weight: true, glass: true } : held; // after a button, the look stays: only the layout moves
+    const chosen = drawLook(box, lk); // part 87: measured in the font and weight it will draw in
+    const { laid, toneUrl } = await layoutFor(d, editSlide, text, { ...box, ...chosen }, keepsFor(box, held)); // laid out around what she locked
     if (!laid) return;
     let patch;
-    if (composingRef.current?.pressed) {
+    if (pressed) {
       const { horizontalPosition, verticalPosition, textWidth, widthScale, layoutV, lineCount, textAlign, heightScale } = laid;
-      patch = withLocks({ horizontalPosition, verticalPosition, textWidth, widthScale, layoutV, lineCount, textAlign, heightScale }, box,
-        { ...held, font: true, weight: true, glass: true }); // after a button, the look stays: only the layout moves
+      patch = withLocks({ horizontalPosition, verticalPosition, textWidth, widthScale, layoutV, lineCount, textAlign, heightScale }, box, lk, chosen);
     } else {
-      patch = withLocks({ ...laid }, box, held); // an unlocked font, weight, and blur and glass are drawn here too
+      patch = withLocks({ ...laid }, box, held, chosen); // an unlocked font, weight, and blur and glass are drawn here too
       if (!held.color) patch.textColor = randomTextColor(Math.random, await photoTone(toneUrl, box).catch(() => null));
       if (patch.textFont && patch.textFont !== box.textFont && Number.isInteger(raw.slide)) patch.fontSet = true;
     }
@@ -2306,8 +2379,10 @@ export default function App({ onScreen, onView } = {}) {
                 onRecropMove={recropMove} onRecrop={recropDone} onBarSwap={swapBars} onSwipeDown={swipeDownRandomize} maxH={composing ? null : fitH}
                 keepFocus={Boolean(composing)} />
               <div className="behind" inert={draft ? true : undefined}>
-                <SwipeRow item={current} intent={intent} busy={busy || !coverReady} canRewind={canRewind} onRewind={rewind}
-                  onNope={() => flyCard(-1)} onLike={() => flyCard(1)} onSkip={null} onBurn={list === "queue" ? burn : null} nopeSkips={list === "queue"}
+                <SwipeRow item={current} intent={intent} busy={busy || !coverReady}
+                  onNope={() => flyCard(-1)} onLike={() => flyCard(1)} onSkip={null} onTrash={list === "queue" ? trashHere : null} nopeSkips={list === "queue"}
+                  trashLabel={!story && activeSlides.length ? (slide > 0 ? "Trash this photo" : "Trash the cover photo: the next photo becomes the cover")
+                    : "Trash: send this cover to the rejected pile"}
                   slide={slide} total={activeSlides.length + 1} onAddSlide={() => setAddMenu(true)}
                   canPrevPost={index > 0} canNextPost={index < items.length - 1} onPrevPost={() => goTo(index - 1)} onNextPost={() => goTo(index + 1)}
                   onRemoveSlide={() => (slide > 0 ? removeSlide() : setCoverMinus(true))} removeLabel={slide > 0 ? "Remove this photo" : "Remove or reorder the cover"}
@@ -2452,10 +2527,6 @@ export default function App({ onScreen, onView } = {}) {
         <FolderSheet folder={folderEdit.folder} onClose={() => setFolderEdit(null)}
           onSaved={async (f) => { setFolderEdit(null); if (list !== `folder:${f.id}`) switchList(`folder:${f.id}`); else await load(); say(`${f.name} holds ${f.count} ${f.count === 1 ? "cover" : "covers"}.`); }}
           onRemoved={async (f) => { setFolderEdit(null); if (list === `folder:${f.id}`) switchList("queue"); else await load(); say(`${f.name} is removed. Its covers stay where they were.`); }} />
-      )}
-      {formatAsk && current && view === "cover" && (
-        <FormatMenu onSingle={pickSingle} onCarousel={() => { setFormatAsk(false); setAddMenu(true); }}
-          onReel={() => { setFormatAsk(false); setReelPick(true); }} onClose={() => setFormatAsk(false)} />
       )}
       {reelPick && current && view === "cover" && (
         reelPick === "new" ? (

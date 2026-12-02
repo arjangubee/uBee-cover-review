@@ -1679,6 +1679,29 @@ try {
       await (await fetch(`${base}/api/pollen/channels?refresh=1`)).json();
     }
   });
+  await check("v1.40 part87 Post Now on the Reel: the reel goes at the moment it's sent, with its trial setting (Arjang Dec 2, 1:44 PM)", async () => {
+    hive.scheduleAt = true;
+    hive.songs = true;
+    await postJson(`/api/songs/folder`, { folder: SONGS });
+    try {
+      await (await fetch(`${base}/api/pollen/channels?refresh=1`)).json();
+      const up = (path, buf) => { const f = new FormData(); f.append("image", new Blob([buf], { type: "image/jpeg" }), "x.jpg"); return fetch(`${base}${path}`, { method: "POST", body: f }).then((r) => r.json()); };
+      const one = await approvedItem("p87-reel-now.png", "a reel right now");
+      await postJson(`/api/items/${one.id}/edit`, { song: "Artist A - Song A" });
+      await up(`/api/items/${one.id}/render`, TINY_JPEG);
+      await up(`/api/items/${one.id}/render?kind=reel`, Buffer.concat([TINY_JPEG, Buffer.from("reel916")]));
+      const t0 = Date.now();
+      const out = await (await post("/api/pollen/schedule-post", { itemId: one.id, channelIds: [CH_IG], reel: { now: true, trial: true } })).json();
+      assert(out.ok && out.results.reel.status === "waiting", `the reel goes now: ${JSON.stringify(out).slice(0, 300)}`);
+      const rr = hive.requests.find((x) => x.client_key === out.item.pollenReel.clientKey);
+      assert(rr.format === "reel" && rr.trial === true && Math.abs(Date.parse(rr.scheduled_at) - t0) < 15000, `timed now, trial kept: ${JSON.stringify(rr)}`);
+    } finally {
+      hive.scheduleAt = false;
+      hive.songs = false;
+      await postJson(`/api/songs/folder`, { folder: null });
+      await (await fetch(`${base}/api/pollen/channels?refresh=1`)).json();
+    }
+  });
   await check("v1.21 Post now waits until the Bee Hive says Pollen can post right away, and Schedule goes as before", async () => {
     // Big Edit item 28: the sheet's Schedule switch is on by default; off, the button posts now. Like songs in 1.11, a
     // cover goes out right away only once the Bee Hive's hello says Pollen takes it (features.post_now).
@@ -4201,6 +4224,66 @@ try {
       assert(q.get(6).horizontalPosition === 24 && q.get(6).verticalPosition === 20, `a wide carousel cover is squeezed, not moved down: ${JSON.stringify(q.get(6))}`);
       for (const id of [3, 4, 5, 7]) assert(q.get(id).verticalPosition === 20 && !q.get(id).gridLook, `cover ${id} is as it was: ${JSON.stringify(q.get(id))}`);
     });
+  });
+  await check("v1.40 part87 Trash on a carousel trashes only the photo on screen: it leaves the carousel for the rejected pile, never back to the queue, and Undo brings it back (Arjang Dec 2, 1:44 PM)", async () => {
+    await withCopy(4319, () => {}, async (c) => {
+      const at = "http://localhost:4319";
+      const up = async (name) => { const f = new FormData(); f.append("photos", new Blob([PNG_1PX], { type: "image/png" }), name); return (await (await fetch(`${at}/api/items/upload`, { method: "POST", body: f })).json()).created[0]; };
+      const slide = async (id, name) => { const f = new FormData(); f.append("slide", new Blob([PNG_1PX], { type: "image/png" }), name); return (await (await fetch(`${at}/api/items/${id}/slides`, { method: "POST", body: f })).json()).item; };
+      const list = async (status) => (await c.get(`/api/items?status=${status}`)).items;
+      const settle = () => wait(450);
+      const a = await up("p87-cover.png");
+      await slide(a.id, "p87-one.png");
+      let item = await slide(a.id, "p87-two.png");
+      const one = item.slides[0], two = item.slides[1];
+      // A photo in the carousel: out of the carousel, into the rejected pile at once, and never back in the queue.
+      await c.post(`/api/items/${a.id}/slides/0/remove`);
+      let r = await c.post(`/api/items/${a.id}/photos/trash`, { mediaUrls: [one.mediaUrl], on: true });
+      assert(r.item && r.trashed?.length === 1 && r.trashed[0].imageUrl === one.mediaUrl, `the photo is trashed: ${JSON.stringify(r.trashed)}`);
+      await settle();
+      let rejected = (await list("rejected")).filter((i) => i.trashedFrom === a.id);
+      assert(rejected.length === 1 && rejected[0].imageUrl === one.mediaUrl && rejected[0].title === "p87-one.png", `it's in the rejected pile: ${JSON.stringify(rejected)}`);
+      assert(!(await list("queue")).some((i) => i.returnedFrom === a.id), "and not back in the queue");
+      const cover = (await list("queue")).find((i) => i.id === a.id);
+      assert(cover && cover.slides.filter((s) => !s.deletedAt).length === 1, "the cover and its other photo stay in the queue");
+      // Undo: the photo is back in the carousel, and its rejected copy is gone.
+      await c.post(`/api/items/${a.id}/slides/0/restore`);
+      r = await c.post(`/api/items/${a.id}/photos/trash`, { mediaUrls: [one.mediaUrl], on: false });
+      await settle();
+      assert(!(await list("rejected")).some((i) => i.trashedFrom === a.id), "Undo takes it back out of the rejected pile");
+      assert(!(await list("queue")).some((i) => i.returnedFrom === a.id), "and it doesn't come back as its own cover");
+      // The cover's own photo: the next photo is the cover, and the old cover's photo is trashed.
+      const oldCover = cover.imageUrl;
+      await c.post(`/api/items/${a.id}/photo`, { mediaUrl: one.mediaUrl, mediaType: "image", title: "p87-one.png" });
+      await c.post(`/api/items/${a.id}/slides/0/remove`);
+      r = await c.post(`/api/items/${a.id}/photos/trash`, { mediaUrls: [oldCover], on: true });
+      await settle();
+      rejected = (await list("rejected")).filter((i) => i.trashedFrom === a.id);
+      assert(rejected.length === 1 && rejected[0].imageUrl === oldCover, `the old cover photo is in the rejected pile: ${JSON.stringify(rejected)}`);
+      const now = (await list("queue")).find((i) => i.id === a.id);
+      assert(now.imageUrl === one.mediaUrl && now.slides.filter((s) => !s.deletedAt).map((s) => s.mediaUrl).join() === two.mediaUrl, `the carousel goes on without it: ${JSON.stringify(now.slides)}`);
+      // A photo still in the cover isn't trashed.
+      r = await c.post(`/api/items/${a.id}/photos/trash`, { mediaUrls: [two.mediaUrl], on: true });
+      assert(r.trashed.length === 0, `a photo the cover still has stays: ${JSON.stringify(r.trashed)}`);
+      const bad = await fetch(`${at}/api/items/${a.id}/photos/trash`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mediaUrls: "x" }) });
+      assert(bad.status === 400, `a list of photos is needed: ${bad.status}`);
+      // A photo picked from another queued cover: that cover is the same photo, so it goes to the rejected pile too, and
+      // Undo puts it back in the queue. One picked from an approved cover leaves that cover as it is.
+      const home = await up("p87-home.png"), kept = await up("p87-kept.png");
+      await c.post(`/api/items/${kept.id}/decide`, { decision: "approved" });
+      item = (await c.post(`/api/items/${a.id}/slides/from`, { itemIds: [home.id, kept.id] })).item;
+      const fromHome = item.slides.findIndex((x) => x.fromItemId === home.id), fromKept = item.slides.findIndex((x) => x.fromItemId === kept.id);
+      await c.post(`/api/items/${a.id}/slides/${fromHome}/remove`);
+      r = await c.post(`/api/items/${a.id}/photos/trash`, { mediaUrls: [item.slides[fromHome].mediaUrl], on: true });
+      assert(r.trashed.length === 1 && r.trashed[0].id === home.id, `its queued cover is trashed with it: ${JSON.stringify(r.trashed)}`);
+      assert((await list("rejected")).some((i) => i.id === home.id) && !(await list("queue")).some((i) => i.id === home.id), "that cover is in the rejected pile");
+      await c.post(`/api/items/${a.id}/slides/${fromHome}/restore`);
+      r = await c.post(`/api/items/${a.id}/photos/trash`, { mediaUrls: [item.slides[fromHome].mediaUrl], on: false });
+      assert(r.restored.includes(home.id) && (await list("queue")).some((i) => i.id === home.id && !i.decidedAt), `Undo puts it back in the queue: ${JSON.stringify(r)}`);
+      await c.post(`/api/items/${a.id}/slides/${fromKept}/remove`);
+      r = await c.post(`/api/items/${a.id}/photos/trash`, { mediaUrls: [item.slides[fromKept].mediaUrl], on: true });
+      assert(r.trashed.length === 0 && (await list("approved")).some((i) => i.id === kept.id), "an approved cover keeps its photo");
+    }, { COVER_REVIEW_RETURN_MS: "150" });
   });
   await check("v1.40 part65 collage: a layer's photo comes from her upload or a queue cover, and the layers are kept with the edit (Arjang Nov 29 item 29)", async () => {
     const it = await newItem("collage65.png"), other = await newItem("collage65b.png");

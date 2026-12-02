@@ -13,16 +13,19 @@ import { composePasses, driveLinkFor, parseSong, starsFor, whyProblem } from "./
 // 1.40.0 part 45 (Arjang #1915): in the queue the X and a left swipe skip, and the star's place holds Burn, which sends
 // the cover to the rejected pile. Outside the queue the X still passes.
 // 1.40.0 part 68 (Arjang Nov 29, 12:38 PM, second list item 3, and item 13): one row for everything she does with her
-// thumb. The arrows sit at the far ends (bare chevrons, no circles; posts since part 80), then Rewind, the X, Randomize, Trash, minus
-// (remove this photo), plus (add a photo) and the heart. The old stepper and Randomize bar are gone.
+// thumb. The arrows sit at the far ends (bare chevrons, no circles; posts since part 80), then the X, Randomize, Trash, minus
+// (remove this photo), plus (add a photo) and the heart. The old stepper and Randomize bar are gone. Rewind left the row in
+// part 87 (Arjang Dec 2, 1:44 PM): Undo up top takes a swipe back. Randomize is the row's biggest button since then, and
+// Trash on a carousel trashes only the photo on screen (trashLabel says which).
 // Part 77 (Arjang Nov 30): Placement (where the text sits and how wide) and Blur and glass join the list.
+// Part 87 (Arjang Dec 2, 1:44 PM): Background color, which Randomize changes on a carousel photo with bars.
 export const LOCKS = [
-  ["placement", "Placement"], ["color", "Text color"], ["size", "Size"], ["align", "Alignment"], ["height", "Height"], ["font", "Font"],
-  ["weight", "Weight"], ["glass", "Blur and glass"],
+  ["placement", "Placement"], ["color", "Text color"], ["background", "Background color"], ["size", "Size"], ["align", "Alignment"],
+  ["height", "Height"], ["font", "Font"], ["weight", "Weight"], ["glass", "Blur and glass"],
 ];
 // Part 80 (Arjang Dec 1 item 2): the arrows at the two ends move between the posts in the list (the cover before and the
 // one after), not between a carousel's photos; a swipe or a side tap on the photo still moves through its photos.
-export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLike, onSkip, onBurn, nopeSkips = false,
+export function SwipeRow({ item, intent, busy, onNope, onLike, onSkip, onTrash, trashLabel = "Trash: send this cover to the rejected pile", nopeSkips = false,
   slide = 0, total = 1, onAddSlide, onRemoveSlide, removeLabel = "Remove this photo", onRandomize, locks = {}, onLock, glowing = false, randomizeRef,
   canPrevPost = false, canNextPost = false, onPrevPost, onNextPost }) {
   const dir = intent?.dir || 0;
@@ -33,18 +36,13 @@ export function SwipeRow({ item, intent, busy, canRewind, onRewind, onNope, onLi
       <button type="button" className="swipeBtn arrow" aria-label="Previous post" disabled={!canPrevPost} onClick={() => onPrevPost?.()}>
         <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><path d="M15 5l-7 7 7 7" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" /></svg>
       </button>
-      {/* 1.40.0: with nothing to bring back it stays tappable and says so, so it never just sits there dim (Quill #1412c). */}
-      <button type="button" className="swipeBtn rewind" onClick={onRewind} aria-disabled={!canRewind}
-        aria-label={canRewind ? "Rewind: take back your last swipe or skip, or bring back the last cover you rejected" : "Rewind: nothing to bring back, Rejected is empty"}>
-        <Icon name="undo" size={22} />
-      </button>
       <button type="button" className={side(-1, "nope")} onClick={onNope} disabled={busy}
         aria-label={nopeSkips ? "Skip: it comes back after at least 25 more covers" : "Pass on this cover"} aria-pressed={nopeSkips ? undefined : item.status === "rejected"}>
         <svg viewBox="0 0 24 24" width="28" height="28" aria-hidden="true"><path d="M5.5 5.5l13 13M18.5 5.5l-13 13" fill="none" stroke="currentColor" strokeWidth="3.4" strokeLinecap="round" /></svg>
       </button>
       <RandomizeButton onRandomize={onRandomize} locks={locks} onLock={onLock} busy={busy} btnRef={randomizeRef} />
-      {onBurn ? ( /* 1.40.0 part 45 (Arjang #1915): Burn sends it to the rejected pile */
-        <button type="button" className="swipeBtn skip burn" onClick={onBurn} disabled={busy} aria-label="Trash: send this cover to the rejected pile"><Icon name="trash" size={21} /></button>
+      {onTrash ? ( /* 1.40.0 part 45 (Arjang #1915): Trash sends it to the rejected pile; part 87: only the photo, on a carousel */
+        <button type="button" className="swipeBtn skip burn" onClick={onTrash} disabled={busy} aria-label={trashLabel}><Icon name="trash" size={21} /></button>
       ) : onSkip && ( /* 1.32.0 (room #1248, Quill #1249): the whole cover to the end of the queue, nothing else changes */
         <button type="button" className="swipeBtn skip" onClick={onSkip} disabled={busy} aria-label="Skip: move this cover to the end of the queue"><Icon name="skip" size={21} /></button>
       )}
@@ -153,7 +151,7 @@ function RandomizeButton({ onRandomize, locks, onLock, busy, btnRef }) {
         onContextMenu={(e) => e.preventDefault()}
         onKeyDown={(e) => { if (e.key === "Enter" && e.shiftKey) { e.preventDefault(); if (open) setOpen(false); else openMenu(); } }}
         onClick={(e) => { if (e.detail === 0) onRandomize?.(); /* a keyboard press */ }}>
-        <Icon name="dice" size={22} />
+        <Icon name="dice" size={30} />
       </button>
     </div>
   );

@@ -3,8 +3,9 @@
 // original picks: luminance contrast first, hue contrast second. Since part 78 it starts in white, pink or cream (see
 // START_COLORS), never yellow. The Random button picks a truly random hue from the wheel, lit to read on the photo.
 
-// 1.40.0 part 59: Electric Purple #3D2BE6 and Fuchsia #E94151 replace Lemon Lime and Hot Fuchsia, as in the palette.
-export const HOUSE = ["#FAFFB4", "#3D2BE6", "#FFFFFF", "#1ED760", "#FBFA38", "#B8FFFF", "#FB0909", "#000000", "#FFB8CF", "#92AFFF", "#E94151"];
+// 1.40.0 part 59: Electric Purple #3D2BE6 and Fuchsia #E94151 replaced Lemon Lime and Hot Fuchsia, as in the palette.
+// Part 87 (Arjang Dec 2, 1:44 PM): Hot Fuchsia #FE0956 is back in the last place.
+export const HOUSE = ["#FAFFB4", "#3D2BE6", "#FFFFFF", "#1ED760", "#FBFA38", "#B8FFFF", "#FB0909", "#000000", "#FFB8CF", "#92AFFF", "#FE0956"];
 // Part 78 (Arjang Nov 30): a cover starts in the colors of his Instagram references, about half white, the rest pastel
 // pink or pale cream, each picked only where it reads on the photo. Yellow is never a starting color, and neither is
 // black; both stay in the palette for her to pick.
@@ -115,4 +116,18 @@ export function randomTextColor(rand = Math.random, tone = null) {
     if (!tone || contrastOf(hex, tone) >= 2.2) return hex;
   }
   return hex;
+}
+
+/**
+ * A background color for a photo's bars (part 87, Arjang Dec 2, 1:44 PM), for Randomize with Background color unlocked.
+ * Mostly black (about 2 in 5) or white (1 in 5), otherwise a shade of the photo's own color so the bars sit with it:
+ * deep (dark and quiet) or soft (a pale tint). With no photo to read, black or white.
+ */
+export function randomBarColor(rand = Math.random, tone = null) {
+  const k = rand();
+  const hue = tone ? hueOf(tone) : null;
+  if (k < 0.4 || hue == null) return k < 0.4 ? "#000000" : rand() < 0.6 ? "#000000" : "#FFFFFF";
+  if (k < 0.6) return "#FFFFFF";
+  const h = (hue + (rand() - 0.5) * 16 + 360) % 360;
+  return k < 0.8 ? hsvToHex(h, 0.35 + rand() * 0.25, 0.12 + rand() * 0.16) : hsvToHex(h, 0.08 + rand() * 0.12, 0.9 + rand() * 0.07);
 }

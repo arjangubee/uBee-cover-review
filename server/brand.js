@@ -19,7 +19,7 @@ export const PALETTE = [
   { name: "Black", hex: "#000000" },
   { name: "Cherry Blossom", hex: "#FFB8CF" },
   { name: "Baby Blue Ice", hex: "#92AFFF" },
-  { name: "Fuchsia", hex: "#E94151" }, // 1.40.0 part 59 (Arjang Nov 29 item 16): replaces Hot Fuchsia #FE0956
+  { name: "Hot Fuchsia", hex: "#FE0956" }, // back in part 87 (Arjang Dec 2, 1:44 PM), after Fuchsia #E94151 from part 59
 ];
 export const FONTS = ["tiktok", "avenir", "serif", "condensed", "papyrus", "papyrus_condensed"];
 export const HEX = /^#[0-9A-Fa-f]{6}$/;

@@ -108,9 +108,11 @@ export function textArea(w, h, photo = null) {
  * - size: { fontSize, lineCount } to keep (the Size lock): the block is that size, placed where it fits.
  * - at: { h, v } to keep, in percent (the Placement lock): the block stays centered there, at a size that fits there.
  * - align: an alignment to keep (the Alignment lock): left and right blocks sit flush to that side.
+ * - width: a block width to keep, in percent of the frame (the Placement lock, which keeps where the text sits and how
+ *   wide, part 87): the column is that width, so the text is sized to fill it and a justified block spreads to it.
  * Every random number is drawn whatever is kept, so the other draws of a seeded layout stay the same.
  */
-export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { photo = null, heightScale: keep = null, size = null, at = null, align: keptAlign = null } = {}) {
+export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { photo = null, heightScale: keep = null, size = null, at = null, align: keptAlign = null, width: keptWidth = null } = {}) {
   const words = String(quote ?? "").split(/\s+/).filter(Boolean);
   if (!words.length) return null;
   const W = PREVIEW_WIDTH, H = W / (aspect || 0.8);
@@ -129,6 +131,7 @@ export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { 
   const ref = 100, m = measureAt(ref);
   const text = words.join(" ");
   const keptAt = at && Number.isFinite(Number(at.h)) && Number.isFinite(Number(at.v)) ? { x: (Number(at.h) / 100) * W, y: (Number(at.v) / 100) * H } : null;
+  const keptW = Number(keptWidth) > 0 ? Math.min(iw, (Number(keptWidth) / 100) * W) : null;
 
   // Every line count from 1 to the word count (no cap): the size that makes the longest line fill the column, and how
   // much of the photo that block covers. The pick is the one nearest the target that fits the inner height and keeps
@@ -141,8 +144,9 @@ export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { 
     const px = Number(size.fontSize) * 0.55;
     best = { n: rows.length, px, blockW: (widest * px) / ref, blockH: rows.length * px * LEADING * sy };
   } else {
-    // Around a kept place, the column and the block's height keep to the room on either side of it.
-    const col = keptAt ? Math.min(width, 2 * Math.max(1, Math.min(keptAt.x - I.left, I.right - keptAt.x))) : width;
+    // Around a kept place, the column and the block's height keep to the room on either side of it. A kept width is the
+    // column itself (part 87): the block had that width there before.
+    const col = keptW || (keptAt ? Math.min(width, 2 * Math.max(1, Math.min(keptAt.x - I.left, I.right - keptAt.x))) : width);
     const tall = keptAt ? Math.min(ih, 2 * Math.max(1, Math.min(keptAt.y - I.top, I.bottom - keptAt.y))) : ih;
     for (let n = 1; n <= words.length; n++) {
       const rows = balanceLines(text, n, m);

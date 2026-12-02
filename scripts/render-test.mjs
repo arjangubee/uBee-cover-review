@@ -22,7 +22,7 @@ import { DEFAULT_TEMPLATE, piecesOf, regenFillPrompt, regenPromptProblems, slotF
 import { imageKind, namesAiTool, pressureWash, washPlace, washReport, washedName } from "../server/pressureWash.js";
 import { LOCK_BREAK, LOCK_START, lockAxis, startAxis } from "../client/src/safeLock.js";
 import { SNAP_PX, guidesFor, snap } from "../client/src/snapGuides.js";
-import { HOUSE, contrastOf, hexToHsv, pickHouseColor, randomTextColor, randomWheelColor, seeded as coverSeed } from "../client/src/houseColor.js";
+import { HOUSE, contrastOf, hexToHsv, pickHouseColor, randomBarColor, randomTextColor, randomWheelColor, seeded as coverSeed } from "../client/src/houseColor.js";
 import { LAYOUT_V, MARGIN_X, MARGIN_Y, REEL_SAFE, coverFrameAspect, editorialLayout, seededRand, textArea } from "../client/src/editorialLayout.js";
 import { composePasses, driveLinkFor, pickScore, rankedPicks, symphonyPick, whyProblem } from "../client/src/reviewMath.js";
 import { searchCovers } from "../client/src/searchCovers.js";
@@ -954,6 +954,20 @@ check("v1.40 part57 colors: text never starts black, and a random color is paste
   assert(colors.every((c) => c.v > 0.3), "never black");
 });
 
+check("v1.40 part87 Randomize's background color: mostly black or white, otherwise a deep or soft shade of the photo's own color (Arjang Dec 2, 1:44 PM)", () => {
+  const rand = seededRand(87);
+  const tone = { r: 180, g: 90, b: 60 }; // a warm photo, hue about 15
+  const draws = Array.from({ length: 400 }, () => randomBarColor(rand, tone));
+  const black = draws.filter((x) => x === "#000000").length, white = draws.filter((x) => x === "#FFFFFF").length;
+  const shades = draws.filter((x) => x !== "#000000" && x !== "#FFFFFF").map(hexToHsv);
+  assert(black + white > 180 && black > white, `black ${black} and white ${white} of 400`);
+  assert(shades.length > 100, `shades of the photo: ${shades.length}`);
+  assert(shades.every((c) => Math.min(Math.abs(c.h - 15), 360 - Math.abs(c.h - 15)) < 12), "every shade has the photo's own hue");
+  assert(shades.every((c) => (c.v <= 0.3 && c.s <= 0.65) || (c.v >= 0.88 && c.s <= 0.22)), "deep or soft, never loud");
+  assert(Array.from({ length: 50 }, () => randomBarColor(rand, null)).every((x) => x === "#000000" || x === "#FFFFFF"), "with no photo to read, black or white");
+  assert(HOUSE.at(-1) === "#FE0956", `the last house color is Hot Fuchsia again: ${HOUSE.at(-1)}`);
+});
+
 check("v1.40 part59 blur and stroke: none to start since part 66 (Arjang Nov 29, 12:38 PM item 5), and her value wins", () => {
   assert(textBlurOf({ layoutV: 2 }) === 0 && textStrokeOf({ layoutV: 2, textStroke: -1 }) === 0, "text never starts with a stroke or a blur");
   assert(textBlurOf({}) === 0 && textStrokeOf({ layoutV: 1, textStroke: -1 }) === 0, "decided covers draw as before");
@@ -1107,6 +1121,20 @@ check("v1.40 part80 a lock is laid out around, not pasted over: a kept size, pla
       assert(al.textAlign === align, `the kept alignment: ${al.textAlign}`);
       if (align === "left") assert(Math.abs(ab.left - inner.left) < 1, `kept left sits flush left: ${JSON.stringify(ab)}`);
       if (align === "right") assert(Math.abs(ab.right - inner.right) < 1, `kept right sits flush right: ${JSON.stringify(ab)}`);
+    }
+  }
+});
+
+check("v1.40 part87 a kept place keeps its width: with Placement locked, Randomize lays the block out in the width it had, so a justified block fills it (Arjang Dec 2, 1:44 PM)", () => {
+  const m = (px) => (t) => t.length * px * 0.5;
+  const q = "the quiet hours are where the work gets done";
+  for (let seed = 1; seed <= 40; seed++) {
+    for (const width of [32, 48, 64]) {
+      const f = editorialLayout(q, 0.8, m, seededRand(seed), { at: { h: 50, v: 55 }, width, align: "justify" });
+      assert(f.textAlign === "justify" && Math.abs(f.textWidth - width) <= 1, `the kept width, justified: ${f.textWidth} for ${width}`);
+      const b = coverLayout({ quote: q, ...f }, PREVIEW_WIDTH, PREVIEW_WIDTH * 1.25, m).bounds;
+      const drawn = ((b.right - b.left) / PREVIEW_WIDTH) * 100;
+      assert(Math.abs(drawn - width) <= 1.5, `the block draws that wide: ${drawn.toFixed(1)} for ${width}`);
     }
   }
 });

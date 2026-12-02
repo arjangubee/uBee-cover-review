@@ -570,7 +570,7 @@ export function registerFull(app, upload) {
     for (const p of photosIn(item)) { present.add(p.mediaUrl); if (p.photoEdit?.source) present.add(p.photoEdit.source); }
     let changed = false;
     for (const l of item.photoLog) {
-      if (present.has(l.mediaUrl) || l.edited || l.solid) continue;
+      if (present.has(l.mediaUrl) || l.edited || l.solid || l.trashed) continue; // a trashed photo is rejected, not returned (part 87)
       const home = l.fromItemId != null && ["queue", "approved"].includes(store.getItem(l.fromItemId)?.status);
       if (home || store.db.items.some((i) => i.returnedFrom === item.id && i.imageUrl === l.mediaUrl)) continue;
       store.addItem({ imageUrl: l.mediaUrl, title: l.title, returnedFrom: item.id });
@@ -814,6 +814,51 @@ export function registerFull(app, upload) {
     photosMoved(item); // part 63: a photo with no other home goes back to the queue
     store.saveDb();
     res.json({ item });
+  });
+  // Trash on one photo of a carousel (part 87, Arjang Dec 2, 1:44 PM). The photo has just left the cover (a carousel photo
+  // removed, or the cover's photo swapped for the next one), and it goes to the rejected pile instead of back to the queue.
+  // { mediaUrls, on }. On: each photo the cover no longer has is marked trashed in its photo log, so it never comes back.
+  // A photo picked from another queued cover sends that cover to the rejected pile too (it's the same photo); an approved
+  // one stays. A copy part 63 already put back in the queue is rejected, and a photo with no other home becomes a rejected
+  // cover of its own. Off (Undo): the mark comes off, a rejected cover goes back to the queue, and a made copy is removed.
+  // Answers { item, trashed: [{ id, imageUrl }], restored: [ids] }.
+  app.post("/api/items/:id/photos/trash", (req, res) => {
+    const item = mustItem(req, res); if (!item) return;
+    const urls = req.body?.mediaUrls;
+    if (!Array.isArray(urls) || !urls.length || urls.some((u) => typeof u !== "string" || !u)) return res.status(400).json({ error: "Send the photos to trash." });
+    const on = req.body?.on !== false;
+    logPhotos(item);
+    const present = new Set();
+    for (const p of photosIn(item)) { present.add(p.mediaUrl); if (p.photoEdit?.source) present.add(p.photoEdit.source); }
+    const trashed = [], restored = [];
+    // restore: Undo puts this cover back in the queue (a cover of its own); otherwise Undo removes the copy.
+    const reject = (it, url, restore = false) => {
+      if (restore) it.trashedWas = { decidedAt: it.decidedAt ?? null };
+      it.status = "rejected"; it.decidedAt = Date.now(); it.trashedFrom = item.id; it.trashedUrl = url;
+      trashed.push({ id: it.id, imageUrl: it.imageUrl });
+    };
+    for (const url of urls.slice(0, 20)) {
+      const l = item.photoLog.find((x) => x.mediaUrl === url);
+      if (!on) {
+        if (l) delete l.trashed;
+        for (const it of store.db.items.filter((i) => i.trashedFrom === item.id && i.trashedUrl === url && i.status === "rejected")) {
+          if (it.trashedWas) { it.status = "queue"; it.decidedAt = it.trashedWas.decidedAt; restored.push(it.id); }
+          else store.db.items = store.db.items.filter((i) => i !== it);
+          delete it.trashedWas; delete it.trashedFrom; delete it.trashedUrl;
+        }
+        continue;
+      }
+      if (!l || present.has(url)) continue; // a photo the cover still has stays
+      l.trashed = Date.now();
+      if (l.edited || l.solid) continue; // an edit's original is the photo that counts; a color slide is no photo
+      const home = l.fromItemId != null ? store.getItem(l.fromItemId) : null;
+      if (home && home.id !== item.id && ["queue", "approved"].includes(home.status)) { if (home.status === "queue") reject(home, url, true); continue; }
+      const copy = store.db.items.find((i) => i.returnedFrom === item.id && i.imageUrl === url && i.status === "queue" && !i.decidedAt);
+      if (copy) reject(copy, url); // a copy part 63 made: Undo brings the photo back to the cover instead
+      else if (!store.db.items.some((i) => i.trashedFrom === item.id && i.trashedUrl === url)) reject(store.addItem({ imageUrl: url, title: l.title, returnedFrom: item.id }), url);
+    }
+    store.saveDb();
+    res.json({ item, trashed, restored });
   });
   app.post("/api/items/:id/slides/:index/restore", (req, res) => {
     const item = mustItem(req, res); if (!item) return;

@@ -343,7 +343,7 @@ async function submitFormat(item, format, { at, now = false, trial, picked, slid
 }
 
 /**
- * Schedule Post (Pollenate since part 83): { channelIds, post: { at } | { now: true } | null, reel: { at, trial } | null,
+ * Schedule Post (Pollenate since part 83): { channelIds, post: { at } | { now: true } | null, reel: { at, trial } | { now: true, trial } | null (Post Now on the Reel since part 87),
  * story: { at } | null, storyChannelIds }. Every check runs before anything is sent or approved, and a problem names its
  * format. Answers the cover and each format's { status, error? }.
  */
@@ -354,7 +354,7 @@ export async function schedulePost(itemId, body = {}) {
   const item = store.getItem(itemId);
   if (!item) throw new HiveError("That cover is gone.", 404);
   const want = { post: body.post ? { at: body.post.at, now: body.post.now === true } : null,
-    reel: body.reel ? { at: body.reel.at, trial: body.reel.trial === true } : null, story: body.story ? { at: body.story.at } : null };
+    reel: body.reel ? { at: body.reel.at, now: body.reel.now === true, trial: body.reel.trial === true } : null, story: body.story ? { at: body.story.at } : null };
   if (!want.post && !want.reel && !want.story) throw new HiveError("Pick a Post, a Reel or a Story.", 400);
   if (want.reel && !takesReels()) throw new HiveError(NO_REELS, 409);
   if (want.story && !takesStories()) throw new HiveError(NO_STORIES, 409);
@@ -414,7 +414,7 @@ export async function schedulePost(itemId, body = {}) {
       if (sendSlides && !reelDrawn.every((d, i) => d && d.mediaUrl === photos[i].mediaUrl && existsSync(join(rendersDir(), d.file)))) {
         throw new HiveError("The reel's photos weren't drawn yet. Try again.", 409);
       }
-      plan[format] = { at: w.at, trial: w.trial, picked, slides: sendSlides ? reelDrawn : [], song, render: rr };
+      plan[format] = { at: w.at, now: Boolean(w.now), trial: w.trial, picked, slides: sendSlides ? reelDrawn : [], song, render: rr };
       continue;
     }
     plan[format] = { at: w.at, now: Boolean(w.now), trial: w.trial, picked, slides: sendSlides ? drawn : [], song };

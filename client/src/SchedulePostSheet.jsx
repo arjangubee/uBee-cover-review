@@ -67,6 +67,7 @@ export default function SchedulePostSheet({ cover, api, post, onConnect, onClose
   const [reelAt, setReelAt] = useState(() => atTimeOfDay("19:00"));
   const [trial, setTrial] = useState(true);
   const [postNow, setPostNow] = useState(false); // Post Now (part 83)
+  const [reelNow, setReelNow] = useState(false); // Post Now on the Reel (part 87, Arjang Dec 2, 1:44 PM)
   const [storyIds, setStoryIds] = useState([]); // channels held for a story (part 83)
   const [storyAt, setStoryAt] = useState(() => atTimeOfDay("20:00"));
   const [openCard, setOpenCard] = useState(forReel ? "reel" : "post"); // the one card whose wheels show
@@ -163,7 +164,7 @@ export default function SchedulePostSheet({ cover, api, post, onConnect, onClose
   const storyWhy = storyLocked ? null : !features.stories ? NO_STORIES : tooSoon(storyAt) ? "Pick a time at least 5 minutes from now." : null;
   const reelWhy = reelLocked ? null : !features.reels ? NO_REELS
     : !hasSongClip ? "A reel needs a song with its hook clip. Pick one with the note by the song."
-      : !reelChannels.length ? "Turn on a channel that takes reels." : tooSoon(reelAt) ? "Pick a time at least 5 minutes from now." : null;
+      : !reelChannels.length ? "Turn on a channel that takes reels." : !reelNow && tooSoon(reelAt) ? "Pick a time at least 5 minutes from now." : null;
   const canSend = phase === "ready" && state?.connected && features.scheduleAt && (postOn || reelOn || storyOn)
     && !(postOn && postWhy) && !(reelOn && reelWhy) && !(storyOn && storyWhy);
 
@@ -179,10 +180,10 @@ export default function SchedulePostSheet({ cover, api, post, onConnect, onClose
       const out = await post("/api/pollen/schedule-post", {
         itemId: item.id, channelIds: channels.filter(isOn).map((c) => c.id),
         post: postOn ? (postNow ? { now: true } : { at: postAt.toISOString() }) : null,
-        reel: reelOn ? { at: reelAt.toISOString(), trial: trialCan && trial } : null,
+        reel: reelOn ? (reelNow ? { now: true, trial: trialCan && trial } : { at: reelAt.toISOString(), trial: trialCan && trial }) : null,
         story: storyOn ? { at: storyAt.toISOString() } : null, storyChannelIds: storyChannels.map((c) => c.id),
       });
-      const at = { post: postNow ? sentAtNow : postAt, reel: reelAt, story: storyAt };
+      const at = { post: postNow ? sentAtNow : postAt, reel: reelNow ? sentAtNow : reelAt, story: storyAt };
       setResults(Object.fromEntries(Object.entries(out.results).map(([f, r]) => [f, { ...r, scheduledAt: at[f].toISOString() }])));
       setSentAt(Date.now());
       setPhase("sent");
@@ -221,7 +222,8 @@ export default function SchedulePostSheet({ cover, api, post, onConnect, onClose
   };
   // One format's card: its tick button on top with the time she picked beside it (a tap there opens its wheels, and only
   // one card's wheels are open at a time, part 83), then its notes while it's on. A format already with Pollen shows where
-  // it stands instead. `blocked`: it can't be turned on here, and `why` says so. `now`: Post Now, on the Post's row.
+  // it stands instead. `blocked`: it can't be turned on here, and `why` says so. `now`: Post Now, on the Post's row and
+  // (part 87) the Reel's.
   const card = ({ key, name, on, setOn, locked, blocked = false, at, setAt, timeKey = null, why, stored, notes, extra = null, now = null }) => {
     const live = !locked && on && phase !== "sent";
     const isNow = Boolean(now?.on);
@@ -329,7 +331,10 @@ export default function SchedulePostSheet({ cover, api, post, onConnect, onClose
                   item.song ? "A photo post can't carry a song through any posting app, so the song goes on the reel." : null,
                 ] })}
               {card({ key: "reel", name: "Reel", on: reelOn, setOn: setReelOn, locked: reelLocked, blocked: !features.reels || !hasSongClip,
-                at: reelAt, setAt: setReelAt, timeKey: "reelTime", why: reelWhy, stored: item.pollenReel, notes: [
+                at: reelAt, setAt: setReelAt, timeKey: "reelTime", why: reelWhy, stored: item.pollenReel,
+                now: { on: reelOn && reelNow, onTap: () => { if (!reelOn || !reelNow) { setReelOn(true); setReelNow(true); } else setReelNow(false); } },
+                notes: [
+                  reelNow ? "Goes out when you tap Pollenate, as soon as Pollen picks it up (a minute or so while uBee's computer is awake)." : null,
                   reelChannels.length ? `Goes to ${names(reelChannels)}.` : null,
                   `Pollen makes it from the cover${photos.length ? ` and its ${photos.length === 1 ? "photo" : "photos"}` : ""} over the song's hook.`,
                   videos ? "Videos in the carousel stay out for now." : null,

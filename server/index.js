@@ -252,7 +252,7 @@ function refillReturns() {
 // rest are Burnt and are deleted for good 30 days after the burn. For a cover rejected before this landed, the 30 days
 // count from the day it landed (settings.burnClockFrom), so nothing old goes on day one. A Rewind before then brings it back.
 const BURN_DAYS = 30;
-export const usedPhoto = (i) => Boolean(i.approvedAt || i.returnOf != null || i.pollen || i.pollenReel);
+export const usedPhoto = (i) => Boolean(i.approvedAt || i.returnOf != null || i.pollen || i.pollenReel || i.pollenStory);
 function burnSweep() {
   if (!Number.isFinite(store.settings.burnClockFrom)) { store.settings.burnClockFrom = Date.now(); store.saveSettings(); }
   const from = store.settings.burnClockFrom, now = Date.now(), cut = BURN_DAYS * 86400000;

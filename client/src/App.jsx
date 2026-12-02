@@ -338,7 +338,7 @@ export default function App({ onScreen, onView } = {}) {
   }, [items]);
 
   // While a cover waits for Pollen, keep the Approved grid's badges fresh.
-  const pollenPending = list === "approved" && items.some((i) => [i.pollen, i.pollenReel].some((r) => ["waiting", "leased"].includes(r?.status)));
+  const pollenPending = list === "approved" && items.some((i) => [i.pollen, i.pollenReel, i.pollenStory].some((r) => ["waiting", "leased"].includes(r?.status)));
   useEffect(() => {
     if (!pollenPending || sheet || postSheet) return undefined;
     const t = setInterval(() => load().catch(() => {}), 15000);
@@ -1066,21 +1066,24 @@ export default function App({ onScreen, onView } = {}) {
     };
     // A reel with its own text (1.40.0 part 60) is drawn a second time with that text, for the reel's own request. A
     // reel of more than one photo is too (part 71, item 7): its text is the cover's, on every photo in the same spot.
+    // Since part 83 (Arjang Dec 2) every reel is drawn in the Reel's 9:16 frame, the way Reel view shows it: a portrait
+    // photo fills it, a square or landscape one keeps black bars. A story is the cover drawn the same way.
     const own = Boolean(current.reel?.unlinked);
-    const reel = own || activeSlides.length ? { ...(own ? reelView(cover) : cover), reelText: true } : null;
+    const reel = { ...(own ? reelView(cover) : cover), reelText: true };
     const reelOn = own ? quoteOnFor(reel) : on;
     setPostSheet({
       item: current, slides: activeSlides, mode: story ? "reel" : "post",
-      drawCover: async () => {
+      drawCover: async ({ reel: wantReel = true } = {}) => {
         const baked = lookPatch(current, look); // the post goes out with her locked font and weight, and the cover keeps them
         if (baked) patchItem((await post(`/api/items/${id}/style`, baked)).item);
         await keep(`/api/items/${id}/render`, ahead.current.key === key && ahead.current.blob ? ahead.current.blob : await renderCover(cover, { quoteOn: on, free: held }));
-        if (reel) await keep(`/api/items/${id}/render?kind=reel`, await renderCover(reel, { quoteOn: reelOn, free: held }));
+        if (wantReel) await keep(`/api/items/${id}/render?kind=reel`, await renderCover(reel, { quoteOn: reelOn, free: held, reel: true }));
       },
-      drawSlide: async (s) => {
+      drawSlide: async (s, { reel: wantReel = true } = {}) => {
         await keep(`/api/items/${id}/render-slide/${s.at}`, await renderCover(cover, { quoteOn: on, free: held, slideAt: s.at }));
-        if (reel) await keep(`/api/items/${id}/render-slide/${s.at}?kind=reel`, await renderCover(reel, { quoteOn: reelOn, free: held, slideAt: s.at }));
+        if (wantReel) await keep(`/api/items/${id}/render-slide/${s.at}?kind=reel`, await renderCover(reel, { quoteOn: reelOn, free: held, slideAt: s.at, reel: true }));
       },
+      drawStory: async () => { await keep(`/api/items/${id}/render?kind=story`, await renderCover(reel, { quoteOn: reelOn, free: held, reel: true })); },
     });
   };
   const closePostSheet = () => {

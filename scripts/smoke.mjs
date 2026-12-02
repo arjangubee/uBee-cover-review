@@ -56,7 +56,7 @@ const TINY_JPEG = Buffer.from("/9j/4AAQSkZJRgABAgAAAQABAAD//gAQTGF2YzYwLjMxLjEwM
 const CH_IG = "11111111-1111-4111-8111-111111111111";
 const CH_SUBSTACK = "22222222-2222-4222-8222-222222222222";
 const hive = { code: "smoke-pollen-code-0123456789-abcdefghijklmnop", revoked: false, dropSubmitOnce: false,
-  uploads: {}, uploadTypes: {}, requests: [], submits: 0, songs: false, postNow: false, scheduleAt: false,
+  uploads: {}, uploadTypes: {}, requests: [], submits: 0, songs: false, postNow: false, scheduleAt: false, stories: false,
   inboxOn: false, inbox: [], inboxCalls: 0, // 1.40.0: arrivals from the Bee Hive's Instagram webhook
   voiceKeyHash: null, voiceCalls: 0, voiceFail: false, lastVoice: null }; // 1.40.0 part 23: a stand-in voice endpoint
 const CH_YT = "33333333-3333-4333-8333-333333333333";
@@ -86,11 +86,12 @@ const hiveServer = http.createServer(async (req, res) => {
   const body = JSON.parse(raw.toString() || "{}");
   if (body.action === "hello") {
     const features = { ...(hive.songs ? { songs: true } : {}), ...(hive.postNow ? { post_now: true } : {}),
-      ...(hive.scheduleAt ? { schedule_at: true, reels: true, slides: true } : {}), ...(hive.inboxOn ? { inbox: true } : {}) };
+      ...(hive.scheduleAt ? { schedule_at: true, reels: true, slides: true } : {}), ...(hive.inboxOn ? { inbox: true } : {}),
+      ...(hive.stories ? { stories: true } : {}) }; // 1.40.0 part 83: a Bee Hive that takes stories marks the channels that do
     // 1.38.0: a Bee Hive that takes times also says which channels take reels, and which can run a trial reel.
     const reels = hive.scheduleAt;
     return send(200, { ok: true, creator: { id: "cr-1", display_name: "Test Creator" }, ...(Object.keys(features).length ? { features } : {}), channels: [
-      { id: CH_IG, platform: "instagram", handle: "@smoke_ig", photo: true, ready: true, default_on: true, ...(reels ? { video: true, trial: true } : {}) },
+      { id: CH_IG, platform: "instagram", handle: "@smoke_ig", photo: true, ready: true, default_on: true, ...(reels ? { video: true, trial: true } : {}), ...(hive.stories ? { story: true } : {}) },
       { id: CH_SUBSTACK, platform: "substack", handle: "smoke", photo: true, ready: true, default_on: false, ...(reels ? { video: false } : {}) },
       ...(reels ? [{ id: CH_YT, platform: "youtube", handle: "smoke-yt", photo: false, video: true, ready: true, default_on: true }] : [])] });
   }
@@ -1500,7 +1501,7 @@ try {
       const past = await send({ post: { at: at(-1) } });
       assert(past.status === 400 && /5 minutes from now/.test((await past.json()).error), "a time in the past is refused");
       const none = await send({});
-      assert(none.status === 400 && /Post, Reel or both/.test((await none.json()).error), "nothing picked is refused");
+      assert(none.status === 400 && /a Post, a Reel or a Story/.test((await none.json()).error), "nothing picked is refused");
       const ytOnlyPost = await post("/api/pollen/schedule-post", { itemId: item.id, channelIds: [CH_YT], post: { at: at(24) } });
       assert(ytOnlyPost.status === 400 && /photo post/.test((await ytOnlyPost.json()).error), "a post needs a photo channel");
       const queued = (await (await fetch(`${base}/api/items?status=queue`)).json()).items.find((i) => i.id === item.id);
@@ -1608,6 +1609,72 @@ try {
     } finally {
       hive.scheduleAt = false;
       hive.songs = false;
+      await postJson(`/api/songs/folder`, { folder: null });
+      await (await fetch(`${base}/api/pollen/channels?refresh=1`)).json();
+    }
+  });
+  await check("v1.40 part83 Pollenate: Post Now, a story on the channels she held, and a reel in its own 9:16 drawing (Arjang Dec 2)", async () => {
+    hive.scheduleAt = true;
+    hive.songs = true;
+    await postJson(`/api/songs/folder`, { folder: SONGS });
+    try {
+      await (await fetch(`${base}/api/pollen/channels?refresh=1`)).json();
+      const up = (path, buf) => { const f = new FormData(); f.append("image", new Blob([buf], { type: "image/jpeg" }), "x.jpg"); return fetch(`${base}${path}`, { method: "POST", body: f }).then((r) => r.json()); };
+      const at = (h) => new Date(Date.now() + h * 3600000).toISOString();
+      // Post Now: no 5-minute floor; the request is timed at the moment it's sent, which Pollen posts as soon as it picks it up.
+      const nowItem = await approvedItem("p83-now.png", "right now please");
+      await up(`/api/items/${nowItem.id}/render`, TINY_JPEG);
+      const t0 = Date.now();
+      const sent = await (await post("/api/pollen/schedule-post", { itemId: nowItem.id, channelIds: [CH_IG], post: { now: true } })).json();
+      assert(sent.ok && sent.results.post.status === "waiting", `Post Now goes: ${JSON.stringify(sent).slice(0, 300)}`);
+      const rn = hive.requests.find((x) => x.client_key === sent.item.pollen.clientKey);
+      assert(rn.format === "post" && Math.abs(Date.parse(rn.scheduled_at) - t0) < 15000 && Math.abs(Date.parse(sent.item.pollen.scheduledAt) - t0) < 15000, `timed now: ${JSON.stringify(rn)}`);
+      const past = await post("/api/pollen/schedule-post", { itemId: (await approvedItem("p83-past.png", "too soon")).id, channelIds: [CH_IG], post: { at: at(-1) } });
+      assert(past.status === 400 || past.status === 409, "a time already gone is still refused when it isn't Post Now");
+      // A single photo's reel goes with its own 9:16 drawing when there is one (part 83: every reel is drawn in the Reel's frame).
+      const REEL_JPEG = Buffer.concat([TINY_JPEG, Buffer.from("reel916")]);
+      const one = await approvedItem("p83-reel.png", "one photo reel");
+      await postJson(`/api/items/${one.id}/edit`, { song: "Artist A - Song A" });
+      await up(`/api/items/${one.id}/render`, TINY_JPEG);
+      await up(`/api/items/${one.id}/render?kind=reel`, REEL_JPEG);
+      const reelOut = await (await post("/api/pollen/schedule-post", { itemId: one.id, channelIds: [CH_IG], reel: { at: at(30), trial: false } })).json();
+      assert(reelOut.ok && reelOut.results.reel.status === "waiting", JSON.stringify(reelOut).slice(0, 300));
+      const rr = hive.requests.find((x) => x.client_key === reelOut.item.pollenReel.clientKey);
+      assert(hive.uploads[`cr-1/${rr.client_key}.jpg`]?.equals(REEL_JPEG), "the reel goes with its 9:16 drawing, not the post's");
+      // A story waits for a Bee Hive that takes stories, and says so before sending anything.
+      const st = await approvedItem("p83-story.png", "a story too");
+      await up(`/api/items/${st.id}/render`, TINY_JPEG);
+      const STORY_JPEG = Buffer.concat([TINY_JPEG, Buffer.from("story916")]);
+      const story = (body) => post("/api/pollen/schedule-post", { itemId: st.id, channelIds: [CH_IG], ...body });
+      const before = hive.submits;
+      const notYet = await story({ story: { at: at(20) }, storyChannelIds: [CH_IG] });
+      assert(notYet.status === 409 && /can't post stories yet/.test((await notYet.json()).error) && hive.submits === before, "no stories yet");
+      hive.stories = true;
+      const ch = await (await fetch(`${base}/api/pollen/channels?refresh=1`)).json();
+      assert(ch.features.stories === true && ch.channels.find((c) => c.id === CH_IG).story === true && ch.channels.find((c) => c.id === CH_SUBSTACK).story === false, JSON.stringify(ch.channels));
+      const noRender = await story({ story: { at: at(20) }, storyChannelIds: [CH_IG] });
+      assert(noRender.status === 409 && /story wasn't drawn/.test((await noRender.json()).error), "the story is drawn first");
+      const drawn = await up(`/api/items/${st.id}/render?kind=story`, STORY_JPEG);
+      assert(drawn.ok && /-story\.jpg$/.test(drawn.render.file), JSON.stringify(drawn));
+      const noChannel = await story({ story: { at: at(20) }, storyChannelIds: [CH_SUBSTACK] });
+      assert(noChannel.status === 400 && /takes stories/.test((await noChannel.json()).error) && hive.submits === before, "only channels that take a story");
+      const both = await (await story({ post: { at: at(21) }, story: { at: at(20) }, storyChannelIds: [CH_IG, CH_SUBSTACK] })).json();
+      assert(both.ok && both.results.post.status === "waiting" && both.results.story.status === "waiting" && hive.submits === before + 2, JSON.stringify(both).slice(0, 300));
+      const rs = hive.requests.find((x) => x.client_key === both.item.pollenStory.clientKey);
+      assert(rs.format === "story" && rs.channel_ids.join() === CH_IG && !rs.song && (rs.slides || []).length === 0 && hive.uploads[`cr-1/${rs.client_key}.jpg`]?.equals(STORY_JPEG),
+        `the story: the cover's 9:16 drawing alone, on the channels held for it: ${JSON.stringify(rs)}`);
+      assert(both.item.pollenStory.format === "story" && both.item.pollen.format === "post", "each format is kept on the cover");
+      hive.requests.find((x) => x.id === both.item.pollenStory.requestId).status = "booked";
+      hive.requests.find((x) => x.id === both.item.pollenStory.requestId).booked_day = "2026-12-03";
+      await post("/api/pollen/sync", {});
+      const synced = (await (await fetch(`${base}/api/items?status=approved`)).json()).items.find((i) => i.id === st.id);
+      assert(synced.pollenStory.status === "booked" && synced.pollenStory.bookedDay === "2026-12-03", "sync fills in the story too");
+      const again = await story({ story: { at: at(22) }, storyChannelIds: [CH_IG] });
+      assert(again.status === 409 && /story is already with Pollen/.test((await again.json()).error), "a story with Pollen isn't sent twice");
+    } finally {
+      hive.scheduleAt = false;
+      hive.songs = false;
+      hive.stories = false;
       await postJson(`/api/songs/folder`, { folder: null });
       await (await fetch(`${base}/api/pollen/channels?refresh=1`)).json();
     }

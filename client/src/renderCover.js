@@ -512,6 +512,14 @@ export function placeInFrame(photoW, photoH, frameA, fit, color = "#000000", foc
   const h = photoW / frameA;
   return { src: { x: 0, y: (photoH - h) * fy, w: photoW, h }, bars: null };
 }
+/** How a photo sits in the Reel's 9:16 frame (1.40.0 part 83, Arjang Dec 2): a portrait photo (3:4, 4:5, 9:16) fills it,
+ *  cropped at her framing (pan 0 to 100, the middle by default); a square or landscape photo (4:3, 16:9) shows whole,
+ *  with black bars above and below. A story is drawn the same way. */
+export const REEL_A = 9 / 16;
+export function reelPlace(w, h, panX = 50, panY = 50) {
+  const pan = (v) => { const n = Number(v ?? 50); return Number.isFinite(n) ? Math.min(1, Math.max(0, n / 100)) : 0.5; };
+  return placeInFrame(w, h, REEL_A, w < h ? "fill" : "bars", "#000000", { x: pan(panX), y: pan(panY) });
+}
 /** The frame and placement for the cover (slide null) or one carousel photo, given both photos' sizes. Null: no frame. */
 export function carouselPlace(item, slide, cover, photo) {
   if (!hasCarousel(item) || !cover || !photo) return null;
@@ -631,7 +639,7 @@ export function textHitBoxes(item, width, height, measureCtx, quoteOn = Boolean(
  * The cover as a JPEG Blob, longest side at most maxLong. quoteOn follows the deck: the toggle, and quotes unlocked.
  * It draws what the deck shows (1.13.8): boxes held in the safe rectangle, except any in free (dragged this session).
  */
-export async function renderCover(item, { maxLong = 2160, quoteOn = Boolean(item.showQuote), free = null, slideAt = null } = {}) {
+export async function renderCover(item, { maxLong = 2160, quoteOn = Boolean(item.showQuote), free = null, slideAt = null, reel = false } = {}) {
   // slideAt (1.31.1): one of her carousel photos, with its own text only, the way the deck draws it.
   const slide = slideAt === null ? null : (item.slides || [])[slideAt] || null;
   if (slideAt !== null && (!slide || slide.mediaType === "video")) throw new Error("That slide isn't a photo.");
@@ -641,7 +649,9 @@ export async function renderCover(item, { maxLong = 2160, quoteOn = Boolean(item
   // In a carousel every photo takes the frame (1.40.0 part 39), so a carousel photo needs the cover's size too.
   const coverImg = !hasCarousel(item) ? null : slide ? await load(coverUrl).catch(() => null) : img;
   const size = (i) => (i ? { w: i.naturalWidth, h: i.naturalHeight } : null);
-  const place = carouselPlace(item, slide, size(coverImg), size(img));
+  // reel (part 83): the Reel's 9:16 frame, the way Reel view shows it (reelPlace), for the reel's and the story's drawings.
+  const place = reel ? { frameA: REEL_A, ...reelPlace(img.naturalWidth, img.naturalHeight, slide ? 50 : item.storyPanX, slide ? 50 : item.storyPanY) }
+    : carouselPlace(item, slide, size(coverImg), size(img));
   // The output keeps the photo's own detail: a crop is as big as its rect, a photo with bars sets the frame around it.
   let ow = img.naturalWidth, oh = img.naturalHeight;
   if (place?.src) { ow = place.src.w; oh = place.src.h; }

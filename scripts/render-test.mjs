@@ -2,7 +2,7 @@
 // the review deck shows it, the words the Approved grid uses, and the new-version check for hosted copies.
 // Run: node scripts/render-test.mjs
 import { carouselPlace, placeInFrame, REEL_KEYS, reelView, strokeColorFor, textBlurOf, textStrokeOf, LANDSCAPE_MIN_WIDTH, autoLines, rewrapWidth, FONT_CSS, FONT_LABELS, HALF_PRESETS, PREVIEW_WIDTH, STYLE_DEFAULTS, autoLineCount, balanceLines, colorPatch, contrastPixel, coverLayout, drawCover, estimatedLineCount, insideSafeZone, lookOf, mosaicRects, normalizePlacement, presetOn, randomizeLayout, registerFonts, safeZoneFor, textBoxes, textHitBoxes, withLook } from "../client/src/renderCover.js";
-import { justifyLines, lookPatch } from "../client/src/renderCover.js";
+import { justifyLines, lookPatch, reelPlace, REEL_A } from "../client/src/renderCover.js";
 import { FLICK, sheetRelease, speedOf as sheetSpeed, track as sheetTrack } from "../client/src/sheetSwipe.js";
 import { createHistory } from "../client/src/undo.js";
 import { globalHide, overlayOf, ownQuote, quoteShown } from "../client/src/quoteOverlay.js";
@@ -1293,6 +1293,22 @@ check("v1.40 part82 a hard swipe down closes the text editor from either stop (A
   assert(sheetRelease({ dy: 270 + 137, speed: 0.2, tall: true, ...stops }) === "close", "a long drag from 88% carries on past 56% and away");
   assert(sheetRelease({ dy: 12, speed: 3, tall: false, ...stops }) === "rest", "a twitch isn't a flick");
   assert(sheetRelease({ dy: -100, speed: -2, tall: false, ...stops }) === "tall" && sheetRelease({ dy: -40, speed: -2, tall: false, ...stops }) === "rest", "up still grows it to 88%");
+});
+
+check("v1.40 part83 Reel's 9:16 frame: portrait photos fill it, square and landscape keep black bars (Arjang Dec 2)", () => {
+  const near = (a, b) => Math.abs(a - b) < 1e-9;
+  const p34 = reelPlace(900, 1200);
+  assert(p34.src && !p34.bars && near(p34.src.w, 1200 * REEL_A) && near(p34.src.x, (900 - 1200 * REEL_A) / 2) && p34.src.h === 1200, `3:4 fills: ${JSON.stringify(p34)}`);
+  const p45 = reelPlace(1080, 1350, 0, 50);
+  assert(p45.src && near(p45.src.x, 0), "4:5 fills at her framing (left edge)");
+  assert(JSON.stringify(reelPlace(1080, 1920)) === JSON.stringify({ src: null, bars: null }), "9:16 is the frame itself");
+  const tall = reelPlace(1080, 2400, 50, null);
+  assert(tall.src && near(tall.src.h, 1080 / REEL_A) && near(tall.src.y, (2400 - 1080 / REEL_A) / 2), `taller than 9:16 crops top and bottom, null framing is the middle: ${JSON.stringify(tall)}`);
+  for (const [w, h] of [[1920, 1080], [1600, 1200], [1200, 1200]]) {
+    const b = reelPlace(w, h);
+    assert(!b.src && b.bars && b.bars.color === "#000000" && b.bars.x === 0 && b.bars.w === 1 && near(b.bars.h, REEL_A / (w / h)) && near(b.bars.y, (1 - REEL_A / (w / h)) / 2),
+      `${w}x${h} shows whole on black: ${JSON.stringify(b)}`);
+  }
 });
 
 console.log(failed ? "RENDER TEST FAILED" : "RENDER TEST OK");

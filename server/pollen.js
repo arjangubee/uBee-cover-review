@@ -45,7 +45,12 @@ const NO_TIME = "Pollen can't post at a time you pick yet. It needs an update fr
 const NO_REELS = "Pollen can't make reels from a cover yet. It needs an update from uBee first.";
 const MIN_LEAD_MS = 5 * 60 * 1000;
 const MAX_AHEAD_MS = 120 * 24 * 60 * 60 * 1000;
-const FORMATS = { post: "pollen", reel: "pollenReel" }; // each format's Pollen request lives on its own field of the cover
+// 1.40.0 part 83 (Arjang Dec 2, Pollenate): and whether Pollen posts a cover as a story, on the channels the Bee Hive
+// marks `story`. Until it does, a story waits in the sheet and says so.
+const takesStories = () => Boolean(pollen()?.features?.stories);
+const NO_STORIES = "Pollen can't post stories yet. It needs an update from uBee first.";
+// each format's Pollen request lives on its own field of the cover (a story since part 83)
+const FORMATS = { post: "pollen", reel: "pollenReel", story: "pollenStory" };
 
 /** How a cover's downloaded song fares with Pollen: does it have a clip, will the clip go, and any problem. */
 export function songCheck(item) {
@@ -84,8 +89,8 @@ async function hive(action, body = {}, code = pollen()?.code) {
 // Channels that take a photo post, a reel, or both (1.38.0). YouTube takes reels only. Before 1.38.0 the Bee Hive
 // said nothing of reels, so every channel it listed was a photo channel, and that still holds.
 const channelList = (list) => (list || []).filter((c) => c.photo || c.video)
-  .map(({ id, platform, handle, ready, default_on, photo, video, trial }) => ({ id, platform, handle, ready, default_on,
-    photo: Boolean(photo), video: Boolean(video), trial: Boolean(trial) }));
+  .map(({ id, platform, handle, ready, default_on, photo, video, trial, story }) => ({ id, platform, handle, ready, default_on,
+    photo: Boolean(photo), video: Boolean(video), trial: Boolean(trial), story: Boolean(story) }));
 const photoChannels = (list) => channelList(list).filter((c) => c.photo);
 
 function revoke() {
@@ -98,7 +103,7 @@ export function pollenStatus() {
   const p = pollen();
   if (!p?.code) return { connected: false, revoked: Boolean(p?.revoked), ...(p?.revoked ? { message: REVOKED } : {}) };
   return { connected: true, revoked: false, creator: p.creator, channels: channelList(p.channels), checkedAt: p.checkedAt, postNow: postsNow(),
-    features: { scheduleAt: takesTime(), reels: takesReels(), slides: takesSlides(), songs: takesSongs() }, prefs: pollenPrefs() };
+    features: { scheduleAt: takesTime(), reels: takesReels(), slides: takesSlides(), songs: takesSongs(), stories: takesStories() }, prefs: pollenPrefs() };
 }
 
 // What she last picked in Schedule Post (1.38.0): channels she switched on (an off-by-default one, like Substack) or off,
@@ -170,8 +175,9 @@ function saveRender(item, buf, kind = "post") {
   const size = jpegSize(buf);
   if (!size || !size.width || !size.height) throw new HiveError("The cover has to be a JPEG.", 400);
   const RENDER_DIR = rendersDir(); // the signed-in account's own renders (1.15.0)
-  const reel = kind === "reel", field = reel ? "pollenReelRender" : "pollenRender";
-  const file = reel ? `${item.id}-reel.jpg` : `${item.id}.jpg`;
+  const reel = kind === "reel", story = kind === "story";
+  const field = reel ? "pollenReelRender" : story ? "pollenStoryRender" : "pollenRender";
+  const file = reel ? `${item.id}-reel.jpg` : story ? `${item.id}-story.jpg` : `${item.id}.jpg`;
   writeFileSync(join(RENDER_DIR, `${file}.tmp`), buf);
   renameSync(join(RENDER_DIR, `${file}.tmp`), join(RENDER_DIR, file));
   item[field] = { file, width: size.width, height: size.height, bytes: buf.length, at: Date.now() };
@@ -293,8 +299,10 @@ async function putFile(clientKey, extra, body, type) {
   return up.path;
 }
 
-/** Sends one format of one cover to the Bee Hive. Everything was checked first. Answers { status, error? }. */
-async function submitFormat(item, format, { at, trial, picked, slides, song, render = item.pollenRender }) {
+/** Sends one format of one cover to the Bee Hive. Everything was checked first. Answers { status, error? }. A format sent
+ *  now (Post Now, part 83) goes at the moment it's sent: Pollen posts it as soon as it picks it up. */
+async function submitFormat(item, format, { at, now = false, trial, picked, slides, song, render = item.pollenRender }) {
+  if (now) at = new Date().toISOString();
   const field = FORMATS[format];
   const RENDER_DIR = rendersDir();
   const caption = postedCaption(item, store.settings.captionCtas);
@@ -319,6 +327,7 @@ async function submitFormat(item, format, { at, trial, picked, slides, song, ren
       } else clip = { body: readFileSync(song.clip), type: clipType(song.clip) };
       songBody = { song: { path: await putFile(clientKey, { kind: "song" }, clip.body, clip.type), ...songMeta(item), content_type: clip.type } };
     }
+    if (now) item[field].scheduledAt = new Date().toISOString(); // the uploads took a moment: now is now
     const sub = await hive("submit", { client_key: clientKey, format, scheduled_at: item[field].scheduledAt,
       ...(format === "reel" ? { trial: Boolean(trial) } : {}), caption: caption || "", image_path: imagePath, width: render.width, height: render.height,
       channel_ids: picked, has_slides: slides.length > 0, ...(slidePaths.length ? { slides: slidePaths } : {}), ...songBody });
@@ -334,8 +343,9 @@ async function submitFormat(item, format, { at, trial, picked, slides, song, ren
 }
 
 /**
- * Schedule Post: { channelIds, post: { at } | null, reel: { at, trial } | null }. Every check runs before anything is
- * sent or approved, and a problem names its format. Answers the cover and each format's { status, error? }.
+ * Schedule Post (Pollenate since part 83): { channelIds, post: { at } | { now: true } | null, reel: { at, trial } | null,
+ * story: { at } | null, storyChannelIds }. Every check runs before anything is sent or approved, and a problem names its
+ * format. Answers the cover and each format's { status, error? }.
  */
 export async function schedulePost(itemId, body = {}) {
   const p = pollen();
@@ -343,9 +353,11 @@ export async function schedulePost(itemId, body = {}) {
   if (!takesTime()) throw new HiveError(NO_TIME, 409);
   const item = store.getItem(itemId);
   if (!item) throw new HiveError("That cover is gone.", 404);
-  const want = { post: body.post ? { at: body.post.at } : null, reel: body.reel ? { at: body.reel.at, trial: body.reel.trial === true } : null };
-  if (!want.post && !want.reel) throw new HiveError("Pick Post, Reel or both.", 400);
+  const want = { post: body.post ? { at: body.post.at, now: body.post.now === true } : null,
+    reel: body.reel ? { at: body.reel.at, trial: body.reel.trial === true } : null, story: body.story ? { at: body.story.at } : null };
+  if (!want.post && !want.reel && !want.story) throw new HiveError("Pick a Post, a Reel or a Story.", 400);
   if (want.reel && !takesReels()) throw new HiveError(NO_REELS, 409);
+  if (want.story && !takesStories()) throw new HiveError(NO_STORIES, 409);
   const caption = postedCaption(item, store.settings.captionCtas);
   const captionBad = captionProblems(caption);
   if (captionBad.length) throw new HiveError(`Fix the caption first: ${captionBad.join(" ")}`, 400);
@@ -353,20 +365,30 @@ export async function schedulePost(itemId, body = {}) {
   if (!render || !existsSync(join(rendersDir(), render.file))) throw new HiveError("The cover wasn't drawn yet. Try again.", 409);
   const all = channelList(p.channels);
   const chosen = new Set((Array.isArray(body.channelIds) ? body.channelIds : []).map(String));
+  const chosenStory = new Set((Array.isArray(body.storyChannelIds) ? body.storyChannelIds : []).map(String)); // part 83
   // The carousel's photos in their order, each drawn just now. A video in a carousel isn't sent yet.
   const active = (item.slides || []).map((s, at) => ({ ...s, at })).filter((s) => !s.deletedAt).sort((a, b) => (a.position ?? 0) - (b.position ?? 0));
   const photos = active.filter((s) => s.mediaType !== "video");
   const drawn = photos.map((s) => item.pollenSlides?.[s.at]);
   const slidesReady = drawn.every((d, i) => d && d.mediaUrl === photos[i].mediaUrl && existsSync(join(rendersDir(), d.file)));
   const plan = {};
-  for (const format of ["post", "reel"]) {
+  for (const format of ["post", "reel", "story"]) {
     const w = want[format];
     if (!w) continue;
-    const Name = format === "post" ? "The post" : "The reel";
+    const Name = format === "post" ? "The post" : format === "reel" ? "The reel" : "The story";
     const field = FORMATS[format];
     if (item[field] && LOCKED.includes(item[field].status)) throw new HiveError(`${Name} is already with Pollen. Cancel it in Pollen to move it.`, 409);
-    const t = timeProblem(w.at);
+    const t = w.now ? null : timeProblem(w.at);
     if (t) throw new HiveError(`${Name}: ${t}`, 400);
+    // A story (part 83): the cover drawn 9:16, alone, on the channels she held for a story.
+    if (format === "story") {
+      const picked = all.filter((c) => chosenStory.has(c.id) && c.ready && c.story).map((c) => c.id);
+      if (!picked.length) throw new HiveError("The story: hold a channel that takes stories to add it.", 400);
+      const sr = item.pollenStoryRender;
+      if (!sr || !existsSync(join(rendersDir(), sr.file))) throw new HiveError("The story wasn't drawn yet. Try again.", 409);
+      plan[format] = { at: w.at, picked, slides: [], song: null, render: sr };
+      continue;
+    }
     const picked = all.filter((c) => chosen.has(c.id) && c.ready && (format === "post" ? c.photo : c.video)).map((c) => c.id);
     if (!picked.length) throw new HiveError(`${Name}: turn on at least one channel that takes ${format === "post" ? "a photo post" : "a reel"}.`, 400);
     const sendSlides = (format === "reel" || takesSlides()) && photos.length > 0;
@@ -382,10 +404,12 @@ export async function schedulePost(itemId, body = {}) {
     }
     // A reel with its own text (part 60) goes with its own drawings: the cover and each photo drawn with the reel's text.
     // So does a reel of more than one photo (part 71, Arjang Nov 29, 12:38 PM item 7): each photo carries the cover's
-    // text in the same spot, which the post's own photos don't.
-    if (format === "reel" && (item.reel?.unlinked || (sendSlides && photos.length > 0))) {
-      const rr = item.pollenReelRender;
-      if (!rr || !existsSync(join(rendersDir(), rr.file))) throw new HiveError("The reel wasn't drawn yet. Try again.", 409);
+    // text in the same spot, which the post's own photos don't. Since part 83 every reel is drawn in the Reel's 9:16
+    // frame (a portrait photo fills it, a landscape one keeps black bars), so a reel drawing, when there is one, goes.
+    const rrNow = item.pollenReelRender && existsSync(join(rendersDir(), item.pollenReelRender.file)) ? item.pollenReelRender : null;
+    if (format === "reel" && (rrNow || item.reel?.unlinked || (sendSlides && photos.length > 0))) {
+      const rr = rrNow;
+      if (!rr) throw new HiveError("The reel wasn't drawn yet. Try again.", 409);
       const reelDrawn = photos.map((s) => item.pollenReelSlides?.[s.at]);
       if (sendSlides && !reelDrawn.every((d, i) => d && d.mediaUrl === photos[i].mediaUrl && existsSync(join(rendersDir(), d.file)))) {
         throw new HiveError("The reel's photos weren't drawn yet. Try again.", 409);
@@ -393,7 +417,7 @@ export async function schedulePost(itemId, body = {}) {
       plan[format] = { at: w.at, trial: w.trial, picked, slides: sendSlides ? reelDrawn : [], song, render: rr };
       continue;
     }
-    plan[format] = { at: w.at, trial: w.trial, picked, slides: sendSlides ? drawn : [], song };
+    plan[format] = { at: w.at, now: Boolean(w.now), trial: w.trial, picked, slides: sendSlides ? drawn : [], song };
   }
   // Every check passed: this is her final approval.
   const approved = item.status !== "approved";
@@ -520,7 +544,7 @@ export function registerPollen(app) {
     const item = store.getItem(req.params.id);
     if (!item) return res.status(404).json({ ok: false, error: "item not found" });
     if (!req.file) return res.status(400).json({ ok: false, error: "send the cover as the image field" });
-    try { res.json({ ok: true, render: saveRender(item, req.file.buffer, req.query.kind === "reel" ? "reel" : "post") }); } catch (e) { fail(res, e); }
+    try { res.json({ ok: true, render: saveRender(item, req.file.buffer, ["reel", "story"].includes(req.query.kind) ? req.query.kind : "post") }); } catch (e) { fail(res, e); }
   });
   app.post("/api/pollen/check", (req, res) => {
     const ids = Array.isArray(req.body?.itemIds) ? req.body.itemIds.map(Number) : [];

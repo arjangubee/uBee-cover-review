@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { carouselPlace, drawCover, ensureFonts, fontsVersion, hasCarousel } from "./renderCover.js";
-import { storyCrop } from "./reviewMath.js";
+import { carouselPlace, drawCover, ensureFonts, fontsVersion, hasCarousel, reelPlace } from "./renderCover.js";
 
 // The cover on screen. It is drawn by drawCover, the same function that makes the posted JPEG, so the
 // text wraps, sizes and sits exactly where it will post.
@@ -95,9 +94,11 @@ export default function CoverCanvas({ item, quoteOn, maxW, maxH, story = false, 
     const W = Math.max(1, Math.round(cssW * dpr)), H = Math.max(1, Math.round(cssH * dpr));
     if (canvas.width !== W) canvas.width = W;
     if (canvas.height !== H) canvas.height = H;
-    // Story view is the reel: the cover at her framing, each carousel photo centered, all filling 9:16 with no bars (part 44).
-    const src = story ? storyCrop(natural.w, natural.h, slide ? 50 : item.storyPanX, slide ? 50 : item.storyPanY) : place?.src || null;
-    const bars = !story && place?.bars ? place.bars : null;
+    // Story view is the reel (part 44): a portrait photo fills 9:16, the cover at her framing and each carousel photo
+    // centered; a square or landscape photo shows whole with black bars (part 83, Arjang Dec 2).
+    const inReel = story ? reelPlace(natural.w, natural.h, slide ? 50 : item.storyPanX, slide ? 50 : item.storyPanY) : null;
+    const src = story ? inReel.src : place?.src || null;
+    const bars = story ? inReel.bars : place?.bars || null;
     const edit = (!slide && item.imageEdit) || {}; // contrast and mosaics belong to the cover photo
     // The photo with its contrast and mosaic is drawn once per change; text redraws on top of it.
     const key = [img.src, W, H, edit.contrast || "normal", JSON.stringify(edit.mosaics || []), src ? [src.x, src.y, src.w, src.h].join(",") : "", bars ? JSON.stringify(bars) : ""].join("|");

@@ -222,6 +222,7 @@ const server = spawn("node", ["server/index.js"], { env: { ...process.env, PORT:
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
 async function check(name, fn) {
+  if (process.env.SMOKE_ONLY && !name.includes(process.env.SMOKE_ONLY)) return; // one check while building (part 89)
   try { await fn(); console.log(`PASS ${name}`); }
   catch (e) { console.error(`FAIL ${name}: ${e.message}`); process.exitCode = 1; }
 }
@@ -231,6 +232,13 @@ async function postJson(path, body) {
   const r = await fetch(`${base}${path}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
   if (!r.ok) throw new Error(`${path} answered ${r.status}: ${(await r.text()).slice(0, 200)}`);
   return r.json();
+}
+// A PNG whose header says it's w by h (part 89): the app reads a photo's shape from its header and never draws these.
+function pngSized(w, h) {
+  const b = Buffer.from(PNG_1PX);
+  b.writeUInt32BE(w, 16);
+  b.writeUInt32BE(h, 20);
+  return b;
 }
 async function newItem(name) {
   const form = new FormData();
@@ -4284,6 +4292,47 @@ try {
       r = await c.post(`/api/items/${a.id}/photos/trash`, { mediaUrls: [item.slides[fromKept].mediaUrl], on: true });
       assert(r.trashed.length === 0 && (await list("approved")).some((i) => i.id === kept.id), "an approved cover keeps its photo");
     }, { COVER_REVIEW_RETURN_MS: "150" });
+  });
+  await check("v1.40 part89 Generate draws only from photos in the cover's own shape, best match first (Arjang Dec 2, 1:44 PM)", async () => {
+    await withCopy(4320, () => {}, async (c) => {
+      const at = "http://localhost:4320";
+      const up = async (name, w, h, about) => {
+        const f = new FormData();
+        f.append("photos", new Blob([pngSized(w, h)], { type: "image/png" }), name);
+        const it = (await (await fetch(`${at}/api/items/upload`, { method: "POST", body: f })).json()).created[0];
+        if (about) await c.post(`/api/items/${it.id}/description`, { text: about });
+        return it;
+      };
+      const cover = await up("p89-cover.png", 1536, 2048);
+      // The ones that share the cover's words are the wrong shape; the right shape shares none.
+      const tall = await up("p89-tall.png", 1080, 1920, "golden hour on the ocean");
+      const square = await up("p89-square.png", 1080, 1080, "golden hour on the ocean");
+      const feedA = await up("p89-feed-a.png", 768, 1024, "a laptop on a desk");
+      const feedB = await up("p89-feed-b.png", 1536, 2048, "a cup of tea");
+      const r = await c.post(`/api/items/${cover.id}/slides/generate`, { count: 2, text: "Golden hour on the ocean" });
+      const from = (r.item?.slides || []).map((s) => s.fromItemId);
+      assert(r.added === 2 && from.every((id) => [feedA.id, feedB.id].includes(id)), `only 3:4 photos join a 3:4 cover: ${JSON.stringify({ added: r.added, from, tall: tall.id, square: square.id })}`);
+      assert(r.matched === 0, `none of them share its words, so none count as matched: ${r.matched}`);
+      const res = await fetch(`${at}/api/items/${cover.id}/slides/generate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ count: 1 }) });
+      const why = (await res.json()).error;
+      assert(res.status === 409 && /no other 3:4 photos/.test(why), `with every 3:4 photo in it, it says so: ${res.status} ${why}`);
+      // A cover in another shape draws from its own: the tall cover gets the other tall photo, best match first.
+      const tallCover = await up("p89-tall-cover.png", 720, 1280);
+      const tall2 = await up("p89-tall-2.png", 1080, 1920, "a desk");
+      const t = await c.post(`/api/items/${tallCover.id}/slides/generate`, { count: 2, text: "golden hour" });
+      assert(t.added === 2 && t.item.slides[0].fromItemId === tall.id && t.item.slides[1].fromItemId === tall2.id, `a 9:16 cover gets 9:16 photos: ${JSON.stringify(t.item?.slides?.map((s) => s.fromItemId))}`);
+      // The shape is read from a photo's first bytes, a little first and more only when its header runs long: a phone JPEG
+      // with a big EXIF block still reads right.
+      const exif = Buffer.alloc(40000);
+      exif.write("Exif\0\0", 0, "latin1");
+      const jpeg = Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe1, (exif.length + 2) >> 8, (exif.length + 2) & 0xff]), exif,
+        Buffer.from([0xff, 0xc0, 0x00, 0x11, 0x08, 0x07, 0x80, 0x04, 0x38, 0x03]), Buffer.alloc(30), Buffer.from([0xff, 0xd9])]);
+      const f = new FormData();
+      f.append("photos", new Blob([jpeg], { type: "image/jpeg" }), "p89-phone.jpg");
+      const phone = (await (await fetch(`${at}/api/items/upload`, { method: "POST", body: f })).json()).created[0];
+      const shapes = await c.post("/api/photos/aspects", { ids: [phone.id, cover.id] });
+      assert(shapes.aspects[phone.id] === "9:16" && shapes.aspects[cover.id] === "3:4", `past a 40 KB EXIF block: ${JSON.stringify(shapes.aspects)}`);
+    });
   });
   await check("v1.40 part65 collage: a layer's photo comes from her upload or a queue cover, and the layers are kept with the edit (Arjang Nov 29 item 29)", async () => {
     const it = await newItem("collage65.png"), other = await newItem("collage65b.png");

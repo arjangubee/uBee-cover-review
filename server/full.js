@@ -41,6 +41,9 @@ export const ALIGNS = ["left", "center", "right", "justify"];
 export const CONTRASTS = ["normal", "high", "bw"];
 const clampNum = (v, lo, hi) => Math.min(hi, Math.max(lo, Number(v)));
 const isNum = (v) => v != null && v !== "" && Number.isFinite(Number(v));
+// A photo's shape ("3:4", "9:16" and the rest), or null when its size can't be read here (part 89: Pick's filter and
+// Generate's pool).
+const shapeOf = (url) => { const size = photoSizeOf(url); return size ? aspectLabel(size.w, size.h) : null; };
 // Ranges for the number fields a text box carries. Old fields keep their old (open) handling.
 // v1.5: Lines has no real cap (99 is a sanity bound); widthScale and heightScale stretch the text, 30 is neutral.
 // 1.40.0 part 57: layoutV 2 is a box at its exact size (editorialLayout.js); fontSize has no upper limit (Arjang Nov 29
@@ -789,8 +792,12 @@ export function registerFull(app, upload) {
     if (room <= 0) return res.status(409).json({ error: CAROUSEL_FULL });
     if (count > room) return res.status(409).json({ error: `A carousel holds ${CAROUSEL_MAX} photos. This one has room for ${room} more.` });
     const inIt = new Set((item.slides || []).filter((s) => !s.deletedAt).map((s) => s.fromItemId).filter((v) => v != null));
-    const cands = store.db.items.filter((i) => i.id !== item.id && ["queue", "approved"].includes(i.status) && i.imageUrl && !inIt.has(i.id));
-    if (!cands.length) return res.status(409).json({ error: "There are no other photos in the queue or approved to pick from." });
+    // Only photos in the cover's own shape (part 89, Arjang Dec 2, 1:44 PM). A cover whose shape can't be read here draws
+    // from them all.
+    const shape = shapeOf(item.imageUrl);
+    const cands = store.db.items.filter((i) => i.id !== item.id && ["queue", "approved"].includes(i.status) && i.imageUrl && !inIt.has(i.id)
+      && (!shape || shapeOf(i.imageUrl) === shape));
+    if (!cands.length) return res.status(409).json({ error: `There are no other ${shape ? `${shape} ` : ""}photos in the queue or approved to pick from.` });
     const text = typeof req.body?.text === "string" ? req.body.text.slice(0, 2000) : overlayTextOf(item);
     // Best first. A photo that doesn't load is passed over for the next one, so one bad photo never stops the rest.
     const ranked = rankPhotos(text, cands, item.id * 31 + active), took = [];
@@ -896,8 +903,7 @@ export function registerFull(app, upload) {
     const aspects = {};
     for (const id of ids) {
       const it = store.getItem(id);
-      const size = it ? photoSizeOf(it.imageUrl) : null;
-      aspects[id] = size ? aspectLabel(size.w, size.h) : null;
+      aspects[id] = it ? shapeOf(it.imageUrl) : null;
     }
     res.json({ aspects });
   });

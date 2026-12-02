@@ -122,9 +122,8 @@ export default function App({ onScreen, onView } = {}) {
     return { on: false, opacity: 0.6 };
   });
   const setReelSafe = (v) => { setReelSafeNow(v); try { localStorage.setItem("cr-reel-safe", JSON.stringify(v)); } catch { /* fine */ } };
-  // Pick by shape (1.40.0 part 42): the shapes she filters Pick and Pick from shuffle by, kept on this device.
-  const [pickShapes, setPickShapesNow] = useState(() => { try { const v = JSON.parse(localStorage.getItem("cr-pick-shapes") || "[]"); return Array.isArray(v) ? v : []; } catch { return []; } });
-  const setPickShapes = (v) => { setPickShapesNow(v); try { localStorage.setItem("cr-pick-shapes", JSON.stringify(v)); } catch { /* fine */ } };
+  // Pick by shape (1.40.0 part 42): since part 89, Pick and Swipe to pick each start at the cover's own shape every time
+  // they open (Arjang Dec 2, 1:44 PM), so nothing is kept here.
   const [allReady, setAllReady] = useState(false); // Get quote at work (1.40.0 part 20): a note stays up until it's done
   const [deckOrder, setDeckOrder] = useState("random"); // the deck's order (1.40.0 part 18): random or recent, as the server says
   const [postSheet, setPostSheet] = useState(null); // Schedule Post (1.38.0): the cover as she saw it when she opened it
@@ -2526,7 +2525,7 @@ export default function App({ onScreen, onView } = {}) {
       )}
       {queuePick && current && view === "cover" && (
         <QueuePicker currentId={current.id} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addFromQueue} onClose={closeQueuePick}
-          shapes={pickShapes} onShapes={setPickShapes} />
+          queueNow={list === "queue" ? items : null} />
       )}
       {folderEdit && (
         <FolderSheet folder={folderEdit.folder} onClose={() => setFolderEdit(null)}
@@ -2536,15 +2535,15 @@ export default function App({ onScreen, onView } = {}) {
       {reelPick && current && view === "cover" && (
         reelPick === "new" ? (
           <QueuePicker currentId={null} room={CAROUSEL_MAX} onAdd={makeNewReel} onClose={() => { setReelPick(false); backToPlus(); }}
-            reel={{ cover: current, onMatch: matchFor, onFile: makeNewReelFile, fresh: true }} />
+            queueNow={list === "queue" ? items : null} reel={{ cover: current, onMatch: matchFor, onFile: makeNewReelFile, fresh: true }} />
         ) : (
           <QueuePicker currentId={current.id} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addReelPhotos} onClose={() => { setReelPick(false); backToPlus(); }}
-            reel={{ cover: current, onMatch: matchFor, onFile: addReelFile }} />
+            queueNow={list === "queue" ? items : null} reel={{ cover: current, onMatch: matchFor, onFile: addReelFile }} />
         )
       )}
       {theater && current && view === "cover" && (
         <ShuffleTheater cover={current} room={CAROUSEL_MAX - 1 - activeSlides.length} onAdd={addFromQueue} onClose={closeTheater}
-          shapes={pickShapes} onShapes={setPickShapes}
+          queueNow={list === "queue" ? items : null}
           skipIds={activeSlides.map((s) => s.fromItemId).filter((v) => v != null)} />
       )}
 

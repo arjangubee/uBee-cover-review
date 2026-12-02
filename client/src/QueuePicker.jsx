@@ -127,7 +127,9 @@ export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onU
 // the phone; uBee videos waits for the Drive folders. What she adds opens in Story view, the reel editor, with no bars.
 // replace (1.40.0 part 62's Photos tool, part 63): one photo, to go in place of the photo she's on.
 // collage (part 65): one photo to lay over hers in the photo editor, shown above the editor.
-export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: sharedShapes = [], onShapes: setSharedShapes, reel = null, replace = false, collage = false }) {
+// Part 89 (Arjang Dec 2, 1:44 PM): Pick and New Reel start with only the cover's shape picked, every time they open, and
+// she can add others. queueNow is the queue the app already has, so the sheet opens on it at once.
+export default function QueuePicker({ currentId, room, onAdd, onClose, queueNow = null, reel = null, replace = false, collage = false }) {
   const single = replace || collage;
   const [lists, setLists] = useState(null);
   const [failed, setFailed] = useState(null);
@@ -143,15 +145,13 @@ export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: s
 
   useEffect(() => {
     let alive = true;
-    Promise.all(["queue", "approved"].map((status) => api(`/api/items?status=${status}`)))
-      .then(([q, a]) => {
-        if (!alive) return;
-        const keep = (r) => (r?.items || []).filter((it) => it.id !== currentId && it.imageUrl);
-        setLists({ queue: keep(q), approved: keep(a) });
-      })
+    const keep = (list) => (list || []).filter((it) => it.id !== currentId && it.imageUrl);
+    const queue = queueNow ? Promise.resolve({ items: queueNow }) : listOf("queue");
+    Promise.all([queue, listOf("approved")])
+      .then(([q, a]) => { if (alive) setLists({ queue: keep(q?.items), approved: keep(a?.items) }); })
       .catch((e) => { if (alive) setFailed(e.message || "The covers didn't load."); });
     return () => { alive = false; };
-  }, [currentId]);
+  }, [currentId]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => { closeRef.current?.focus(); }, []);
   useEffect(() => {
     const onKey = (e) => { if (e.key === "Escape" && !busy.current) { e.preventDefault(); onClose(); } };
@@ -216,20 +216,26 @@ export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: s
             aria-label={`${displayTitle(it.title)}${at >= 0 ? `, picked, photo ${at + 1} of ${picked.length}` : ""}`}
             onPointerDown={(e) => down(e, it)} onPointerMove={move} onPointerUp={up} onPointerCancel={cancel}
             onContextMenu={(e) => e.preventDefault()} onClick={() => click(it)}>
-            <img src={it.imageUrl} alt="" loading="lazy" draggable={false} />
+            <img src={it.imageUrl} alt="" loading="lazy" decoding="async" draggable={false} />
           </button>
         );
       })}
     </div>
   );
   const all = lists ? [...lists.queue, ...lists.approved] : [];
-  const aspects = useAspects(reel ? [...all, reel.cover] : all);
-  // In reel mode the shapes are its own, starting at the cover's shape once it's known.
-  const [reelShapes, setReelShapes] = useState(null);
-  const coverShape = reel ? aspects[reel.cover.id] : null;
-  useEffect(() => { if (reel && reelShapes === null && coverShape !== undefined) setReelShapes(coverShape ? [coverShape] : []); }, [coverShape]); // eslint-disable-line react-hooks/exhaustive-deps
-  const shapes = reel ? reelShapes || [] : sharedShapes;
-  const onShapes = reel ? setReelShapes : setSharedShapes;
+  // Pick and New Reel filter by shape, starting at the cover's own once it's known (part 89); Replace and Collage don't.
+  const coverId = reel ? reel.cover.id : single ? null : currentId;
+  const { aspects, loading: reading, failed: unread } = useAspects(lists ? all : [], coverId != null ? [coverId] : []);
+  const [chosen, setChosen] = useState(null);
+  const coverShape = coverId != null ? aspects[coverId] : null;
+  useEffect(() => {
+    if (coverId == null || chosen !== null) return;
+    if (coverShape !== undefined) setChosen(coverShape ? [coverShape] : []);
+    else if (unread) setChosen([]);
+  }, [coverShape, unread]); // eslint-disable-line react-hooks/exhaustive-deps
+  const shapes = chosen || [];
+  const onShapes = coverId != null ? setChosen : null;
+  const deciding = coverId != null && chosen === null; // the cover's shape isn't known yet, so nothing shows
   const [query, setQuery] = useState("");
   const [order, setOrder] = useState(null); // { kind: "shuffle" | "match", ids, scores? }
   const [matching, setMatching] = useState(false);
@@ -292,13 +298,16 @@ export default function QueuePicker({ currentId, room, onAdd, onClose, shapes: s
             </div>
           </>
         )}
-        {lists && onShapes && <ShapeFilter items={all} aspects={aspects} value={shapes} onChange={onShapes} />}
+        {lists && onShapes && !deciding && <ShapeFilter items={all} aspects={aspects} value={shapes} onChange={onShapes} keep={coverShape ? [coverShape] : []} loading={reading} />}
         <div className="qpBody">
           {failed && <p className="problem" role="alert">{failed}</p>}
-          {!lists && !failed && <p className="hint qpLoading">Loading your covers.</p>}
+          {(!lists || deciding) && !failed && <p className="hint qpLoading">Loading your covers.</p>}
           {lists && !lists.queue.length && !lists.approved.length && <p className="hint qpLoading">No other covers in the queue or approved yet.</p>}
-          {lists && all.length > 0 && shapes.length > 0 && sections.every(([, , items]) => !items.length) && <p className="hint qpLoading">No photos in those shapes. Tap All to see every photo.</p>}
-          {sections.filter(([, , items]) => items.length).map(([key, name, items]) => (
+          {lists && !deciding && all.length > 0 && shapes.length > 0 && sections.every(([, , items]) => !items.length) && (
+            <p className="hint qpLoading">{reading ? "Loading your covers." : "No photos in those shapes. Tap All to see every photo."}</p>
+          )}
+          {lists && !deciding && unread && shapes.length > 0 && <p className="hint qpLoading">Some photos' shapes didn't load, so they only show under All.</p>}
+          {!deciding && sections.filter(([, , items]) => items.length).map(([key, name, items]) => (
             <section key={key} aria-labelledby={`pick-${key}`}>
               <h3 id={`pick-${key}`} className="qpSection">{name} <span>{items.length}</span></h3>
               {grid(items)}
@@ -382,37 +391,73 @@ export function CoverMinusMenu({ nextIsVideo, onRemove, onReorder, onClose }) {
   );
 }
 
+// A list, tried up to 3 times like the app's own load (part 89): a read is safe to ask again, and a call the space couldn't
+// confirm the first time usually comes through the next.
+export async function listOf(status) {
+  for (let tries = 1; ; tries++) {
+    try { return await api(`/api/items?status=${status}`); } catch (e) {
+      if (tries === 3) throw e;
+      await new Promise((r) => setTimeout(r, 600 * tries));
+    }
+  }
+}
+
 // Pick by shape (1.40.0 part 42, Arjang's call 18): chips for the photo shapes in the list, more than one at a time, so
 // she can shuffle between two. None picked shows them all. Shapes come from the server, read from each photo's file.
+// Part 89 (Arjang Dec 2, 1:44 PM): the shapes are asked for a few at a time, the ones she sees first first (the cover
+// leads), so the first photos show while the rest are still being read, and a slow server never holds the whole list.
+// A batch that fails is tried once more. { aspects, loading, failed }.
 export const SHAPES = ["9:16", "3:4", "4:5", "1:1", "4:3", "3:2", "16:9", "21:9"];
-export function useAspects(items) {
+const FIRST_BATCH = 48, BATCH = 120;
+export function useAspects(items, first = []) {
   const [aspects, setAspects] = useState({});
-  const ids = (items || []).map((it) => it.id).filter((id) => !(id in aspects));
+  const [pending, setPending] = useState(0);
+  const [failed, setFailed] = useState(false);
+  const asked = useRef(new Set());
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
+  const ids = [...new Set([...first, ...(items || []).map((it) => it.id)])].filter((id) => id != null && !asked.current.has(id));
   const key = ids.join(",");
   useEffect(() => {
-    if (!ids.length) return undefined;
-    let alive = true;
-    post("/api/photos/aspects", { ids }).then((r) => { if (alive) setAspects((a) => ({ ...a, ...(r?.aspects || {}) })); }).catch(() => {});
-    return () => { alive = false; };
+    const todo = ids.filter((id) => !asked.current.has(id));
+    if (!todo.length) return;
+    todo.forEach((id) => asked.current.add(id));
+    const batches = [todo.slice(0, FIRST_BATCH)];
+    for (let i = FIRST_BATCH; i < todo.length; i += BATCH) batches.push(todo.slice(i, i + BATCH));
+    setPending((n) => n + batches.length);
+    (async () => {
+      for (const batch of batches) {
+        let got = null;
+        for (let tries = 0; tries < 2 && !got; tries++) {
+          try { got = (await post("/api/photos/aspects", { ids: batch }))?.aspects || {}; }
+          catch { if (!tries) await new Promise((r) => setTimeout(r, 700)); }
+        }
+        if (!mounted.current) return;
+        if (got) setAspects((a) => ({ ...a, ...got }));
+        else setFailed(true);
+        setPending((n) => n - 1);
+      }
+    })();
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
-  return aspects;
+  return { aspects, loading: pending > 0, failed };
 }
 export const byShape = (items, aspects, shapes) => (shapes.length ? items.filter((it) => shapes.includes(aspects[it.id])) : items);
-export function ShapeFilter({ items, aspects, value, onChange }) {
+// The chips (part 89): every shape that has photos, the ones she picked, and the cover's own, so picking All never takes
+// the others away. While the shapes are still being read, a count shows once it's known.
+export function ShapeFilter({ items, aspects, value, onChange, keep = [], loading = false }) {
   const counts = {};
   for (const it of items || []) { const a = aspects[it.id]; if (a) counts[a] = (counts[a] || 0) + 1; }
-  const shown = SHAPES.filter((x) => counts[x] || value.includes(x));
-  if (shown.length < 2 && !value.length) return null;
+  const shown = SHAPES.filter((x) => counts[x] || value.includes(x) || keep.includes(x));
+  if (!shown.length && !value.length) return null;
   const flip = (x) => onChange(value.includes(x) ? value.filter((v) => v !== x) : [...value, x]);
   return (
     <div className="shapeFilter" role="group" aria-label="Show photos by shape">
       <button type="button" className={value.length ? "" : "on"} aria-pressed={!value.length} onClick={() => onChange([])}>All</button>
       {shown.map((x) => (
         <button type="button" key={x} className={value.includes(x) ? "on" : ""} aria-pressed={value.includes(x)} onClick={() => flip(x)}>
-          {x}<span className="shapeCount">{counts[x] || 0}</span>
+          {x}<span className="shapeCount">{counts[x] || (loading ? "" : 0)}</span>
         </button>
       ))}
     </div>
   );
 }
-

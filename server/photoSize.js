@@ -5,6 +5,7 @@ import { join, normalize } from "node:path";
 import { currentSpace, libraryDir, uploadsDir } from "./store.js";
 
 const HEAD = 256 * 1024;
+const FIRST = 16 * 1024; // part 89: most headers sit in the first few bytes, so 16 KB first, the rest only when needed
 
 export function sizeFromBuffer(b) {
   if (!b || b.length < 24) return null;
@@ -61,12 +62,12 @@ function exifTurned(b, start, len) {
   return false;
 }
 
-function headOf(path) {
+function headOf(path, bytes = HEAD) {
   let fd;
   try {
     fd = openSync(path, "r");
-    const buf = Buffer.alloc(HEAD);
-    const got = readSync(fd, buf, 0, HEAD, 0);
+    const buf = Buffer.alloc(bytes);
+    const got = readSync(fd, buf, 0, bytes, 0);
     return buf.subarray(0, got);
   } catch { return null; } finally { if (fd !== undefined) closeSync(fd); }
 }
@@ -93,7 +94,11 @@ export function photoSizeOf(url) {
   if (data) size = sizeFromBuffer(Buffer.from(data[1].slice(0, 400000), "base64"));
   else {
     const file = fileFor(url);
-    if (file) size = sizeFromBuffer(headOf(file));
+    if (file) {
+      const head = headOf(file, FIRST);
+      size = sizeFromBuffer(head);
+      if (!size && head && head.length === FIRST) size = sizeFromBuffer(headOf(file, HEAD));
+    }
   }
   if (size && !(size.w > 0 && size.h > 0)) size = null;
   if (known.size > 20000) known.clear();

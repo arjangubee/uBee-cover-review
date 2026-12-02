@@ -126,6 +126,18 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### The +: Swipe to pick, Pick and Generate by the cover's shape (part 89, Arjang Dec 2, 1:44 PM)
+
+| Piece | What a port needs |
+| --- | --- |
+| Generate | `POST /api/items/:id/slides/generate` draws only from photos in the cover's own shape (`shapeOf`, the same label Pick's chips use, read from the photo's header). A cover whose shape can't be read draws from them all. None left in that shape is a 409: "There are no other 3:4 photos in the queue or approved to pick from." Smoke: part89 Generate. |
+| Shape reads | `photoSizeOf` reads a file's first 16 KB, and its first 256 KB only when the header isn't in those (a phone JPEG with a long EXIF block). The space reads the whole blob per photo, one at a time (Rose #2499); a range read of the first bytes, where the blob store has one, is the same win there. |
+| Asking for shapes | `useAspects(items, first)` asks a few at a time: the cover alone first, then 48, then 120 per call, in the order she sees them, each call tried twice. It answers `{ aspects, loading, failed }`. The chips and the grid fill in as each call lands, so a slow read never holds the whole sheet, and no single call reads 900 photos. Same action, same answer. |
+| Default shapes | Pick, Swipe to pick and New Reel start with only the cover's shape on, every time they open, and she can add others. Nothing is kept on the device any more (`cr-pick-shapes` is unused). Until the cover's shape is known the sheet says "Loading your covers." A cover whose shape can't be read starts at All. |
+| Chips | `ShapeFilter` shows every shape that has photos, the ones she picked and the cover's own, so All never takes the others away (Arjang saw them vanish when a shapes call had failed). While shapes are still being read it never says "No photos in those shapes". In Swipe to pick the row is centered with auto margins, so All can't be clipped off the left edge. |
+| Lists | Pick, Swipe to pick and New Reel take the queue the app already has (`queueNow`, when its list is the queue), so the big queue list isn't asked for again. The lists they do ask for are tried up to 3 times (`listOf`), like the app's own load. Root cause of "The app could not confirm the result" on reopening Pick (Rose #2499): the queue list call, which no longer runs there. |
+| Swipe to pick | The next 3 photos in her shapes load while she looks at one. The cover at the top left and each pick under the photo are buttons: a tap shows the photo big where the swipe card was. While it shows, a tap anywhere outside it, Done and the chips included, only goes back. On the cover, X goes back. On a pick, the red X takes it out of her picks (it stays seen). Holding the picks for 260 ms and sliding her thumb flips through them, scrolling the strip near its ends, and letting go lands on one. The photo fits the room between the chips and the picks (`--stage-h`, from a ResizeObserver). |
+
 ### Quick Sort: full screen, and Trash (part 88, Arjang Dec 2, 1:44 PM)
 
 Client only (`QuickSort.jsx`, `styles.css`, App's `closeQuickSort`). No new action or field.

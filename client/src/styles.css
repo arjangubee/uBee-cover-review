@@ -941,17 +941,35 @@ button.mini, button.ghost.mini { min-height: 34px; padding: 0 12px; font-size: 1
 .theaterHead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .theaterCover { display: flex; align-items: center; gap: 10px; min-width: 0; }
 .theaterCover img { flex: none; width: 40px; height: 50px; border-radius: 6px; object-fit: cover; }
+/* Part 89: the cover is a button that shows it big. */
+.theaterCoverBtn { flex: none; display: grid; place-items: center; min-width: 44px; min-height: 54px; padding: 2px; border: 0; border-radius: 8px; background: none; }
+.theaterCoverBtn[aria-pressed="true"] img { box-shadow: 0 0 0 2px #fff; }
 .theaterCover > span { display: flex; flex-direction: column; min-width: 0; font-size: 17px; font-weight: 700; }
 .theaterCover small { color: var(--muted); font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .theaterStage { position: relative; flex: 1; min-height: 0; display: grid; place-items: center; margin: 12px 0 8px; }
 .theaterCard { position: relative; max-width: 100%; max-height: 100%; touch-action: pan-y; -webkit-user-select: none; user-select: none;
   transition: transform 0.2s ease; cursor: grab; }
-.theaterCard img { display: block; max-width: 100%; max-height: calc(100dvh - 300px - var(--host-bar)); border-radius: 14px; object-fit: contain; pointer-events: none; }
+.theaterCard img { display: block; max-width: 100%; max-height: var(--stage-h, calc(100dvh - 300px - var(--host-bar))); border-radius: 14px; object-fit: contain; pointer-events: none; }
 .theaterMark { position: absolute; top: 16px; display: grid; place-items: center; width: 72px; height: 72px; border-radius: 50%; background: rgba(0, 0, 0, 0.55); }
 .theaterMark.keep { left: 16px; color: #fff; }
 .theaterMark.skip { right: 16px; color: var(--red); }
-.theaterKept { display: flex; gap: 6px; overflow-x: auto; min-height: 40px; }
-.theaterKept img { flex: none; width: 32px; height: 40px; border-radius: 4px; object-fit: cover; box-shadow: 0 0 0 1px #fff; }
+/* Part 89: a photo shown big where the swipe card was, the cover or one of her picks. X on a pick takes it out, so it's red,
+   like Skip. While one shows, the rest of the controls rest, and a tap on them only goes back. */
+.theaterLook { position: relative; max-width: 100%; max-height: 100%; animation: qpPeek 0.16s ease-out; }
+.theaterLook img { display: block; max-width: 100%; max-height: var(--stage-h, calc(100dvh - 300px - var(--host-bar))); border-radius: 14px; object-fit: contain;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.theaterLookX { position: absolute; top: 10px; right: 10px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.35); border-radius: 50%; background: rgba(0, 0, 0, 0.6); color: #fff; }
+.theaterLookX.out { color: var(--red); }
+.theater.looking .shapeFilter, .theater.looking .theaterButtons { opacity: 0.3; pointer-events: none; transition: opacity 0.16s ease; }
+@media (prefers-reduced-motion: reduce) { .theaterLook { animation: none; } }
+/* Her picks: a tap shows one big; a hold and a slide flips through them. */
+.theaterKept { display: flex; gap: 6px; overflow-x: auto; min-height: 54px; padding: 2px; scrollbar-width: none;
+  -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+.theaterKept::-webkit-scrollbar { display: none; }
+.theaterKept button { flex: none; display: block; min-width: 40px; min-height: 50px; padding: 0; border: 0; border-radius: 6px; background: none; }
+.theaterKept img { display: block; width: 40px; height: 50px; border-radius: 6px; object-fit: cover; box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.55); pointer-events: none; }
+.theaterKept button.on img { box-shadow: 0 0 0 2px #fff; }
 .theaterStatus { min-height: 20px; margin: 6px 0 10px; text-align: center; }
 .theaterButtons { display: flex; align-items: center; gap: 12px; }
 .theaterSkip, .theaterKeep { display: grid; place-items: center; flex: none; width: 60px; height: 60px; border: 1px solid var(--line-strong); border-radius: 50%; background: var(--surface); }
@@ -1039,7 +1057,10 @@ button.mini, button.ghost.mini { min-height: 34px; padding: 0 12px; font-size: 1
 .shapeFilter button.on { border-color: #fff; background: #fff; color: #000; }
 .shapeCount { color: var(--muted); font-weight: 500; }
 .shapeFilter button.on .shapeCount { color: #555; }
-.theater .shapeFilter { margin-top: 10px; justify-content: center; }
+/* Centered while the chips fit, and All still reachable when they don't (part 89: centering clipped the first chips). */
+.theater .shapeFilter { margin-top: 10px; }
+.theater .shapeFilter > :first-child { margin-left: auto; }
+.theater .shapeFilter > :last-child { margin-right: auto; }
 .qpSheet .shapeFilter { padding-left: 16px; padding-right: 16px; }
 /* The reel's safe zone (1.40.0 part 43): a guide over Story view, never in what posts. It fades in and follows her
    slider. The slider itself is glass: translucent, so the photo shows through. */

@@ -954,7 +954,7 @@ function MosaicBox({ m, cssW, cssH, onChange, onRemove }) {
   return (
     <div className="mosaicBox" style={{ left: `${m.x}%`, top: `${m.y}%`, width: `${m.w}%`, height: `${m.h}%` }}
       onPointerDown={begin("move")} onPointerMove={move} onPointerUp={end} onPointerCancel={end}>
-      <button type="button" className="mosaicX" aria-label="Remove this mosaic" onPointerDown={(e) => e.stopPropagation()} onClick={onRemove}><Icon name="close" size={14} /></button>
+      <button type="button" className="mosaicX" aria-label={m.kind === "blur" ? "Remove this blur" : "Remove this mosaic"} onPointerDown={(e) => e.stopPropagation()} onClick={onRemove}><Icon name="close" size={14} /></button>
       <span className="mosaicHandle" aria-hidden="true" onPointerDown={begin("size")} onPointerMove={move} onPointerUp={end} onPointerCancel={end} />
     </div>
   );

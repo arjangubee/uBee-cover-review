@@ -183,6 +183,7 @@ html, body { overscroll-behavior-y: none; }
 .toolBtn { flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; border: 1px solid rgba(255, 255, 255, 0.4); border-radius: 14px;
   background: rgba(0, 0, 0, 0.62); color: #fff; font-size: 16px; font-weight: 500; -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px); }
 .toolBtn:disabled { opacity: 0.45; }
+.toolBtn.on { border-color: #fff; background: rgba(255, 255, 255, 0.16); }
 .pickHint { position: absolute; top: 12px; left: 50%; z-index: 4; transform: translateX(-50%); margin: 0; padding: 7px 14px; border-radius: 999px; background: var(--blue); color: #fff; font-size: 14px; font-weight: 600; white-space: nowrap; }
 .mosaicBox { position: absolute; z-index: 2; border: 2px dashed #fff; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6), inset 0 0 0 1px rgba(0, 0, 0, 0.6); touch-action: none; cursor: move; }
 .mosaicX { position: absolute; top: -22px; right: -22px; display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; background: transparent; color: #fff; }

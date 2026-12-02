@@ -126,6 +126,14 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Mosaic gives Mosaic or Blur (part 91, Arjang Dec 2, 1:44 PM)
+
+| Piece | What a port needs |
+| --- | --- |
+| The button | The editor's Face mosaic button is Mosaic. A tap opens a row under the tools with Mosaic and Blur (the new `blur` icon); each adds a box she drags over what to hide, and the row closes. |
+| Kept | A box in `imageEdit.mosaics` may carry `kind: "blur"`. A mosaic keeps no kind, so older boxes read the same, and any other kind is a mosaic (`cleanMosaics`, `BOX_KINDS`). JSON field, no migration upstream. Smoke: v1.4 image edit. |
+| Drawn | `drawCover` draws a blur box by shrinking what's under it to a few pixels and growing it back smooth, twice (`blurBox`, how far it smears is the cover's short side / 24). Its edge fades over half that past the box; inside the box it's all blur. No canvas filter, which Safari doesn't draw, so the preview and the posted cover match in every browser. A mosaic draws as before. Render test: mosaicRects carries the kind. |
+
 ### Songs: search that finds, and a way back (part 90, Arjang Dec 2, 1:44 PM)
 
 Client only (`songs/songsData.js`, `songs/SongsTabs.jsx`, `songs/SongsView.jsx`, `songs/songs.css`). Same `/api/symphony` feed.

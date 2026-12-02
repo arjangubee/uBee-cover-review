@@ -27,6 +27,7 @@ export default function CoverEditor({
   useEffect(() => { if (!savedColors.length) setRemoving(false); }, [savedColors.length]);
   // A text box tab armed to remove (part 82): a red minus until she taps it, picks another box, or waits 3 seconds.
   const [armed, setArmed] = useState(null);
+  const [boxMenu, setBoxMenu] = useState(false); // Mosaic's choices (part 91): a mosaic or a blur
   useEffect(() => { if (armed == null) return undefined; const t = setTimeout(() => setArmed(null), 3000); return () => clearTimeout(t); }, [armed]);
   useEffect(() => { setArmed(null); }, [activeBox, photo]);
   const extras = draft.extraTexts || [];
@@ -279,8 +280,20 @@ export default function CoverEditor({
       {/* Top of the sheet, like the original: these sit over the lower part of the photo. */}
       <div className="editorTools">
         <button type="button" className="toolBtn" onClick={onNewBox} disabled={!canAddBox}><Icon name="text" size={20} /> New text box</button>
-        {photo === null && <button type="button" className="toolBtn" onClick={onAddMosaic}><Icon name="mosaic" size={20} /> Face mosaic</button>}
+        {photo === null && (
+          <button type="button" className={boxMenu ? "toolBtn on" : "toolBtn"} aria-expanded={boxMenu} aria-controls="boxKinds" onClick={() => setBoxMenu((v) => !v)}>
+            <Icon name="mosaic" size={20} /> Mosaic
+          </button>
+        )}
       </div>
+      {/* Part 91 (Arjang Dec 2, 1:44 PM): Mosaic gives a choice, a mosaic or a blur. Each adds a box she drags over what
+          to hide. */}
+      {photo === null && boxMenu && (
+        <div className="editorTools boxKinds" id="boxKinds" role="group" aria-label="Hide part of the photo">
+          <button type="button" className="toolBtn" onClick={() => { setBoxMenu(false); onAddMosaic("mosaic"); }}><Icon name="mosaic" size={20} /> Mosaic</button>
+          <button type="button" className="toolBtn" onClick={() => { setBoxMenu(false); onAddMosaic("blur"); }}><Icon name="blur" size={20} /> Blur</button>
+        </div>
+      )}
       {/* The text boxes (part 82, Arjang Dec 2): Remove this text box sits right after them, under the tools and over the
           sliders. A tap on the box she's on turns its tab into a red minus, and a tap on the minus removes that box. */}
       {here.length > 0 && (

@@ -2147,9 +2147,10 @@ export default function App({ onScreen, onView } = {}) {
     // On a carousel photo the next box there is picked, or none; on the cover, the quote.
     setActiveBox(editSlide === null ? -1 : left.findIndex((b) => b.slide === editSlide));
   }
-  function addMosaic() {
-    setImageEdit({ mosaics: [...(draft.imageEdit?.mosaics || []), { x: 35, y: 25, w: 30, h: 30 }] });
-    say("Drag the box over a face. Drag its corner to resize it.");
+  // A box to hide part of the cover photo: a mosaic, or a blur (part 91).
+  function addMosaic(kind = "mosaic") {
+    setImageEdit({ mosaics: [...(draft.imageEdit?.mosaics || []), { x: 35, y: 25, w: 30, h: 30, ...(kind === "blur" ? { kind } : {}) }] });
+    say(kind === "blur" ? "Drag the blur over what to hide. Drag its corner to resize it." : "Drag the box over a face. Drag its corner to resize it.");
   }
   // What changed between two states of the draft, as one undoable change: { before, after }, or null.
   function draftChange(base, now) {

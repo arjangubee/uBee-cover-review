@@ -419,7 +419,9 @@ export const CONTRAST_MODES = [
   { id: "bw", label: "Black and white" },
 ];
 
-/** Face mosaic boxes (percent of the photo) as whole pixels inside a width x height cover. Broken ones are dropped. */
+/** Face mosaic boxes (percent of the photo) as whole pixels inside a width x height cover. Broken ones are dropped. Each is
+ *  drawn as a mosaic, or a blur (kind "blur", part 91). */
+export const BOX_KINDS = ["mosaic", "blur"];
 export function mosaicRects(list, width, height) {
   const out = [];
   for (const r of Array.isArray(list) ? list : []) {
@@ -430,7 +432,7 @@ export function mosaicRects(list, width, height) {
     const py = Math.round((clamp(y, 0, 100) * height) / 100);
     const pw = Math.min(Math.round((w * width) / 100), width - px);
     const ph = Math.min(Math.round((h * height) / 100), height - py);
-    if (pw > 0 && ph > 0) out.push({ x: px, y: py, w: pw, h: ph });
+    if (pw > 0 && ph > 0) out.push({ x: px, y: py, w: pw, h: ph, kind: BOX_KINDS.includes(r.kind) ? r.kind : "mosaic" });
   }
   return out;
 }
@@ -529,6 +531,38 @@ export function carouselPlace(item, slide, cover, photo) {
   return { frameA, fit, ...placeInFrame(photo.w, photo.h, frameA, fit, (slide && slide.barColor) || item.barColor || "#000000", slide ? slide.focus : item.coverFocus) };
 }
 
+const scratch = (w, h) => (typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(w, h) : Object.assign(document.createElement("canvas"), { width: w, height: h }));
+
+// A blur box (part 91, Arjang Dec 2, 1:44 PM): what's under it, shrunk to a few pixels and grown back smooth, twice, so
+// nothing under it can be made out. Its edge fades out over a few pixels past the box, and inside the box it's all blur.
+// Drawn the same in every browser (no canvas filter, which Safari doesn't draw).
+function blurBox(ctx, r, width, height) {
+  const k = Math.max(8, Math.round(Math.min(width, height) / 24)); // how far it smears, in pixels of this cover
+  const f = Math.max(2, Math.round(k / 2)); // the soft edge
+  const x = Math.max(0, r.x - f), y = Math.max(0, r.y - f);
+  const w = Math.min(width, r.x + r.w + f) - x, h = Math.min(height, r.y + r.h + f) - y;
+  const tw = Math.max(2, Math.round(w / k)), th = Math.max(2, Math.round(h / k));
+  const tiny = scratch(tw, th), t = tiny.getContext("2d");
+  t.imageSmoothingEnabled = true; t.imageSmoothingQuality = "high";
+  t.drawImage(ctx.canvas, x, y, w, h, 0, 0, tw, th);
+  const mid = scratch(tw * 3, th * 3), m = mid.getContext("2d");
+  m.imageSmoothingEnabled = true; m.imageSmoothingQuality = "high";
+  m.drawImage(tiny, 0, 0, tw * 3, th * 3);
+  const out = scratch(w, h), o = out.getContext("2d");
+  o.imageSmoothingEnabled = true; o.imageSmoothingQuality = "high";
+  o.drawImage(mid, 0, 0, w, h);
+  // The soft edge: a mask that's solid over the box and fades out past it.
+  const mask = scratch(w, h), g = mask.getContext("2d");
+  const far = w + h + 100;
+  g.shadowColor = "#000"; g.shadowBlur = f; g.shadowOffsetX = far;
+  g.fillRect(r.x - x - far, r.y - y, r.w, r.h);
+  g.shadowColor = "transparent"; g.shadowOffsetX = 0;
+  g.fillRect(r.x - x, r.y - y, r.w, r.h);
+  o.globalCompositeOperation = "destination-in";
+  o.drawImage(mask, 0, 0);
+  ctx.drawImage(out, x, y);
+}
+
 /**
  * Draws the cover into ctx at width x height: the photo (src rect optional, for the 9:16 story frame),
  * Image contrast, face mosaic, then the text. Returns { effectsSkipped } when the photo's pixels
@@ -567,8 +601,9 @@ export function drawCover(ctx, item, img, width, height, { quoteOn = Boolean(ite
   if (img) {
     const block = Math.max(4, Math.round(Math.min(width, height) / 48));
     for (const r of mosaicRects(edit.mosaics, width, height)) {
+      if (r.kind === "blur") { blurBox(ctx, r, width, height); continue; }
       const tw = Math.max(1, Math.ceil(r.w / block)), th = Math.max(1, Math.ceil(r.h / block));
-      const tiny = typeof OffscreenCanvas !== "undefined" ? new OffscreenCanvas(tw, th) : Object.assign(document.createElement("canvas"), { width: tw, height: th });
+      const tiny = scratch(tw, th);
       const t = tiny.getContext("2d");
       t.drawImage(ctx.canvas, r.x, r.y, r.w, r.h, 0, 0, tw, th);
       ctx.imageSmoothingEnabled = false;

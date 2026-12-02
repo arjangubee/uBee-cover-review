@@ -29,6 +29,7 @@ const PATHS = {
   text: <><path d="M5.5 6.5V5h13v1.5" /><path d="M12 5v14" /><path d="M9.2 19h5.6" /></>,
   textOff: <><path d="M5.5 6.5V5h13v1.5" /><path d="M12 5v14" /><path d="M9.2 19h5.6" /><path d="M4 4l16 16" /></>,
   mosaic: <><rect x="4" y="4" width="6.5" height="6.5" rx="1.2" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.2" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.2" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.2" /></>,
+  blur: <><path d="M12 3.5c3.4 4.2 5.6 7.4 5.6 10.3a5.6 5.6 0 0 1-11.2 0c0-2.9 2.2-6.1 5.6-10.3z" /><path d="M9.2 14.2a2.9 2.9 0 0 0 2.4 2.7" /></>, // part 91
   eyedropper: <><path d="M14.2 5.6l4.2 4.2" /><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3l-2.3 2.3-3-3z" /><path d="M14.4 7.8L6 16.2l-1 3.8 3.8-1 8.4-8.4" /></>,
   close: <><path d="M6 6l12 12" /><path d="M18 6L6 18" /></>,
   grid: <><rect x="4" y="4" width="6.5" height="6.5" rx="1" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1" /></>,

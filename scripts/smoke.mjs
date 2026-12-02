@@ -395,6 +395,10 @@ try {
     assert(r.item.imageEdit.contrast === "bw" && r.item.imageEdit.mosaics.length === 1 && r.item.imageEdit.note === "crop tighter", JSON.stringify(r.item.imageEdit));
     const bad = await postJson(`/api/items/${item.id}/image-edit`, { contrast: "sepia" });
     assert(bad.item.imageEdit.contrast === "bw", "an unknown contrast keeps the last good one");
+    // Part 91 (Arjang Dec 2, 1:44 PM): a box is a mosaic or a blur. A mosaic keeps no kind, so older boxes read the same.
+    const kinds = await postJson(`/api/items/${item.id}/image-edit`, { mosaics: [{ x: 1, y: 1, w: 9, h: 9, kind: "blur" }, { x: 2, y: 2, w: 9, h: 9, kind: "mosaic" }, { x: 3, y: 3, w: 9, h: 9, kind: "melt" }] });
+    const m = kinds.item.imageEdit.mosaics;
+    assert(m.length === 3 && m[0].kind === "blur" && !("kind" in m[1]) && !("kind" in m[2]), `blur is kept, the rest are mosaics: ${JSON.stringify(m)}`);
   });
   await check("v1.4 why it matches: her Muse records it, enqueue can carry it", async () => {
     const item = await newItem("quill-why.png");

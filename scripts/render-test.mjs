@@ -258,6 +258,8 @@ check("face mosaic boxes become pixels inside the photo; broken ones are dropped
   assert(rects.length === 2, `rects ${JSON.stringify(rects)}`);
   assert(rects[0].x === 100 && rects[0].y === 100 && rects[0].w === 300 && rects[0].h === 200, JSON.stringify(rects[0]));
   assert(rects[1].x + rects[1].w <= 1000 && rects[1].y + rects[1].h <= 500, "clamped to the photo");
+  const kinds = mosaicRects([{ x: 0, y: 0, w: 10, h: 10, kind: "blur" }, { x: 0, y: 0, w: 10, h: 10 }, { x: 0, y: 0, w: 10, h: 10, kind: "melt" }], 100, 100);
+  assert(kinds.map((r) => r.kind).join() === "blur,mosaic,mosaic", `part 91: a box is drawn as a blur or a mosaic: ${JSON.stringify(kinds)}`);
 });
 check("extra text boxes always draw, the quote only when it's on, each with full defaults", () => {
   const item = { ...base, quote: "main", extraTexts: [{ quote: "extra one", textColor: "#FB0909" }, { quote: "" }] };

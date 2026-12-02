@@ -124,9 +124,12 @@ export function cleanWhy(w) {
     ...(song ? { song } : {}), recordedAt: Date.now() };
 }
 
+// A box is a mosaic, or a blur since part 91 (Arjang Dec 2, 1:44 PM). A mosaic keeps no kind, so older boxes read the same.
+const BOX_KINDS = ["blur"];
 function cleanMosaics(list) {
   return (Array.isArray(list) ? list : []).filter((r) => r && ["x", "y", "w", "h"].every((k) => isNum(r[k])))
-    .map((r) => ({ x: clampNum(r.x, 0, 100), y: clampNum(r.y, 0, 100), w: clampNum(r.w, 0, 100), h: clampNum(r.h, 0, 100) }))
+    .map((r) => ({ x: clampNum(r.x, 0, 100), y: clampNum(r.y, 0, 100), w: clampNum(r.w, 0, 100), h: clampNum(r.h, 0, 100),
+      ...(BOX_KINDS.includes(r.kind) ? { kind: r.kind } : {}) }))
     .filter((r) => r.w > 0 && r.h > 0).slice(0, 12);
 }
 

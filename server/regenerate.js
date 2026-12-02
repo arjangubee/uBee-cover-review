@@ -19,6 +19,8 @@
 import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { currentSpace, store, uploadsDir } from "./store.js";
+import { aspectLabel } from "../client/src/reviewMath.js";
+import { photoSizeOf } from "./photoSize.js";
 import { CAROUSEL_MAX } from "./full.js";
 import { fetchPhoto } from "./safety.js";
 import { pressureWash, washedName, imageKind } from "./pressureWash.js";
@@ -38,7 +40,18 @@ const creds = () => {
   const id = String(a || "").trim(), secret = String(b || "").trim();
   return id && secret ? `Key ${id}:${secret}` : null;
 };
-const soulId = () => String(saved().soulId || process.env.HIGGSFIELD_SOUL_ID || "").trim() || null;
+// Her characters (part 93, Arjang Dec 2, 2:44 PM): Soul 2 IDs on the API account, each with a name and a picture she can
+// change. A Soul ID pasted before part 93 is her first; with none saved, the space's secret is one called "Her Soul".
+const TOKEN_RE = /^[\x21-\x7e]{4,300}$/;
+export function charactersOf(h = saved()) {
+  const list = (Array.isArray(h.characters) ? h.characters : []).filter((c) => c && c.id && TOKEN_RE.test(String(c.soulId || "")));
+  if (list.length) return list;
+  if (h.soulId && TOKEN_RE.test(h.soulId)) return [{ id: "c1", soulId: h.soulId, name: h.soulName || "Her Soul", picture: null, addedAt: h.connectedAt || 0 }];
+  const env = String(process.env.HIGGSFIELD_SOUL_ID || "").trim();
+  return env ? [{ id: "env", soulId: env, name: "Her Soul", picture: null, addedAt: 0, fixed: true }] : [];
+}
+const chosenCharacter = (h = saved()) => { const list = charactersOf(h); return list.find((c) => c.id === h.lastCharacter) || list[0] || null; };
+const soulId = () => chosenCharacter()?.soulId || null;
 
 /** The API's nearest shape to the photo's (width over height). */
 export function nearestRatio(aspect) {
@@ -54,7 +67,7 @@ export function regenStatus() {
   const h = saved();
   return {
     ready: Boolean(creds() && soulId()),
-    connected: Boolean(h.keyId && h.keySecret && h.soulId), // pasted into the app (part 85), not the space's secrets
+    connected: Boolean(h.keyId && h.keySecret && charactersOf(h).some((c) => !c.fixed)), // pasted into the app (part 85), not the space's secrets
     keySet: Boolean(creds()),
     soulSet: Boolean(soulId()),
     etaSeconds: Math.max(15, avg),
@@ -79,9 +92,103 @@ export async function connectHiggsfield(body = {}) {
   } catch { throw refused(502, "Higgsfield didn't answer. Try again in a minute."); }
   if (r.status === 401 || r.status === 403) throw refused(400, "Higgsfield didn't accept that key. Check the key ID and its secret at console.higgsfield.ai.");
   if (r.status !== 404 && !r.ok) throw refused(502, `Higgsfield answered ${r.status}. Try again in a minute.`);
-  store.settings.higgsfield = { keyId, keySecret, soulId: soul, connectedAt: Date.now() };
+  const auth = `Key ${keyId}:${keySecret}`;
+  const first = await characterFor(soul, String(body.name ?? ""), auth, 1);
+  store.settings.higgsfield = { keyId, keySecret, soulId: soul, connectedAt: Date.now(), characters: [first], lastCharacter: null, pickedAt: 0 };
   store.saveSettings();
   return regenStatus();
+}
+
+// What Higgsfield knows of a Soul ID on this API account: GET /v1/custom-references/{id} answers its name, its training
+// status and a thumbnail. known: false is a definite no (404); null is no answer, and the Soul is taken on her word.
+async function lookupSoul(id, auth) {
+  let r;
+  try {
+    r = await fetch(`${API()}/v1/custom-references/${encodeURIComponent(id)}`, { headers: { Authorization: auth, Accept: "application/json" }, signal: AbortSignal.timeout(15000) });
+  } catch { return { known: null }; }
+  if (r.status === 404) return { known: false };
+  if (!r.ok) return { known: null };
+  let b = null;
+  try { b = await r.json(); } catch { return { known: null }; }
+  const thumb = String(b?.thumbnail_url || "");
+  return { known: true, name: String(b?.name || "").trim().slice(0, 40), status: String(b?.status || ""), thumbnail: /^https?:\/\//i.test(thumb) ? thumb : null }; // fetchPhoto keeps it to public addresses
+}
+// A character from a Soul ID: checked with Higgsfield where it can be, named by her (or by Higgsfield), with Higgsfield's
+// thumbnail kept in this app's uploads as its picture.
+async function characterFor(soul, name, auth, n) {
+  const ref = await lookupSoul(soul, auth);
+  if (ref.known === false) throw refused(400, "That Soul ID isn't on this Higgsfield API account. A Soul made on higgsfield.ai only works here if it was trained on the same account as the API key.");
+  if (ref.known && ref.status && ref.status !== "completed") throw refused(409, `That Soul is still training (${ref.status}). Add it once it's done.`);
+  let picture = null;
+  if (ref.thumbnail) {
+    try {
+      const r = await fetchPhoto(ref.thumbnail);
+      const buf = r?.ok ? Buffer.from(await r.arrayBuffer()) : null;
+      const kind = buf ? imageKind(buf) : null;
+      if (kind) { const file = `char-${randomName()}.${kind}`; writeFileSync(join(uploadsDir(), file), buf); picture = `/uploads/${file}`; }
+    } catch { /* no picture yet: she can add one */ }
+  }
+  const clean = String(name || "").trim().slice(0, 40);
+  return { id: `c${Date.now().toString(36)}${randomName().slice(0, 4)}`, soulId: soul, name: clean || ref.name || (n === 1 ? "Her Soul" : `Soul ${n}`), picture, addedAt: Date.now() };
+}
+function saveCharacters(list, patch = {}) {
+  const h = saved();
+  const next = { ...h, ...patch, characters: list };
+  if (list.length) next.soulId = list[0].soulId; else delete next.soulId; // the first is kept where part 85 kept it
+  delete next.soulName;
+  store.settings.higgsfield = next;
+  store.saveSettings();
+}
+const mustCharacter = (id) => {
+  const c = charactersOf().find((x) => x.id === id);
+  if (!c) throw refused(404, "That character isn't here any more.");
+  if (c.fixed) throw refused(409, "This character comes from the space's settings. Connect Higgsfield in the app to change it.");
+  return c;
+};
+export async function addCharacter(body = {}) {
+  const auth = creds(), h = saved();
+  if (!auth || !h.keyId) throw refused(409, "Connect Higgsfield first, with the API key.");
+  const soul = String(body.soulId ?? "").trim();
+  if (!TOKEN_RE.test(soul)) throw refused(400, "That doesn't look like a Soul 2 ID. Copy it again from Higgsfield, with no spaces.");
+  const list = charactersOf(h).filter((c) => !c.fixed);
+  if (list.some((c) => c.soulId === soul)) throw refused(409, "That Soul is already one of your characters.");
+  if (list.length >= 24) throw refused(409, "That's 24 characters, the most this app keeps. Remove one first.");
+  const c = await characterFor(soul, String(body.name ?? ""), auth, list.length + 1);
+  saveCharacters([...list, c]);
+  return characterState();
+}
+export function changeCharacter(id, body = {}) {
+  const c = mustCharacter(id);
+  const list = charactersOf().map((x) => (x.id !== c.id ? x : {
+    ...x, ...(typeof body.name === "string" && body.name.trim() ? { name: body.name.trim().slice(0, 40) } : {}),
+    ...(typeof body.picture === "string" && /^\/uploads\/[\w.-]+$/.test(body.picture) ? { picture: body.picture } : {}),
+  }));
+  saveCharacters(list);
+  return characterState();
+}
+export function removeCharacter(id) {
+  const c = mustCharacter(id);
+  const h = saved();
+  saveCharacters(charactersOf(h).filter((x) => x.id !== c.id), h.lastCharacter === c.id ? { lastCharacter: null } : {});
+  return characterState();
+}
+export function chooseCharacter(id) {
+  const c = charactersOf().find((x) => x.id === id);
+  if (!c) throw refused(404, "That character isn't here any more.");
+  store.settings.higgsfield = { ...saved(), lastCharacter: c.id, pickedAt: Date.now() }; // no key here: creds() still reads the space's
+  store.saveSettings();
+  return characterState();
+}
+/** Her characters as the page sees them (never a Soul ID), the one she chose last, and whether to open on the picker:
+ *  she hasn't chosen one yet, or one was added since she last chose. */
+export function characterState() {
+  const h = saved(), list = charactersOf(h), last = list.find((c) => c.id === h.lastCharacter) || null;
+  return {
+    ...regenStatus(),
+    characters: list.map((c) => ({ id: c.id, name: c.name, picture: c.picture || null, addedAt: c.addedAt || 0, fixed: Boolean(c.fixed) })),
+    lastCharacter: last ? last.id : null,
+    choose: !last || list.some((c) => (c.addedAt || 0) > (h.pickedAt || 0)),
+  };
 }
 
 export function disconnectHiggsfield() {
@@ -214,7 +321,7 @@ export async function pickRegen(item, ns) {
         const name = washedName(ext);
         writeFileSync(join(dir, `${name}.tmp`), buf);
         renameSync(join(dir, `${name}.tmp`), join(dir, name));
-        if (slide && slide.mediaUrl === `/uploads/${g.temp}`) { slide.mediaUrl = `/uploads/${name}`; delete slide.washing; slide.washedAt = Date.now(); }
+        if (slide && slide.mediaUrl === `/uploads/${g.temp}`) { slide.mediaUrl = `/uploads/${name}`; delete slide.washing; slide.washedAt = Date.now(); keepPrompt(slide.mediaUrl, rg.prompt); }
         else rmSync(join(dir, name), { force: true }); // the slide moved on meanwhile
       } catch (e) {
         if (slide) { slide.washing = false; slide.washError = e.message; }
@@ -222,6 +329,7 @@ export async function pickRegen(item, ns) {
       if (existsSync(join(dir, g.temp)) && slide?.mediaUrl !== `/uploads/${g.temp}`) rmSync(join(dir, g.temp), { force: true });
     });
     store.saveDb();
+    store.saveSettings(); // the prompts that made them (part 93)
   }, Number(process.env.COVER_REVIEW_WASH_DELAY_MS || 50));
   return { item, ats };
 }
@@ -236,7 +344,169 @@ export function clearRegen(item) {
   return item;
 }
 
-export function registerRegenerate(app) {
+// ---------- Generate and Regenerate runs (part 93, Arjang Dec 2, 2:44 PM) ----------
+// One run is 1 to 8 photos of one of her characters, each its own Higgsfield request of one photo (never 4 in 1), at
+// 720p or 1080p (the API's largest; it has no 2k), each in its own shape: one she picks, or Variety, the Dami Star mix
+// (per 8: three 9:16, two 3:4, two 4:3, one 16:9). Runs from Generate are her account's thread; runs from Regenerate
+// belong to the cover. The last 40 are kept in settings.genRuns, oldest first. A photo she picks joins the carousel and
+// is Pressure-Washed, as part 64's do, and the prompt that made it is kept by its address (settings.genPrompts) so
+// Regenerate can start from it.
+export const VARIETY = ["9:16", "3:4", "4:3", "9:16", "16:9", "3:4", "9:16", "4:3"];
+export const RESOLUTIONS = ["720p", "1080p"];
+const RUNS_KEPT = 40, PROMPTS_KEPT = 500;
+const ENDED = ["completed", "failed", "nsfw", "canceled", "cancelled"];
+const runs = () => (Array.isArray(store.settings.genRuns) ? store.settings.genRuns : []);
+export const ratiosFor = (ratio, count) => {
+  const n = Math.min(8, Math.max(1, Math.round(Number(count) || 1)));
+  return ratio === "variety" ? VARIETY.slice(0, n) : Array(n).fill(RATIOS[ratio] ? ratio : "3:4");
+};
+const runView = (r) => ({ ...r, requests: undefined, character: r.character, pending: (r.requests || []).filter((q) => !ENDED.includes(q.status)).map((q) => q.ratio) });
+
+export async function startRun(body = {}) {
+  const st = regenStatus();
+  const c = charactersOf().find((x) => x.id === body.character) || chosenCharacter();
+  if (!creds() || !c) { const e = new Error(st.problem || "Pick a character first."); e.status = 409; throw e; }
+  const ask = String(body.ask ?? "").trim().slice(0, 1500);
+  const prompt = String(body.prompt ?? ask).trim().slice(0, 1500);
+  if (prompt.length < 3) { const e = new Error("Write what the photos should show."); e.status = 400; throw e; }
+  const from = body.from === "regenerate" ? "regenerate" : "generate";
+  const itemId = Number.isInteger(Number(body.itemId)) && store.getItem(Number(body.itemId)) ? Number(body.itemId) : null;
+  if (from === "regenerate" && itemId == null) { const e = new Error("Regenerate needs its cover."); e.status = 400; throw e; }
+  if (runs().filter((r) => r.status === "running").length >= 4) { const e = new Error("Four runs are on their way already. Wait for one to finish."); e.status = 409; throw e; }
+  const ratio = body.ratio === "variety" ? "variety" : RATIOS[body.ratio] ? body.ratio : "3:4";
+  const shapes = ratiosFor(ratio, body.count);
+  const resolution = RESOLUTIONS.includes(body.resolution) ? body.resolution : "1080p";
+  const enhance = body.enhance !== false;
+  const requests = [];
+  let error = null;
+  for (const shape of shapes) {
+    try {
+      const out = await hf(MODEL, { method: "POST", body: JSON.stringify({ prompt, custom_reference_id: c.soulId, custom_reference_strength: 1, batch_size: 1,
+        resolution, aspect_ratio: shape, enhance_prompt: enhance }) });
+      requests.push({ request_id: out.request_id, status_url: out.status_url || null, status: out.status || "queued", ratio: shape, image: null });
+    } catch (e) { error = e.message; requests.push({ status: "failed", ratio: shape, image: null, error: e.message }); if (/API key|balance/.test(e.message)) break; }
+  }
+  if (!requests.some((q) => q.request_id)) { const e = new Error(error || "Higgsfield didn't take it. Try again."); e.status = 502; throw e; }
+  const photoUrl = typeof body.photoUrl === "string" && body.photoUrl ? body.photoUrl.slice(0, 500) : from === "regenerate" ? store.getItem(itemId)?.imageUrl || null : null;
+  const run = { id: `gr-${Date.now().toString(36)}${randomName().slice(0, 4)}`, from, itemId, photoUrl,
+    character: { id: c.id, name: c.name }, ask: ask || prompt, prompt, source: ["photo", "template", "own"].includes(body.source) ? body.source : "own",
+    ratio, resolution, enhance, count: shapes.length, status: "running", startedAt: Date.now(), readyAt: null, requests, images: [], picked: [], error: null };
+  store.settings.higgsfield = { ...saved(), lastCharacter: c.id, pickedAt: Date.now() };
+  store.settings.genRuns = [...runs(), run].slice(-RUNS_KEPT);
+  store.saveSettings();
+  watchRun(run.id);
+  return runView(run);
+}
+
+// Polls a run's requests until each is done, in the account it started in. A photo shows as soon as its request is done.
+const watchingRuns = new Set();
+function watchRun(id) {
+  const key = `${currentSpace()}:${id}`;
+  if (watchingRuns.has(key)) return;
+  watchingRuns.add(key);
+  const tick = async () => {
+    const run = runs().find((r) => r.id === id);
+    if (!run || run.status !== "running") { watchingRuns.delete(key); return; }
+    try {
+      for (const q of run.requests.filter((x) => x.request_id && !ENDED.includes(x.status))) {
+        const out = await hf(statusUrl(q));
+        q.status = String(out.status || q.status);
+        if (q.status === "completed") q.image = imagesOf(out)[0] || null;
+      }
+    } catch (e) { run.lastPollError = e.message; }
+    run.images = run.requests.map((q, i) => (q.image ? { n: i + 1, url: q.image, ratio: q.ratio } : null)).filter(Boolean);
+    const done = run.requests.every((q) => ENDED.includes(q.status));
+    const late = Date.now() - run.startedAt > GIVE_UP_MS;
+    if (done || late) {
+      run.status = run.images.length ? "ready" : "failed";
+      run.error = run.images.length ? (run.images.length < run.count ? `${run.count - run.images.length} of ${run.count} didn't come through.` : null)
+        : late ? "Higgsfield took too long. Try again." : run.requests.some((q) => q.status === "nsfw") ? "Higgsfield held these photos back. Try a different prompt."
+          : run.requests.find((q) => q.error)?.error || "Higgsfield couldn't make the photos. Try again.";
+      run.readyAt = Date.now();
+      if (run.images.length) { store.shared.regenTimes = [...(store.shared.regenTimes || []), run.readyAt - run.startedAt].slice(-10); store.saveShared(); }
+      store.saveSettings();
+      watchingRuns.delete(key);
+      return;
+    }
+    store.saveSettings();
+    setTimeout(tick, POLL_MS);
+  };
+  setTimeout(tick, POLL_MS);
+}
+
+/** The runs for a thread, oldest first: her Generate runs, or the Regenerate runs from one photo of a cover (each photo
+ *  has its own thread, since it starts from that photo). Running ones are watched. */
+export function runsFor({ from = "generate", itemId = null, photo = null } = {}) {
+  const list = runs().filter((r) => (from === "regenerate" ? r.from === "regenerate" && r.itemId === itemId && (!photo || r.photoUrl === photo) : r.from === "generate"));
+  for (const r of list) if (r.status === "running") watchRun(r.id);
+  return list.map(runView);
+}
+
+const keepPrompt = (url, prompt) => {
+  if (!url || !prompt) return;
+  const map = { ...(store.settings.genPrompts || {}), [url]: prompt };
+  const keys = Object.keys(map);
+  store.settings.genPrompts = keys.length > PROMPTS_KEPT ? Object.fromEntries(keys.slice(-PROMPTS_KEPT).map((k) => [k, map[k]])) : map;
+};
+/** Regenerate's first words for a photo: the prompt that made it when this app knows it, else her template filled in from
+ *  the cover's description. */
+export function seedPrompt(item, url) {
+  const known = url && store.settings.genPrompts?.[url];
+  if (known) return { prompt: known, source: "photo" };
+  const ask = String(item.description || item.title || "").trim().slice(0, 300) || "a candid photo";
+  return { prompt: templateFill(ask, { template: regenTemplate(), bank: regenBank() }).prompt, source: "template" };
+}
+
+/** Her picks from a run join the cover's carousel at once, then are washed and swapped in, as part 64's do. */
+export async function pickRun(item, runId, ns) {
+  const run = runs().find((r) => r.id === runId);
+  if (!run || !run.images.length) { const e = new Error("Those photos aren't here any more."); e.status = 404; throw e; }
+  const want = [...new Set((Array.isArray(ns) ? ns : []).map(Number))].map((n) => run.images.find((x) => x.n === n)).filter(Boolean);
+  if (!want.length) { const e = new Error("Pick one or more of the photos."); e.status = 400; throw e; }
+  const active = (item.slides || []).filter((s) => !s.deletedAt).length;
+  const room = CAROUSEL_MAX - 1 - active;
+  if (want.length > room) { const e = new Error(room > 0 ? `A carousel holds ${CAROUSEL_MAX} photos. This one has room for ${room} more.` : `A carousel holds ${CAROUSEL_MAX} photos, and this one is full.`); e.status = 409; throw e; }
+  const dir = uploadsDir(), got = [];
+  for (const img of want) {
+    const r = await fetchPhoto(img.url).catch(() => null);
+    if (!r?.ok) { const e = new Error(`Photo ${img.n} didn't come through. Try again.`); e.status = 502; throw e; }
+    const buf = Buffer.from(await r.arrayBuffer());
+    const kind = imageKind(buf);
+    if (!kind) { const e = new Error(`Photo ${img.n} isn't a photo.`); e.status = 502; throw e; }
+    const temp = `wash-${randomName()}.${kind}`;
+    writeFileSync(join(dir, temp), buf);
+    got.push({ img, temp, buf });
+  }
+  item.slides = item.slides || [];
+  const ats = [];
+  for (const g of got) {
+    item.slides.push({ mediaUrl: `/uploads/${g.temp}`, mediaType: "image", title: "new photo", generated: true, washing: true, position: active + ats.length, deletedAt: null });
+    ats.push(item.slides.length - 1);
+  }
+  run.picked = [...new Set([...(run.picked || []), ...want.map((x) => x.n)])];
+  store.saveDb();
+  store.saveSettings();
+  setTimeout(() => {
+    const fresh = store.getItem(item.id);
+    got.forEach((g, i) => {
+      const slide = fresh?.slides?.[ats[i]];
+      try {
+        const { buf, ext } = pressureWash(g.buf);
+        const name = washedName(ext);
+        writeFileSync(join(dir, `${name}.tmp`), buf);
+        renameSync(join(dir, `${name}.tmp`), join(dir, name));
+        if (slide && slide.mediaUrl === `/uploads/${g.temp}`) { slide.mediaUrl = `/uploads/${name}`; delete slide.washing; slide.washedAt = Date.now(); keepPrompt(slide.mediaUrl, run.prompt); }
+        else rmSync(join(dir, name), { force: true });
+      } catch (e) { if (slide) { slide.washing = false; slide.washError = e.message; } }
+      if (existsSync(join(dir, g.temp)) && slide?.mediaUrl !== `/uploads/${g.temp}`) rmSync(join(dir, g.temp), { force: true });
+    });
+    store.saveDb();
+    store.saveSettings();
+  }, Number(process.env.COVER_REVIEW_WASH_DELAY_MS || 50));
+  return { item, ats, run: runView(run) };
+}
+
+export function registerRegenerate(app, upload = null) {
   const fail = (res, e) => res.status(e.status || 502).json({ error: e.message });
   const itemOf = (req, res) => {
     const item = store.getItem(req.params.id);
@@ -244,6 +514,41 @@ export function registerRegenerate(app) {
     return item;
   };
   app.get("/api/regen/status", (_req, res) => res.json(regenStatus()));
+  // Part 93: her characters, and Generate and Regenerate runs.
+  app.get("/api/higgsfield", (_req, res) => res.json(characterState()));
+  app.post("/api/higgsfield/characters", async (req, res) => {
+    try { res.json(await addCharacter(req.body || {})); } catch (e) { fail(res, e); }
+  });
+  app.post("/api/higgsfield/characters/:cid", (req, res) => {
+    try { res.json(changeCharacter(req.params.cid, req.body || {})); } catch (e) { fail(res, e); }
+  });
+  app.delete("/api/higgsfield/characters/:cid", (req, res) => {
+    try { res.json(removeCharacter(req.params.cid)); } catch (e) { fail(res, e); }
+  });
+  app.post("/api/higgsfield/characters/:cid/choose", (req, res) => {
+    try { res.json(chooseCharacter(req.params.cid)); } catch (e) { fail(res, e); }
+  });
+  if (upload) {
+    app.post("/api/higgsfield/characters/:cid/picture", upload.single("photo"), (req, res) => {
+      const drop = () => { if (req.file?.path) rmSync(req.file.path, { force: true }); };
+      if (!req.file || !String(req.file.mimetype).startsWith("image/")) { drop(); return res.status(400).json({ error: "Pick a photo for the character." }); }
+      try { res.json(changeCharacter(req.params.cid, { picture: `/uploads/${req.file.filename}` })); } catch (e) { drop(); fail(res, e); }
+    });
+  }
+  app.get("/api/gen", (req, res) => res.json({ runs: runsFor({ from: "generate" }) }));
+  app.post("/api/gen", async (req, res) => {
+    try { res.json({ run: await startRun(req.body || {}) }); } catch (e) { fail(res, e); }
+  });
+  app.get("/api/items/:id/gen", (req, res) => {
+    const item = itemOf(req, res); if (!item) return;
+    const photo = typeof req.query.photo === "string" ? req.query.photo : item.imageUrl;
+    const size = photoSizeOf(photo);
+    res.json({ runs: runsFor({ from: "regenerate", itemId: item.id, photo }), seed: seedPrompt(item, photo), shape: size ? aspectLabel(size.w, size.h) : null });
+  });
+  app.post("/api/items/:id/gen/pick", async (req, res) => {
+    const item = itemOf(req, res); if (!item) return;
+    try { const r = await pickRun(item, req.body?.run, req.body?.picks); res.json(r); } catch (e) { fail(res, e); }
+  });
   app.post("/api/connectors/higgsfield", async (req, res) => {
     try { res.json(await connectHiggsfield(req.body || {})); } catch (e) { fail(res, e); }
   });

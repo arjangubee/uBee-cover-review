@@ -32,7 +32,8 @@ const PREVIEW_SIDE = 1600;
 // Until it's ready, onConnectHiggsfield({ keyId, keySecret, soulId }) connects it right there (part 85).
 // Part 74: she writes it in her own words, and her prompt template fills in the blanks; onStage names the step.
 // onCollage(kind, file) (part 65): "queue" or "file", answers the new layer's photo address, or null.
-export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSave, carousel = null, onMedia = null, regen = null, onRegen = null, onCollage = null,
+// onRegenOpen (part 93): Regenerate opens its own screen, the same as Generate's, starting from this photo.
+export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSave, carousel = null, onMedia = null, regen = null, onRegen = null, onRegenOpen = null, onCollage = null,
   onConnectHiggsfield = null }) {
   const [img, setImg] = useState(null);
   const [failed, setFailed] = useState(false);
@@ -386,8 +387,8 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
       {note && <p className="hint peHint" role="status" aria-live="polite">{note}</p>}
       <nav className="peTools" role="toolbar" aria-label="Photo tools">
         {TOOLS.filter((x) => (onMedia || !["photos", "reorder", "cover"].includes(x.id)) && (x.id !== "cover" || carousel?.count > 0)
-          && (onRegen || x.id !== "regen") && (onCollage || x.id !== "collage")).map((x) => (
-          <button key={x.id} type="button" className={!x.action && tool === x.id ? "peTool on" : "peTool"} onClick={() => act(x.id)}
+          && (onRegen || onRegenOpen || x.id !== "regen") && (onCollage || x.id !== "collage")).map((x) => (
+          <button key={x.id} type="button" className={!x.action && tool === x.id ? "peTool on" : "peTool"} onClick={() => (x.id === "regen" && onRegenOpen ? onRegenOpen() : act(x.id))}
             aria-pressed={x.action ? undefined : tool === x.id}>
             <Icon name={x.icon} size={24} /><span>{x.label}</span>
           </button>

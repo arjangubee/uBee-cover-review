@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { post } from "./api.js";
-import HiggsfieldConnect from "./HiggsfieldConnect.jsx";
+import { HiggsfieldInfo } from "./GenerateView.jsx";
 import Icon from "./icons.jsx";
 import { setRestrictSignups, signOut, useSession } from "./session.js";
 import { setSnapGuidesOn, snapGuidesOn } from "./snapGuides.js";
@@ -10,12 +10,10 @@ import { setSnapGuidesOn, snapGuidesOn } from "./snapGuides.js";
 // Everything that used to sit under the cover lives here now, one tap away.
 
 export default function InfoSheet({ status, pollen, quotesStatus, quizQuotes, list, currentId, onClose, onUpload, onSortDump, onConsent,
-  onConnectPollen, onQuizDecide, onConnectQuotes, onGrievance, regen = null, onConnectHiggsfield = null, onDisconnectHiggsfield = null }) {
+  onConnectPollen, onQuizDecide, onConnectQuotes, onGrievance, regen = null, onConnectHiggsfield = null, onDisconnectHiggsfield = null, onHiggsfield = null }) {
   const [pollenCode, setPollenCode] = useState("");
   const [snapOn, setSnapOn] = useState(snapGuidesOn); // "Snap to guides", on by default (1.24.0)
   const [pollenNote, setPollenNote] = useState("");
-  const [hfArmed, setHfArmed] = useState(false); // Disconnect takes a second tap
-  const [hfNote, setHfNote] = useState("");
   const [ownQuotes, setOwnQuotes] = useState("");
   const [grievance, setGrievance] = useState("");
   const [receipt, setReceipt] = useState(null);
@@ -109,27 +107,12 @@ export default function InfoSheet({ status, pollen, quotesStatus, quizQuotes, li
           )}
         </section>
 
+        {/* Higgsfield (part 93, Arjang Dec 2, 2:44 PM): the connection lives here, and in Generate's and Regenerate's header. */}
         {regen && onConnectHiggsfield && (
           <section className="infoBlock">
-            <h3>Regenerate</h3>
-            {regen.connected ? (
-              <>
-                <p>Higgsfield is connected. Regenerate in the photo editor makes new photos of you.</p>
-                <button type="button" className={hfArmed ? "secondaryBtn danger" : "secondaryBtn"} onClick={async () => {
-                  if (!hfArmed) { setHfArmed(true); return; }
-                  setHfNote("");
-                  try { await onDisconnectHiggsfield(); setHfArmed(false); } catch (e) { setHfNote(e.message); }
-                }}>{hfArmed ? "Tap again to disconnect" : "Disconnect Higgsfield"}</button>
-                {hfNote && <p className="problem">{hfNote}</p>}
-              </>
-            ) : regen.ready ? (
-              <p>Regenerate is ready. Its Higgsfield key is in this space's settings.</p>
-            ) : (
-              <>
-                <p>uBee client? uBee connects Regenerate with a Higgsfield API key.</p>
-                <HiggsfieldConnect onConnect={onConnectHiggsfield} />
-              </>
-            )}
+            <h3>Higgsfield</h3>
+            <p className="hint">Generate in the + and Regenerate in the photo editor make new photos of her with Higgsfield Soul 2. Her characters are in either one.</p>
+            <HiggsfieldInfo onChange={() => onHiggsfield?.()} />
           </section>
         )}
 

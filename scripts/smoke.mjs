@@ -4152,6 +4152,99 @@ try {
       }, { HIGGSFIELD_API_URL: hfBase, HF_API_KEY_ID: "env-id", HF_API_KEY_SECRET: "env-secret", HIGGSFIELD_SOUL_ID: "env-soul" });
     } finally { srv.close(); }
   });
+  await check("v1.40 part93 Generate: her characters on the Higgsfield account, and runs of 1 to 8 photos, one request each, in her shapes (Arjang Dec 2, 2:44 PM)", async () => {
+    const hf = { posts: [], polls: {} };
+    const refs = { "soul-dami": { name: "Dami", status: "completed", thumb: true }, "soul-semira": { name: "Semira", status: "completed" }, "soul-baking": { name: "Later", status: "in_progress" } };
+    const srv = http.createServer((req, res) => {
+      const send = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
+      if (req.url.startsWith("/img/")) { res.writeHead(200, { "Content-Type": "image/jpeg" }); res.end(TINY_JPEG); return; }
+      if (req.headers.authorization !== "Key k-93:s-93") return send(401, { detail: "Invalid credentials" });
+      if (req.method === "GET" && /^\/requests\/0{8}-/.test(req.url)) return send(404, { detail: "Request not found" });
+      const ref = req.url.match(/^\/v1\/custom-references\/([\w-]+)$/);
+      if (ref) { const r = refs[ref[1]]; return r ? send(200, { id: ref[1], name: r.name, status: r.status, thumbnail_url: r.thumb ? `${hfBase}/img/thumb.jpg` : null }) : send(404, { detail: "not found" }); }
+      if (req.method === "POST" && req.url === "/higgsfield-ai/soul/v2/standard") {
+        let body = ""; req.on("data", (c) => { body += c; }); req.on("end", () => {
+          hf.posts.push(JSON.parse(body));
+          const id = `req-${hf.posts.length}`;
+          send(200, { status: "queued", request_id: id, status_url: `${hfBase}/requests/${id}/status` });
+        });
+        return;
+      }
+      const m = req.url.match(/^\/requests\/(req-\d+)\/status$/);
+      if (m) { hf.polls[m[1]] = (hf.polls[m[1]] || 0) + 1; return hf.polls[m[1]] < 2 ? send(200, { status: "in_progress" }) : send(200, { status: "completed", images: [{ url: `${hfBase}/img/${m[1]}.jpg` }] }); }
+      send(404, { detail: "not found" });
+    }).listen(0);
+    await new Promise((r) => srv.once("listening", r));
+    const hfBase = `http://127.0.0.1:${srv.address().port}`;
+    const at = "http://localhost:4321";
+    const raw = (path, body, method = "POST") => fetch(`${at}${path}`, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+    try {
+      await withCopy(4321, () => {}, async (c) => {
+        const con = await raw("/api/connectors/higgsfield", { keyId: "k-93", keySecret: "s-93", soulId: "soul-dami" });
+        assert(con.status === 200, `connects: ${con.status} ${await con.text()}`);
+        let h = await c.get("/api/higgsfield");
+        assert(h.characters.length === 1 && h.characters[0].name === "Dami" && /^\/uploads\/char-/.test(h.characters[0].picture || ""), `her first character takes its name and picture from Higgsfield: ${JSON.stringify(h.characters)}`);
+        assert(h.choose === true && h.lastCharacter === null && h.ready === true, `she hasn't chosen one yet, so the picker opens: ${JSON.stringify({ choose: h.choose, last: h.lastCharacter })}`);
+        const unknown = await raw("/api/higgsfield/characters", { soulId: "soul-elsewhere" });
+        assert(unknown.status === 400 && /isn't on this Higgsfield API account/.test((await unknown.json()).error), "a Soul the API account doesn't have is refused, and says why");
+        const baking = await raw("/api/higgsfield/characters", { soulId: "soul-baking" });
+        assert(baking.status === 409 && /still training/.test((await baking.json()).error), "a Soul still training waits");
+        const dami = h.characters[0];
+        h = await c.post(`/api/higgsfield/characters/${dami.id}/choose`);
+        assert(h.lastCharacter === dami.id && h.choose === false, `choosing her lands on the prompt next time: ${JSON.stringify({ last: h.lastCharacter, choose: h.choose })}`);
+        h = await c.post("/api/higgsfield/characters", { soulId: "soul-semira" });
+        assert(h.characters.length === 2 && h.characters[1].name === "Semira" && h.choose === true, "a new character opens the picker again");
+        h = await c.post(`/api/higgsfield/characters/${h.characters[1].id}`, { name: "  Sem  " });
+        assert(h.characters[1].name === "Sem", `she renames it: ${h.characters[1].name}`);
+        const dup = await raw("/api/higgsfield/characters", { soulId: "soul-semira" });
+        assert(dup.status === 409, "the same Soul twice is refused");
+        const text = JSON.stringify(h) + JSON.stringify(await c.get("/api/regen/status"));
+        assert(!text.includes("soul-dami") && !text.includes("soul-semira") && !text.includes("s-93"), "no answer carries a Soul ID or the key");
+        h = await (await raw(`/api/higgsfield/characters/${h.characters[1].id}`, null, "DELETE")).json();
+        assert(h.characters.length === 1, "she removes one");
+        // A run: Variety for 3 is 9:16, 3:4 and 4:3, each its own request of one photo at 1080p, prompt enhance on.
+        const go = await c.post("/api/gen", { character: dami.id, ask: "she is standing", ratio: "variety", count: 3 });
+        assert(go.run?.status === "running" && go.run.count === 3 && !("requests" in go.run), `a run starts: ${JSON.stringify(go)}`);
+        assert(hf.posts.length === 3 && hf.posts.every((b) => b.batch_size === 1 && b.resolution === "1080p" && b.enhance_prompt === true && b.custom_reference_id === "soul-dami" && b.prompt === "she is standing"),
+          `one photo per request, her Soul, 1080p, enhance on: ${JSON.stringify(hf.posts)}`);
+        assert(hf.posts.map((b) => b.aspect_ratio).join() === "9:16,3:4,4:3", `Variety's shapes: ${hf.posts.map((b) => b.aspect_ratio)}`);
+        let thread = null;
+        for (let i = 0; i < 60 && thread?.status !== "ready"; i++) { await wait(60); thread = (await c.get("/api/gen")).runs.at(-1); }
+        assert(thread.status === "ready" && thread.images.length === 3 && thread.images.map((x) => x.ratio).join() === "9:16,3:4,4:3", `its photos come back in their shapes: ${JSON.stringify(thread)}`);
+        // Picks join a cover's carousel and are washed; the prompt that made them is kept for Regenerate.
+        const f = new FormData(); f.append("photos", new Blob([PNG_1PX], { type: "image/png" }), "p93-cover.png");
+        const cover = (await (await fetch(`${at}/api/items/upload`, { method: "POST", body: f })).json()).created[0];
+        const picked = await c.post(`/api/items/${cover.id}/gen/pick`, { run: thread.id, picks: [1, 3] });
+        assert(picked.ats?.length === 2 && picked.run.picked.join() === "1,3", `two picked: ${JSON.stringify(picked.run?.picked)}`);
+        let gen = null;
+        for (let i = 0; i < 40; i++) { await wait(60); gen = (await c.get("/api/items?status=queue")).items.find((x) => x.id === cover.id); if (!gen.slides.some((x) => x.washing)) break; }
+        const washed = gen.slides.filter((x) => !x.deletedAt).map((x) => x.mediaUrl);
+        assert(washed.length === 2 && washed.every((u) => !u.includes("wash-")), `washed and in the carousel: ${washed}`);
+        const seed = await c.get(`/api/items/${cover.id}/gen?photo=${encodeURIComponent(washed[0])}`);
+        assert(seed.seed.source === "photo" && seed.seed.prompt === "she is standing", `Regenerate starts from the prompt that made the photo: ${JSON.stringify(seed.seed)}`);
+        const other = await c.get(`/api/items/${cover.id}/gen`);
+        assert(other.seed.source === "template" && other.seed.prompt.length > 10 && other.shape === "1:1", `a photo it didn't make starts from her template: ${JSON.stringify(other.seed)}`);
+        const re = await c.post("/api/gen", { from: "regenerate", itemId: cover.id, character: dami.id, ask: "she is sitting", ratio: "3:4", count: 1, resolution: "720p", enhance: false });
+        assert(re.run.from === "regenerate" && hf.posts.at(-1).resolution === "720p" && hf.posts.at(-1).enhance_prompt === false && hf.posts.at(-1).aspect_ratio === "3:4", "Regenerate sends her settings");
+        assert((await c.get(`/api/items/${cover.id}/gen`)).runs.length === 1 && (await c.get("/api/gen")).runs.length === 1, "a cover's Regenerate runs and her Generate runs are separate threads");
+        // Each photo has its own Regenerate thread: it starts from that photo, so runs from another photo stay out.
+        const fromSlide = await c.post("/api/gen", { from: "regenerate", itemId: cover.id, photoUrl: washed[0], character: dami.id, ask: "she is laughing", ratio: "3:4", count: 1 });
+        const slideThread = (await c.get(`/api/items/${cover.id}/gen?photo=${encodeURIComponent(washed[0])}`)).runs.map((r) => r.id);
+        const coverThread = (await c.get(`/api/items/${cover.id}/gen`)).runs.map((r) => r.id);
+        assert(slideThread.length === 1 && slideThread[0] === fromSlide.run.id && coverThread.length === 1 && coverThread[0] === re.run.id,
+          `a photo's thread holds the runs from that photo only: slide ${slideThread}, cover ${coverThread}`);
+      }, { HIGGSFIELD_API_URL: hfBase, COVER_REVIEW_REGEN_POLL_MS: "50", COVER_REVIEW_PHOTO_ORIGINS: hfBase });
+      // A space with Higgsfield in its own secrets: one fixed character, and choosing it is remembered like any other.
+      await withCopy(4322, () => {}, async (c) => {
+        let h = await c.get("/api/higgsfield");
+        assert(h.characters.length === 1 && h.characters[0].fixed && h.ready && !h.connected && h.choose, `the space's Soul is her one character: ${JSON.stringify(h)}`);
+        h = await c.post(`/api/higgsfield/characters/${h.characters[0].id}/choose`);
+        assert(h.lastCharacter === h.characters[0].id && h.choose === false, `choosing it lands on the prompt next time: ${JSON.stringify({ last: h.lastCharacter, choose: h.choose })}`);
+        h = await c.get("/api/higgsfield");
+        assert(h.choose === false && !h.connected && h.ready, `and it stays chosen, still from the space's secrets: ${JSON.stringify({ choose: h.choose, connected: h.connected })}`);
+      }, { HIGGSFIELD_API_URL: hfBase, HF_API_KEY_ID: "k-93", HF_API_KEY_SECRET: "s-93", HIGGSFIELD_SOUL_ID: "soul-dami" });
+    } finally { srv.close(); }
+  });
   await check("v1.40 part86 a grid tile's text keeps its own size: a page stylesheet that holds canvases to their box (canvas { max-width: 100% }) can't squeeze a wide photo's text (Arjang Dec 2, 11:47 AM)", async () => {
     // A box carries the size and place (the whole photo as the tile crops it), and the canvas fills it with no limit of
     // its own, so a rule that holds a canvas to its box, or sets its width or height, can't change what it covers.

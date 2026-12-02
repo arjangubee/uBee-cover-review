@@ -461,7 +461,7 @@ app.get("/api/voice/profile", (_req, res) => res.json({ voiceProfile: store.sett
 registerBrand(app); // her colors, the queue's text lock and her fonts (1.20.0)
 registerFull(app, upload);
 registerRemix(app); // the remix menu (1.17.0)
-registerRegenerate(app); // Regenerate in the photo editor (1.40.0 part 64): Higgsfield Soul 2, 8 at a time
+registerRegenerate(app, upload); // Regenerate in the photo editor (1.40.0 part 64): Higgsfield Soul 2, 8 at a time
 registerDrafts(app); // Drafts (1.40.0 part 69, call 51)
 registerFolders(app); // Skipped, her own folders and saved keywords (1.40.0 part 50)
 

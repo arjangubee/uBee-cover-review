@@ -126,6 +126,37 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Generate and Regenerate with Higgsfield Soul 2, and her characters (part 93, Arjang Dec 2, 2:44 PM)
+
+| Piece | What a port needs |
+| --- | --- |
+| Characters | `settings.higgsfield` gains `characters: [{ id, soulId, name, picture, addedAt }]` (at most 24), `lastCharacter` (an id or null) and `pickedAt`. Old rows read as before: a saved `soulId` with no list is one character `c1` named "Her Soul"; with nothing saved, the space's `HIGGSFIELD_SOUL_ID` is one fixed character `env`. `connectHiggsfield` saves the first character too. Each Soul ID is checked with `GET /v1/custom-references/{id}` on the same API account: a 404 is refused with 400 (it isn't on this API account), a Soul still training waits with 409, and its name and thumbnail come from there (the thumbnail is copied into uploads as `char-*`). JSON field, no migration upstream. No answer ever carries a Soul ID or the key. |
+| `GET /api/higgsfield` (new) | What `/api/regen/status` answers, plus `characters` (id, name, picture, addedAt, fixed), `lastCharacter`, and `choose`: true when she hasn't chosen one yet, or one was added since she last chose. The page opens on the picker then, and on the prompt otherwise. |
+| `POST /api/higgsfield/characters` (new) | `{ soulId, name? }` adds one. 409 with no connection in the app, for the same Soul twice, or at 24. Answers the state as GET does. |
+| `POST /api/higgsfield/characters/:cid` (new) | `{ name?, picture? }` renames it, or sets its picture to an `/uploads/` path. 409 for the fixed `env` one. |
+| `POST /api/higgsfield/characters/:cid/picture` (new) | Multipart `photo`: her own picture for it. |
+| `DELETE /api/higgsfield/characters/:cid` (new) | Removes it. If it was the one she chose last, `lastCharacter` goes back to null. |
+| `POST /api/higgsfield/characters/:cid/choose` (new) | Sets `lastCharacter` and `pickedAt`, the fixed one too. It writes no key, so a space's own secrets stay in use. |
+| Runs | `settings.genRuns` (new, the last 40, oldest first): `{ id, from: "generate" \| "regenerate", itemId, photoUrl, character: { id, name }, ask, prompt, source: "photo" \| "template" \| "own", ratio, resolution, enhance, count, status, startedAt, readyAt, requests, images: [{ n, url, ratio }], picked, error }`. `requests` never leaves the server. |
+| `POST /api/gen` (new) | `{ from, itemId, photoUrl, character, ask, source, ratio, count, resolution, enhance }`. One request per photo (`batch_size` 1, never 4 in 1) to `higgsfield-ai/soul/v2/standard`, with `custom_reference_id` the character's Soul ID at strength 1, `resolution` 720p or 1080p (default 1080p: the API has no 2k), `aspect_ratio`, and `enhance_prompt` (default on). `count` 1 to 8. `ratio` is one of the API's seven or `variety`: per 8, three 9:16, two 3:4, two 4:3 and one 16:9, in `VARIETY`'s order. At most 4 runs at once (409). A Regenerate run needs its cover (400) and keeps `photoUrl` (the cover photo's when none is sent). It also sets `lastCharacter`. Answers `{ run }`. Each request is polled until done, and a photo shows as soon as its request is. |
+| `GET /api/gen` (new) | `{ runs }`: her Generate runs, her account's thread. |
+| `GET /api/items/:id/gen?photo=` (new) | `{ runs, seed, shape }`. `runs`: the Regenerate runs from that photo only, since each photo has its own thread. `seed`: `{ prompt, source }`, the prompt that made that photo when it's known (`settings.genPrompts`, new, by washed address, the last 500), else her template filled from the description (`source: "template"`). `shape`: the photo's nearest shape label. Without `photo`, the cover photo. |
+| `POST /api/items/:id/gen/pick` (new) | `{ run, picks: [n] }`. The picks join the carousel at once and are washed as part 64's are; each washed address keeps its prompt in `genPrompts`. 409 past the carousel's room. Answers `{ item, ats, run }`. Part 64's `pickRegen` keeps prompts the same way. |
+
+The page: the + menu's first row is Generate (new photos of her with Higgsfield), and the old Generate is "Pick for me",
+under it. Generate opens `GenerateView.jsx` full screen, titled Generate. Regenerate in the photo editor opens the same
+screen titled Regenerate, starting with the photo and its prompt (tap to see all of it, Copy to take it), with the
+prompt in the box ready to run again. With no character it asks for the connection; with one it shows the picker until
+she chooses (one character is one card filling the screen, and a tap chooses it); after that it lands on the prompt with
+her last character, whose chip switches back to the picker. In the picker each card's menu renames it, changes its
+picture or removes it, and Add a character takes a Soul 2 ID. The thread reads like a text conversation: each run's
+photos, then its prompt, newest at the bottom; it stays at the bottom unless she scrolls up, and then an arrow takes her
+back down. Tapped photos are picked, and Add puts them in the carousel as one step for Undo. The sliders button opens
+Settings (Aspect ratio with Variety, Batch size on a wheel of 1 to 8, Quality 720p or 1080p, Enhance prompt on), kept on
+the device (`cr-gen-settings`), with Apply. The button says Generate, with no price. Higgsfield's General, Color Transfer,
+model and Upgrade aren't shown; the model is always Soul 2. The connection lives in the i sheet (a Higgsfield section in
+place of Regenerate's) and in the Higgsfield menu in the header of Generate and Regenerate.
+
 ### Draw: paint a mosaic or a blur with a finger (part 92, Arjang Dec 2, 2:44 PM)
 
 | Piece | What a port needs |

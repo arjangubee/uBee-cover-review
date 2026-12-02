@@ -19,6 +19,7 @@ import { COMPOSE_HOLD_LOCKS, ComposeBar, TMenu } from "./Composer.jsx";
 import LibraryView from "./LibraryView.jsx";
 import QuickSort from "./QuickSort.jsx";
 import DrawView from "./DrawView.jsx";
+import GenerateView from "./GenerateView.jsx";
 import RemixSheet from "./RemixSheet.jsx";
 import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu } from "./QueuePicker.jsx";
 import ReorderTheater from "./ReorderTheater.jsx";
@@ -2157,6 +2158,27 @@ export default function App({ onScreen, onView } = {}) {
     setActiveBox(editSlide === null ? -1 : left.findIndex((b) => b.slide === editSlide));
   }
   const [drawing, setDrawing] = useState(false); // Draw (part 92)
+  // Generate and Regenerate (part 93): Higgsfield Soul 2 with her characters, in a thread. { mode, photo } while open.
+  const [genView, setGenView] = useState(null);
+  const openRegenerate = () => {
+    const pe = photoEditor;
+    if (!pe || !current) return;
+    const url = pe.at === null ? current.imageUrl : (current.slides || [])[pe.at]?.mediaUrl || current.imageUrl;
+    setGenView({ mode: "regenerate", photo: { url, display: pe.sourceUrl } });
+  };
+  const addGenerated = async (runId, picks) => {
+    const src = current;
+    if (!src) return "The cover moved on.";
+    try {
+      const r = await post(`/api/items/${src.id}/gen/pick`, { run: runId, picks });
+      patchItem(r.item);
+      history.current.push({ label: picks.length === 1 ? "Add a new photo" : `Add ${picks.length} new photos`, itemId: src.id,
+        before: { slides: r.ats.map((at) => ({ at, state: "removed" })) }, after: { slides: r.ats.map((at) => ({ at, state: "active" })) } });
+      bumpHistory();
+      followWash(src.id);
+      return null;
+    } catch (e) { return e.message; }
+  };
   // A box to hide part of the cover photo: a mosaic, or a blur (part 91).
   function addMosaic(kind = "mosaic") {
     setImageEdit({ mosaics: [...(draft.imageEdit?.mosaics || []), { x: 35, y: 25, w: 30, h: 30, ...(kind === "blur" ? { kind } : {}) }] });
@@ -2443,11 +2465,15 @@ export default function App({ onScreen, onView } = {}) {
         </main>
         {photoEditor && (
           <PhotoEditor key={`${photoEditor.itemId}-${photoEditor.at}`} sourceUrl={photoEditor.sourceUrl} initial={photoEditor.initial} label={photoEditor.label}
-            onCancel={closePhotoEditor} onSave={savePhotoEdit} onMedia={photoMedia} onRegen={startRegen} onCollage={collagePhoto} onConnectHiggsfield={connectHiggsfield}
+            onCancel={closePhotoEditor} onSave={savePhotoEdit} onMedia={photoMedia} onRegen={startRegen} onRegenOpen={openRegenerate} onCollage={collagePhoto} onConnectHiggsfield={connectHiggsfield}
             regen={regenInfo && { ...regenInfo, running: current?.regen?.status === "running", prompt: current?.regen?.ask || current?.description || "" }}
             carousel={{ count: activeSlides.length, isCover: photoEditor.at === null,
               canRemove: photoEditor.at !== null || (activeSlides.length > 0 && activeSlides[0].mediaType !== "video"),
               removeNote: activeSlides.length ? "The next photo is a video, and a video can't be the cover. Reorder first." : "A cover needs its photo. Use Replace instead." }} />
+        )}
+        {genView && current && (
+          <GenerateView key={genView.mode} mode={genView.mode} cover={current} photo={genView.photo || null} room={CAROUSEL_MAX - 1 - activeSlides.length}
+            onAdd={addGenerated} onClose={() => setGenView(null)} say={say} />
         )}
         {collagePick && current && (
           <QueuePicker currentId={current.id} room={1} collage onAdd={pickCollage} onClose={closeCollagePick} />
@@ -2508,6 +2534,7 @@ export default function App({ onScreen, onView } = {}) {
           })}
           onConnectPollen={async (code) => { await post("/api/connectors/pollen", { code }); await load(); }}
           regen={regenInfo} onConnectHiggsfield={connectHiggsfield} onDisconnectHiggsfield={disconnectHiggsfield}
+          onHiggsfield={() => api("/api/regen/status").then(setRegenInfo).catch(() => {})}
           onQuizDecide={(text, keep) => attempt(async () => { await post("/api/quiz/decide", { text, keep }); await load(); })}
           onConnectQuotes={(raw) => attempt(async () => {
             const quotes = raw.split("\n").map((s) => s.trim()).filter(Boolean);
@@ -2530,6 +2557,7 @@ export default function App({ onScreen, onView } = {}) {
 
       {addMenu && current && view === "cover" && (
         <AddSlideMenu room={CAROUSEL_MAX - 1 - activeSlides.length} onFile={addSlide} onClose={closeAddMenu} onGenerate={generateSlides}
+          onMake={() => { setAddMenu(false); setGenView({ mode: "generate" }); }}
           onQueue={() => { setAddMenu(false); setQueuePick(true); }} onShuffle={() => { setAddMenu(false); setTheater(true); }} onUploadOwn={uploadOwn}
           onNewReel={() => { setAddMenu(false); setReelPick(story ? "new" : true); }} newReelHere={story} onSolid={addSolidSlide}
           colors={[...palette.brandColors, ...palette.palette.filter((c) => !palette.brandColors.some((b) => b.hex.toUpperCase() === c.hex.toUpperCase()))]} />

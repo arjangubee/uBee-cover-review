@@ -11,7 +11,9 @@ const PEEK_MS = 350; // a press this long shows the photo whole; a shorter one i
 // Pick from shuffle. Generate takes as many photos as she sets, the ones that best match the text on the cover. Pick is
 // Choose From Queue. Add is her phone's own picker (Photo Library, Take Photo or Video, Choose File, and Google Drive under
 // Browse when its app is on the phone). Pick from shuffle swipes through the queue one photo at a time.
-export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onUploadOwn, onNewReel, newReelHere = false, onSolid = null, colors = [], onClose }) {
+// Part 93 (Arjang Dec 2, 2:44 PM): Generate, on top, makes new photos of her with Higgsfield (onMake); the old Generate,
+// which picks from her own photos by the cover's words, is Pick for me.
+export function AddSlideMenu({ room, onGenerate, onMake = null, onQueue, onFile, onShuffle, onUploadOwn, onNewReel, newReelHere = false, onSolid = null, colors = [], onClose }) {
   const fileRef = useRef(null);
   const ownRef = useRef(null);
   const [wantQuote, setWantQuote] = useState(true);
@@ -45,9 +47,15 @@ export function AddSlideMenu({ room, onGenerate, onQueue, onFile, onShuffle, onU
           {full ? `It has ${CAROUSEL_MAX} photos, the most a carousel holds. Remove one to add another.`
             : `${CAROUSEL_MAX - room} of ${CAROUSEL_MAX} photos. Room for ${room} more.`}
         </p>
+        {onMake && (
+          <button ref={first} type="button" className="addSlideOption makeNew" disabled={full || generating} onClick={onMake}>
+            <Icon name="sparkle" size={22} /> Generate
+            <span className="optionHint">New photos of her with Higgsfield</span>
+          </button>
+        )}
         <div className="addSlideOption generateRow">
-          <button ref={first} type="button" className="generateGo" disabled={full || generating} onClick={generate}>
-            <Icon name="sparkle" size={22} /> {generating ? "Generating" : "Generate"}
+          <button ref={onMake ? null : first} type="button" className="generateGo" disabled={full || generating} onClick={generate}>
+            <Icon name="dice" size={22} /> {generating ? "Picking" : "Pick for me"}
           </button>
           <div className="countStep" role="group" aria-label="How many photos">
             <button type="button" className="countBtn" aria-label="One fewer" disabled={full || generating || count <= 1} onClick={() => setCount((n) => n - 1)}><Icon name="minus" size={18} /></button>

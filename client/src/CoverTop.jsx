@@ -14,31 +14,19 @@ import { symphonyIdOf } from "./songs/songsData.js";
 const LIST_WORDS = { queue: "in queue", approved: "approved", rejected: "passed" };
 
 
-// The bee (1.40.0 part 69, Arjang Nov 29, 12:38 PM item 15): a tap turns the top bar into a row of places that loops
-// forever, Drafts, Chats, Beeline, Queue and Refresh, each with its icon. She swipes it either way and taps one to go
-// there; the bee again brings the top bar back. Refresh (the bee's old job since 1.24.0) loads the latest version.
+// The bee (1.40.0 part 69, Arjang Nov 29, 12:38 PM item 15): a tap turns the top bar into a row of places, Drafts, Chats,
+// Beeline, Queue and Refresh, each with its icon. She swipes it either way and taps one to go there; the bee again brings
+// the top bar back. Refresh (the bee's old job since 1.24.0) loads the latest version. Since part 84 (Arjang Dec 2) the
+// row has two ends: it starts at Drafts and stops at Refresh, no longer looping.
 export const NAV_PLACES = [["drafts", "Drafts", "folder"], ["chats", "Chats", "comment"], ["beeline", "Beeline", "hive"], ["queue", "Queue", "cards"], ["refresh", "Refresh", "refresh"]];
-const NAV_COPIES = 5, NAV_HOME = 2; // the row is the places 5 times over; she starts in the middle copy and never reaches an end
-
 function NavLoop({ onGo }) {
-  const ref = useRef(null);
-  const one = () => (ref.current ? ref.current.scrollWidth / NAV_COPIES : 0);
-  useLayoutEffect(() => { if (ref.current) ref.current.scrollLeft = one() * NAV_HOME; }, []);
-  // Past one copy either way, it jumps back by exactly one copy, which looks the same, so the row never ends.
-  const loop = () => {
-    const el = ref.current, w = one();
-    if (!el || !w) return;
-    if (el.scrollLeft < w * (NAV_HOME - 1)) el.scrollLeft += w;
-    else if (el.scrollLeft > w * (NAV_HOME + 1)) el.scrollLeft -= w;
-  };
   return (
-    <nav className="navLoop" ref={ref} onScroll={loop} aria-label="Go to">
-      {Array.from({ length: NAV_COPIES }, (_, c) => NAV_PLACES.map(([id, label, icon]) => (
-        <button key={`${c}-${id}`} type="button" className="navPlace" onClick={() => onGo(id)}
-          tabIndex={c === NAV_HOME ? 0 : -1} aria-hidden={c === NAV_HOME ? undefined : "true"}>
+    <nav className="navLoop" aria-label="Go to">
+      {NAV_PLACES.map(([id, label, icon]) => (
+        <button key={id} type="button" className="navPlace" onClick={() => onGo(id)}>
           <Icon name={icon} size={22} /> <span>{label}</span>
         </button>
-      )))}
+      ))}
     </nav>
   );
 }
@@ -164,6 +152,9 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
   // A title longer than its row scrolls slowly back and forth (part 70, item 5): shift is how far it has to go.
   const ownerRef = useRef(null), ownerText = useRef(null);
   const [shift, setShift] = useState(0);
+  // The song's name does the same in its own row (part 84, Arjang Dec 2), so the whole name shows without more room.
+  const songRef = useRef(null), songText = useRef(null);
+  const [songShift, setSongShift] = useState(0);
   useEffect(() => {
     if (!whyOpen && !washOpen) return undefined;
     const close = () => { setWhyOpen(false); setWashOpen(false); };
@@ -191,6 +182,15 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
     ro?.observe(box);
     return () => ro?.disconnect();
   }, [item.title, ratio]);
+  useLayoutEffect(() => {
+    const box = songRef.current, text = songText.current;
+    if (!box || !text) return undefined;
+    const fit = () => { const d = Math.ceil(text.getBoundingClientRect().width - box.clientWidth); setSongShift(d > 4 ? d : 0); };
+    fit();
+    const ro = typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
+    ro?.observe(box);
+    return () => ro?.disconnect();
+  }, [item.song]);
   useEffect(() => {
     tap.current += 1;
     setPlaying(false);
@@ -336,8 +336,11 @@ export function SongRow({ item, onShuffle, onSetSong, onDraft, onSongs, onPlayer
         </div>
         {/* The song's name isn't hers to type (1.40.0 part 66, Arjang Nov 29, 12:38 PM item 4): shuffle and Songs change it. */}
         <div className="songLineRow">
-          <span className="songLine" aria-label={`Song: ${item.song || "none yet"}`}>
-            {item.song ? <>{artist && <>{artist} · </>}<span>{title}</span></> : <span>No song yet. Tap shuffle for one.</span>}
+          <span className={songShift ? "songLine marquee" : "songLine"} ref={songRef} aria-label={`Song: ${item.song || "none yet"}`}
+            style={songShift ? { "--shift": `-${songShift}px`, "--dur": `${Math.max(5, Math.round(songShift / 22 + 3))}s` } : undefined}>
+            <span className="songText" ref={songText}>
+              {item.song ? <>{artist && <>{artist} · </>}<span>{title}</span></> : <span>No song yet. Tap shuffle for one.</span>}
+            </span>
           </span>
           {hookRange(item) && <span className="hookRange" aria-label={`Hook from ${hookRange(item)}`}>{hookRange(item)}</span>}
         </div>

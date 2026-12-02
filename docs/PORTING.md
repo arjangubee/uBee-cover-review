@@ -126,6 +126,15 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the photo editor's Cover, the bee menu's ends, the song's name scrolls, and holding the photo never stops the page (part 84, Arjang Dec 2)
+
+| Piece | What a port needs |
+| --- | --- |
+| Cover | A Cover tool after Reorder in the photo editor's tool row, on a carousel: the photo she's editing becomes the cover, exactly as Reorder does with that photo first (`saveOrder` with its entry first: the old cover's photo takes its place, the text stays on the cover, one Undo step, "This photo is the cover now. The text stayed on the cover."). On the cover itself it says "This photo is the cover already." Hidden when there are no other photos. `photoMedia("cover")`; the editor's `carousel` prop gains `isCover`. |
+| The bee menu's ends | `NavLoop` draws the places once (Drafts, Chats, Beeline, Queue, Refresh): no copies and no jump, so the row starts at Drafts and stops at Refresh. |
+| The song's name | Like the title (part 70): when the artist and song are wider than their row, `.songLine.marquee` slides the name (`.songText`) to its end and back, with the title's fade and timing (`--shift`, `--dur`); still with reduced motion. |
+| Holding the photo | Three fixes in `CoverStage`. (1) A press whose lift never reached the stage stayed open, and every later touch was taken for its second finger, so the stage's touchmove guard kept the page from scrolling until a reload. Now a new first finger ends it: a pointerdown with `isPrimary` 80 ms or more after the open press began, or a one-finger touchstart on the stage (capture), calls `dropPress` (back to rest; a photo moved in its frame is saved where it was). (2) The hold away from the text (move the photo in its frame, or swap the bars) was 320 ms like lifting text, so a thumb resting on the photo before scrolling picked the photo up. It's `PHOTO_HOLD_MS` 550 ms now; lifting text stays 320 ms. (3) Once held, the photo follows only the way it can move (`recropAxis`): if its first move (6 px) is the way it can't go, it lets go and the page scrolls. |
+
 ### Covers: Pollenate, Post Now, stories, and the Reel's 9:16 frame (part 83, Arjang Dec 2)
 
 | Piece | What a port needs |

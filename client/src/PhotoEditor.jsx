@@ -19,12 +19,14 @@ const TOOLS = [
   { id: "regen", label: "Regenerate", icon: "sparkle" }, // part 64: new photos of her from Higgsfield
   { id: "photos", label: "Photos", icon: "photoAdd" }, // part 63: Add, Remove, Replace
   { id: "reorder", label: "Reorder", icon: "reorder", action: true }, // part 63: the hold-and-drag reorder
+  { id: "cover", label: "Cover", icon: "star", action: true }, // part 84: this photo becomes the cover
 ];
 const HANDLES = ["n", "s", "e", "w", "ne", "nw", "se", "sw"];
 const PREVIEW_SIDE = 1600;
 
-// carousel (part 63): { count, canRemove, removeNote } for the Photos tool. onMedia(kind, file) runs Add, Remove, Replace
-// (from the queue, or a file) and Reorder; they act on the carousel, so they wait until her photo edit is saved or reset.
+// carousel (part 63): { count, canRemove, removeNote, isCover } for the Photos tool. onMedia(kind, file) runs Add, Remove,
+// Replace (from the queue, or a file), Reorder and Cover (part 84: this photo becomes the cover); they act on the carousel,
+// so they wait until her photo edit is saved or reset.
 // regen (part 64): { ready, problem, etaSeconds, running, prompt } and onRegen(words, aspect, onStage) start 8 new photos.
 // Part 74: she writes it in her own words, and her prompt template fills in the blanks; onStage names the step.
 // onCollage(kind, file) (part 65): "queue" or "file", answers the new layer's photo address, or null.
@@ -133,6 +135,7 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
     if (id === "rotate") setEdit((e) => rotateEdit(e, W, H));
     else if (id === "mirror") setEdit((e) => mirrorEdit(e));
     else if (id === "reorder") media("reorder");
+    else if (id === "cover") media("cover");
     else { setTool(id); setReplacing(false); setSelected(null); setLayerCrop(null); }
   }
   // Add, Remove, Replace and Reorder change the carousel itself, so an unsaved edit has to be saved or reset first.
@@ -140,6 +143,7 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
     if (!onMedia) return;
     if (JSON.stringify(cleanEdit(edit)) !== JSON.stringify(cleanEdit({ ...DEFAULT_EDIT, ...(initial || {}) }))) { setNote("Save your edit with Done first, or Cancel it."); return; }
     if (kind === "reorder" && !(carousel?.count > 0)) { setNote("Add a photo first. Reorder moves the carousel's photos."); return; }
+    if (kind === "cover" && carousel?.isCover) { setNote("This photo is the cover already."); return; }
     if (kind === "remove" && !carousel?.canRemove) { setNote(carousel?.removeNote || "This photo can't be removed."); return; }
     onMedia(kind, file);
   }
@@ -372,7 +376,8 @@ export default function PhotoEditor({ sourceUrl, initial, label, onCancel, onSav
       </div>
       {note && <p className="hint peHint" role="status" aria-live="polite">{note}</p>}
       <nav className="peTools" role="toolbar" aria-label="Photo tools">
-        {TOOLS.filter((x) => (onMedia || !["photos", "reorder"].includes(x.id)) && (onRegen || x.id !== "regen") && (onCollage || x.id !== "collage")).map((x) => (
+        {TOOLS.filter((x) => (onMedia || !["photos", "reorder", "cover"].includes(x.id)) && (x.id !== "cover" || carousel?.count > 0)
+          && (onRegen || x.id !== "regen") && (onCollage || x.id !== "collage")).map((x) => (
           <button key={x.id} type="button" className={!x.action && tool === x.id ? "peTool on" : "peTool"} onClick={() => act(x.id)}
             aria-pressed={x.action ? undefined : tool === x.id}>
             <Icon name={x.icon} size={24} /><span>{x.label}</span>

@@ -1126,6 +1126,11 @@ input[type="range"].glassRange::-moz-range-thumb { width: 26px; height: 26px; bo
 .songOwner.marquee .ownerText { display: inline-block; animation: titleMarquee var(--dur, 6s) ease-in-out infinite alternate; }
 @keyframes titleMarquee { 0%, 14% { transform: translateX(0); } 86%, 100% { transform: translateX(var(--shift, 0)); } }
 @media (prefers-reduced-motion: reduce) { .songOwner.marquee .ownerText { animation: none; } }
+/* The song's name scrolls the same way in its row (part 84, Arjang Dec 2). */
+.songLine .songText { white-space: nowrap; }
+.songLine.marquee { text-overflow: clip; -webkit-mask-image: linear-gradient(90deg, #000 88%, transparent); mask-image: linear-gradient(90deg, #000 88%, transparent); }
+.songLine.marquee .songText { display: inline-block; animation: titleMarquee var(--dur, 6s) ease-in-out infinite alternate; }
+@media (prefers-reduced-motion: reduce) { .songLine.marquee .songText { animation: none; } }
 /* The wash check (part 70): a check beside the title, green when the photo carries nothing to wash. */
 .washBadge { flex: none; display: inline-grid; place-items: center; width: 36px; height: 44px; margin: -10px auto -10px 0; padding: 0; border: 0; background: none; color: var(--muted); }
 .washBadge.clean { color: var(--green-solid); }

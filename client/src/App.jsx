@@ -1439,7 +1439,7 @@ export default function App({ onScreen, onView } = {}) {
   // trade places (the text stays on the cover), then the slides take their new places.
   const reorderEntries = () => [{ key: "cover", src: imageUrlFor(current), video: false },
     ...activeSlides.map((s) => ({ key: s.at, src: s.mediaUrl, video: s.mediaType === "video" }))];
-  const saveOrder = async (list) => {
+  const saveOrder = async (list, done = null) => {
     try {
       const first = list[0];
       const ats = list.slice(1).map((e) => (e.key === "cover" ? first.key : e.key));
@@ -1456,7 +1456,7 @@ export default function App({ onScreen, onView } = {}) {
       await record("Reorder carousel", current.id, before, after);
       setReorder(false);
       setSlide(0);
-      say(first.key !== "cover" ? "Order saved. A new photo is the cover, and the text stayed." : "Order saved.");
+      say(done || (first.key !== "cover" ? "Order saved. A new photo is the cover, and the text stayed." : "Order saved."));
       return null;
     } catch (e) { return e.message; }
   };
@@ -1521,6 +1521,19 @@ export default function App({ onScreen, onView } = {}) {
     setPhotoEditor(null);
     if (kind === "add") { setAddMenu(true); return; }
     if (kind === "reorder") { setReorder(true); return; }
+    // Cover (part 84, Arjang Dec 2): the photo she's editing becomes the cover, the way Reorder does it with that photo
+    // first. The old cover's photo takes its place, and the text stays on the cover.
+    if (kind === "cover") {
+      if (!s) { say("This photo is the cover already."); return; }
+      const list = reorderEntries();
+      const at = list.findIndex((e) => e.key === s.at);
+      if (at <= 0) return;
+      attempt(async () => {
+        const why = await saveOrder([list[at], ...list.filter((_, i) => i !== at)], "This photo is the cover now. The text stayed on the cover.");
+        if (why) say(why);
+      });
+      return;
+    }
     if (kind === "replace-file") { attempt(() => replacePhotoNow(file, s)); return; }
     if (kind === "replace-queue") { setReplacePick({ at: s ? s.at : null }); return; }
     if (kind === "remove") {
@@ -2311,7 +2324,7 @@ export default function App({ onScreen, onView } = {}) {
           <PhotoEditor key={`${photoEditor.itemId}-${photoEditor.at}`} sourceUrl={photoEditor.sourceUrl} initial={photoEditor.initial} label={photoEditor.label}
             onCancel={closePhotoEditor} onSave={savePhotoEdit} onMedia={photoMedia} onRegen={startRegen} onCollage={collagePhoto}
             regen={regenInfo && { ...regenInfo, running: current?.regen?.status === "running", prompt: current?.regen?.ask || current?.description || "" }}
-            carousel={{ count: activeSlides.length,
+            carousel={{ count: activeSlides.length, isCover: photoEditor.at === null,
               canRemove: photoEditor.at !== null || (activeSlides.length > 0 && activeSlides[0].mediaType !== "video"),
               removeNote: activeSlides.length ? "The next photo is a video, and a video can't be the cover. Reorder first." : "A cover needs its photo. Use Replace instead." }} />
         )}

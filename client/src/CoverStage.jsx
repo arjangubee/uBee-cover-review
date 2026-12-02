@@ -19,6 +19,9 @@ const measureCtx = typeof document !== "undefined" ? document.createElement("can
 const TAP = 10; // a press that moves less than this many pixels is a tap (8 until part 66: a thumb's wiggle read as a swipe)
 const FREE = 3; // a drag past this many pixels lets the box leave the safe rectangle for this session (1.13.8)
 const HOLD_MS = 320; // a press held this long on a text box lifts it for placing (1.20.0, Big Edit item 9)
+// A hold away from the text, to move the photo in its frame or swap the bars (part 67), is a real long press since part 84
+// (Arjang Dec 2), so a thumb resting on the photo before it scrolls doesn't pick the photo up.
+const PHOTO_HOLD_MS = 550;
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 // A swipe down (part 76, Arjang #2267; a swipe up in part 68): past this many px, or a quick flick down, letting go draws a
 // new layout. The card follows at PULL of the finger, so it feels held back.
@@ -106,6 +109,7 @@ export default function CoverStage({
   // Pointer work on a photo, the cover or a carousel photo (slideAt): tap to edit, drag a box, pick a color, and outside
   // the editor hold a box to lift it and place it (1.20.0, Big Edit item 9).
   const press = useRef(null);
+  const dropNow = useRef(null);
   const [lift, setLift] = useState(null); // the box held up for placing: { index, slideAt }
   useEffect(() => () => clearTimeout(press.current?.timer), []);
   // Snap guides (1.24.0, Arjang #1083): the line(s) the dragged text sits on, { slideAt, x, y }, or null.
@@ -125,9 +129,18 @@ export default function CoverStage({
     const hold = (e) => {
       const p = press.current;
       if (p) p.multi = e.touches.length > 1; // a two-finger drag doesn't snap
+      if (p?.recrop && e.touches.length === 1) recropAxis(p, e.touches[0].clientX - p.x0, e.touches[0].clientY - p.y0);
       if (p && (p.lifted || p.drag || p.pinch || p.recrop) && e.cancelable) e.preventDefault();
     };
     el.addEventListener("touchmove", hold, { passive: false });
+    // A new first finger means every earlier touch has lifted, so a press still open from one (its lift never arrived) is
+    // over. It never blocks the page again (part 84, Arjang Dec 2: scrolling stopped after holding the photo).
+    const fresh = (e) => {
+      const p = press.current;
+      if (e.touches.length !== 1 || !p || performance.now() - p.at < 80) return;
+      dropNow.current?.(p);
+    };
+    el.addEventListener("touchstart", fresh, { passive: true, capture: true });
     // While she composes (part 73), a tap on the photo selects, moves or pinches text without taking the focus from the
     // text, so the keyboard stays up. Part 80: kept at the tap's end instead of its start, so a drag still scrolls.
     const keep = (e) => { if (keepRef.current && e.cancelable) e.preventDefault(); };
@@ -138,7 +151,7 @@ export default function CoverStage({
     window.addEventListener("pointerup", ended);
     window.addEventListener("pointercancel", ended);
     return () => {
-      el.removeEventListener("touchmove", hold); el.removeEventListener("touchend", keep);
+      el.removeEventListener("touchmove", hold); el.removeEventListener("touchend", keep); el.removeEventListener("touchstart", fresh, { capture: true });
       window.removeEventListener("pointerup", ended); window.removeEventListener("pointercancel", ended);
     };
   }, []);
@@ -191,6 +204,29 @@ export default function CoverStage({
     if (!p.lifted) onMoveBox(p.hit, h, v, null, size);
     else { p.placed = true; onMoveText(p.hit, h, v, slideAt, null, size); }
   }
+  // A press that's over (its finger lifted where the stage couldn't hear it): whatever it held goes back to rest, a photo
+  // moved in its frame stays where it was put (part 84).
+  function dropPress(p) {
+    clearTimeout(p.timer);
+    if (press.current === p) press.current = null;
+    if (p.gx || p.gy) setGuide(null);
+    if (p.lifted) setLift(null);
+    if (p.recrop) endRecrop(p);
+    if (p.placed) onDropText?.();
+  }
+  dropNow.current = dropPress; // the touch listener below lives across renders, so it calls this one
+  // Moving the photo in its frame follows only the way it can move (part 84). If the photo can only go side to side and
+  // the first move is up or down (or the other way round), the move is the page's: the photo lets go and the page scrolls.
+  function recropAxis(p, dx, dy) {
+    const r = p.recrop;
+    if (!r || r.axis || Math.hypot(dx, dy) < 6) return;
+    const sideways = Math.abs(dx) > Math.abs(dy);
+    const can = sideways ? r.w - r.src.w > 1 : r.h - r.src.h > 1;
+    if (can) { r.axis = sideways ? "x" : "y"; return; }
+    p.recrop = null;
+    p.drag = false;
+    p.moved = true; // not a tap either
+  }
   // Holds away from the text (1.40.0 part 67, Arjang Nov 29, 12:38 PM items 1 and 2). On a photo cropped to the carousel's
   // frame, a hold picks the photo up and a drag moves it inside the frame. On the bars around a photo shown whole, a hold
   // in the middle third swaps them between black and white, for every photo in the carousel.
@@ -211,7 +247,7 @@ export default function CoverStage({
       p.recrop = { slideAt, src: place.src, w: p.natural.w, h: p.natural.h, f0: { ...((slideNow ? slideNow.focus : item.coverFocus) || { x: 0.5, y: 0.5 }) } };
       p.drag = true; // the swipe lets go of this press
       try { el.setPointerCapture?.(p.id); } catch { /* the pointer may be gone already */ }
-    }, HOLD_MS); // from here the stage's touchmove check keeps the page still (part 80)
+    }, PHOTO_HOLD_MS); // from here the stage's touchmove check keeps the page still (part 80), on the way the photo can move
   }
   function recropAt(p, e, cssW, cssH) {
     const r = p.recrop, s = r.src;
@@ -229,7 +265,9 @@ export default function CoverStage({
   const pointer = (cssW, cssH, slideAt = null, place = null, natural = null) => ({
     onPointerDown(e) {
       if (keepRef.current) e.preventDefault(); // the focus stays in the composer's text (part 73)
-      const p0 = press.current;
+      let p0 = press.current;
+      // A new first finger (isPrimary) means the earlier press is over, even if its lift never reached us (part 84).
+      if (p0 && p0.id !== e.pointerId && e.isPrimary && performance.now() - p0.at > 80) { dropPress(p0); p0 = null; }
       if (p0 && p0.id !== e.pointerId) {
         // A second finger: only on a text box she's moving or holding, and only one pinch at a time.
         if (p0.pinch || p0.hit == null || p0.mouse || pickMode || e.pointerType === "mouse") return;
@@ -251,7 +289,7 @@ export default function CoverStage({
       const hit = hitAt(x, y, cssW, cssH, slideAt);
       // In the editor a press on any text box picks it and drags it at once (1.20.0, Big Edit item 9).
       const p = { id: e.pointerId, x0: e.clientX, y0: e.clientY, cx: e.clientX, cy: e.clientY, x, y, hit, moved: false, mouse: e.pointerType === "mouse",
-        drag: editing && !pickMode && hit != null, lifted: false, natural };
+        drag: editing && !pickMode && hit != null, lifted: false, natural, at: performance.now() };
       press.current = p;
       if (hit == null && natural) holdAway(p, e.currentTarget, cssW, cssH, slideAt, place); // part 67
       if (p.drag) {
@@ -281,6 +319,7 @@ export default function CoverStage({
         return;
       }
       if (e.pointerId !== p.id || p.pinched) return; // after a pinch the box stays where the fingers left it
+      if (p.recrop) recropAxis(p, e.clientX - p.x0, e.clientY - p.y0); // part 84: only the way it can move
       if (p.recrop) { p.moved = true; recropAt(p, e, cssW, cssH); return; } // part 67: the photo moves in its frame
       p.cx = e.clientX; p.cy = e.clientY;
       if (Math.abs(e.clientX - p.x0) > TAP || Math.abs(e.clientY - p.y0) > TAP) { p.moved = true; if (!p.lifted) clearTimeout(p.timer); }

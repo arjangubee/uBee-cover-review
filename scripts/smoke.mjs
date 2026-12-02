@@ -4154,7 +4154,7 @@ try {
   });
   await check("v1.40 part93 Generate: her characters on the Higgsfield account, and runs of 1 to 8 photos, one request each, in her shapes (Arjang Dec 2, 2:44 PM)", async () => {
     const hf = { posts: [], polls: {} };
-    const refs = { "soul-dami": { name: "Dami", status: "completed", thumb: true }, "soul-semira": { name: "Semira", status: "completed" }, "soul-baking": { name: "Later", status: "in_progress" } };
+    const refs = { "soul-dami": { name: "Dami", status: "completed", thumb: true }, "soul-juniper": { name: "Juniper", status: "completed" }, "soul-baking": { name: "Later", status: "in_progress" } };
     const srv = http.createServer((req, res) => {
       const send = (code, obj) => { res.writeHead(code, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
       if (req.url.startsWith("/img/")) { res.writeHead(200, { "Content-Type": "image/jpeg" }); res.end(TINY_JPEG); return; }
@@ -4192,14 +4192,14 @@ try {
         const dami = h.characters[0];
         h = await c.post(`/api/higgsfield/characters/${dami.id}/choose`);
         assert(h.lastCharacter === dami.id && h.choose === false, `choosing her lands on the prompt next time: ${JSON.stringify({ last: h.lastCharacter, choose: h.choose })}`);
-        h = await c.post("/api/higgsfield/characters", { soulId: "soul-semira" });
-        assert(h.characters.length === 2 && h.characters[1].name === "Semira" && h.choose === true, "a new character opens the picker again");
-        h = await c.post(`/api/higgsfield/characters/${h.characters[1].id}`, { name: "  Sem  " });
-        assert(h.characters[1].name === "Sem", `she renames it: ${h.characters[1].name}`);
-        const dup = await raw("/api/higgsfield/characters", { soulId: "soul-semira" });
+        h = await c.post("/api/higgsfield/characters", { soulId: "soul-juniper" });
+        assert(h.characters.length === 2 && h.characters[1].name === "Juniper" && h.choose === true, "a new character opens the picker again");
+        h = await c.post(`/api/higgsfield/characters/${h.characters[1].id}`, { name: "  Juni  " });
+        assert(h.characters[1].name === "Juni", `she renames it: ${h.characters[1].name}`);
+        const dup = await raw("/api/higgsfield/characters", { soulId: "soul-juniper" });
         assert(dup.status === 409, "the same Soul twice is refused");
         const text = JSON.stringify(h) + JSON.stringify(await c.get("/api/regen/status"));
-        assert(!text.includes("soul-dami") && !text.includes("soul-semira") && !text.includes("s-93"), "no answer carries a Soul ID or the key");
+        assert(!text.includes("soul-dami") && !text.includes("soul-juniper") && !text.includes("s-93"), "no answer carries a Soul ID or the key");
         h = await (await raw(`/api/higgsfield/characters/${h.characters[1].id}`, null, "DELETE")).json();
         assert(h.characters.length === 1, "she removes one");
         // A run: Variety for 3 is 9:16, 3:4 and 4:3, each its own request of one photo at 1080p, prompt enhance on.

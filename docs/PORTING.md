@@ -126,6 +126,24 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Covers: the grid's look, kept (part 86, Arjang Dec 2, 11:47 AM)
+
+His report: the Queue grid's text (narrow, set to one side) is what he wants posted, and tapping a cover showed it
+centered and wide. Cause: a tile draws its cover's text on a canvas the size of the whole photo as the 4:5 tile crops
+it, so on a photo wider than the tile the canvas is wider than the tile (167% at left -33% for a 4:3 photo). The live
+page held every canvas to its box's width, so the text drew squeezed to 4/5 over the photo's shape (0.6 for 4:3, 0.45
+for 16:9) and that much nearer the photo's left edge. The cover, its post and its stored fields never had that look.
+A second difference: a carousel's cover photo taller than 3:4 posts cropped to the carousel's 3:4 frame, but the tile
+drew its text on the whole photo, so its text sat higher or lower in the grid than in the post (4 queued covers, Rose
+#2462).
+
+| Piece | What a port needs |
+| --- | --- |
+| The tile | `TileCover.jsx`: a `span.tileTextBox` now has the size and place the canvas had (width wPct%, height hPct%, left, top), and the canvas (`.tileText`) fills it: `width: 100%; height: 100%; max-width: none; max-height: none`, in its style and in styles.css. A page rule that holds a canvas to its box, or sets its width or height (the live page's shell has `html canvas { height: revert-layer }`), leaves it covering the whole photo. Portrait and 4:5 photos drew right before and draw the same now. A carousel's cover on a photo taller than 3:4 (`carouselPlace(item, null, photo, photo)` has `src`): the box is the frame (width 100%, height `crop.h * hPct`%, its top where the frame sits), and the photo gets `object-position: 50% P%` so the frame's middle is the tile's middle (P from the frame's middle; 50% at her default framing). |
+| The pass | `POST /api/items/grid-look` (new), no body. Once per account: with `settings.gridLookAt` set it answers `{ saved: [], done: true }` and changes nothing. Otherwise every cover with status queue, no `changedAt` and no `gridLook`, whose photo (`photoSizeOf(imageUrl)`, EXIF turn applied) is wider than 4:5, takes the look the grid drew, by `keepGridLook` in `server/gridLook.js`: with f = 0.8 / (width / height), the cover's quote (when it has one) and each of its `extraTexts` on the cover itself (no `slide`, with text) get `horizontalPosition` times f (to a tenth) and `widthScale` times f (to a tenth, 10 to 50; missing reads 30). At `layoutV` 2 `textWidth` is times f too (whole, 20 to 100; missing reads 84); an older box keeps its `textWidth`, which sets its size. Nothing else changes. A carousel's cover (live slides) on a photo taller than 3:4 (more than 0.005 off it), whatever its width: the frame is the photo's crop at her framing, its height h = (width / height) / 0.75 of the photo's and its top (1 - h) times `coverFocus.y` (0.5 when unset); each box's `verticalPosition` becomes ((v / 100 - top) / h) times 100, to a tenth (missing reads 50), and nothing else changes. The cover keeps `gridLook: { v: 1, f, at, was }` (squeezed) or `gridLook: { v: 1, frame: 0.75, top, h, at, was }` (framed), `was: { main, extras: [{ at, ... }] }` holding the values it had (null for a missing field), so the pass can be taken back. Then `settings.gridLookAt` is set and it answers `{ saved: [{ id, horizontalPosition, verticalPosition, widthScale, textWidth, extraTexts, gridLook }], done: true }`. |
+| The page | `keepGridLook()` in App.jsx: once a visit, right after the first load, it calls the pass and merges `saved` into the list. A failed call is asked again on the next load. |
+| Port order | The pass reads the covers as they are at the port, so the tile fix and the pass go live together; covers laid out later draw as laid out, in the grid too. A space whose `widthScale` column holds whole numbers rounds it: the text then draws up to 4% wider or narrower than the grid showed (13.5 for a 16:9 photo). `horizontalPosition` needs its tenth. |
+
 ### Covers: Connect Higgsfield for Regenerate (part 85, call 46 path 2, Rose #2442)
 
 | Piece | What a port needs |

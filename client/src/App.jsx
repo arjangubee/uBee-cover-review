@@ -300,6 +300,20 @@ export default function App({ onScreen, onView } = {}) {
     placing.current = false;
   }
 
+  // The grid's look, kept (1.40.0 part 86, Arjang Dec 2, 11:47 AM): the server writes the text the grid drew into each
+  // wide queued cover once (server/gridLook.js), so the cover and its post draw what the grid showed. Asked once a
+  // visit, first thing; after the first time the server answers that it's done.
+  const gridLookAsked = useRef(false);
+  async function keepGridLook() {
+    if (gridLookAsked.current) return;
+    gridLookAsked.current = true;
+    try {
+      const { saved = [] } = await post("/api/items/grid-look", {});
+      const byId = new Map(saved.map((x) => [x.id, x]));
+      if (byId.size) setItems((prev) => prev.map((it) => (byId.has(it.id) ? { ...it, ...byId.get(it.id) } : it)));
+    } catch { gridLookAsked.current = false; /* asked again on the next load */ }
+  }
+
   // 1.13.9's one-time recheck (Quill #706, #707 and #719). A compose check saved before 1.13.9 was made when every post
   // started with its quote off, so it can say NOT NEEDED for a quote that shows now. Each one is checked once more:
   // idle, one cover at a time, the one on screen last, beacons only. Only a cover whose check changed is patched, and
@@ -421,6 +435,7 @@ export default function App({ onScreen, onView } = {}) {
   useEffect(() => { const next = items[index + 1]; if (next) loadImage(imageUrlFor(next)).catch(() => {}); }, [items, index]);
   const coverReady = Boolean(current) && drawnId === current.id;
   useEffect(() => { if (loads) fillCaptions(current?.id ?? null); }, [loads]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (loads) keepGridLook(); }, [loads]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => {
     if (!loads) return undefined;
     const run = async () => { await recheckSavedChecks(current?.id ?? null); setChecksReady(true); await fillPlacements(); };

@@ -4101,6 +4101,107 @@ try {
       }, { HIGGSFIELD_API_URL: hfBase, HF_API_KEY_ID: "env-id", HF_API_KEY_SECRET: "env-secret", HIGGSFIELD_SOUL_ID: "env-soul" });
     } finally { srv.close(); }
   });
+  await check("v1.40 part86 a grid tile's text keeps its own size: a page stylesheet that holds canvases to their box (canvas { max-width: 100% }) can't squeeze a wide photo's text (Arjang Dec 2, 11:47 AM)", async () => {
+    // A box carries the size and place (the whole photo as the tile crops it), and the canvas fills it with no limit of
+    // its own, so a rule that holds a canvas to its box, or sets its width or height, can't change what it covers.
+    const src = readFileSync(new URL("../client/src/TileCover.jsx", import.meta.url), "utf8");
+    const tag = (cls) => { const at = src.indexOf(`className="${cls}"`); return at < 0 ? "" : src.slice(at, src.indexOf("}}", at) + 2); };
+    const box = tag("tileTextBox"), canvas = tag("tileText");
+    assert(/width: `\$\{box\.w\}%`/.test(box) && /height: `\$\{box\.h\}%`/.test(box) && /left: `\$\{box\.left\}%`/.test(box) && /top: `\$\{box\.top\}%`/.test(box), `the box has the size and place: ${box}`);
+    assert(src.indexOf('className="tileTextBox"') < src.indexOf('className="tileText"') && /width: "100%"/.test(canvas) && /height: "100%"/.test(canvas)
+      && /maxWidth: "none"/.test(canvas) && /maxHeight: "none"/.test(canvas), `the canvas fills it, with no limit of its own: ${canvas}`);
+  });
+  await check("v1.40 part86 the grid's look, kept: once, every untouched queued cover on a photo wider than the 4:5 tile takes the text the grid drew (Arjang Dec 2, 11:47 AM)", async () => {
+    // A photo's size from its header alone: a PNG signature and IHDR at w x h.
+    const photo = (w, h) => {
+      const b = Buffer.alloc(33);
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+      b.writeUInt32BE(13, 8); b.write("IHDR", 12, "ascii"); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); b[24] = 8; b[25] = 2;
+      return `data:image/png;base64,${b.toString("base64")}`;
+    };
+    const box = { status: "queue", quote: "everything is a win when the goal is to experience", layoutV: 2, textAlign: "center", fontSize: 79.6, lineCount: 4,
+      horizontalPosition: 50, verticalPosition: 66.7, widthScale: 30, heightScale: 34, textWidth: 55, textColor: "#FFFFFF", extraTexts: [], slides: [] };
+    const wide = photo(1440, 1080), cinema = photo(1920, 1080);
+    await withCopy(4317, (dir) => writeFileSync(join(dir, "db.json"), JSON.stringify({ voiceSamples: [], nextId: 9, items: [
+      { id: 1, imageUrl: wide, ...box, extraTexts: [
+        { quote: "on the cover", layoutV: 2, textAlign: "right", horizontalPosition: 80, verticalPosition: 10, widthScale: 30, textWidth: 40 },
+        { quote: "on photo 1", slide: 0, layoutV: 2, horizontalPosition: 50, verticalPosition: 50, widthScale: 30, textWidth: 60 },
+      ], slides: [{ imageUrl: wide }] },
+      { id: 2, imageUrl: photo(1080, 1350), ...box }, // the tile's own shape: the grid drew it as it is
+      { id: 3, imageUrl: photo(1080, 1920), ...box }, // taller than the tile
+      { id: 4, imageUrl: wide, ...box, changedAt: Date.now() }, // hers since she changed it
+      { id: 5, imageUrl: wide, ...box, status: "approved" },
+      { id: 6, imageUrl: cinema, ...box, textAlign: "justify", horizontalPosition: 30, textWidth: 50 },
+      { id: 7, imageUrl: wide, ...box, layoutV: 1, textWidth: 70 }, // an older box: its column stays, so its size does
+      { id: 8, imageUrl: "/uploads/missing86.png", ...box }, // no size to read: left as it is
+    ] })), async ({ get, post }) => {
+      const all = async () => {
+        const [q, a] = [(await get("/api/items?status=queue")).items, (await get("/api/items?status=approved")).items];
+        return new Map([...q, ...a].map((x) => [x.id, x]));
+      };
+      const r = await post("/api/items/grid-look");
+      const byId = new Map(r.saved.map((x) => [x.id, x]));
+      assert(r.done === true && [...byId.keys()].sort().join() === "1,6,7", `the untouched queued covers wider than the tile, once: ${JSON.stringify(r)}`);
+      const now = await all(), one = now.get(1);
+      assert(one.horizontalPosition === 30 && one.widthScale === 18 && one.textWidth === 33 && one.verticalPosition === 66.7 && one.fontSize === 79.6 && one.heightScale === 34 && one.textAlign === "center",
+        `4:3 is 0.6 of the tile's squeeze: across 30, width 18, column 33, the rest as it was: ${JSON.stringify(one)}`);
+      const [cov, onPhoto] = one.extraTexts;
+      assert(cov.horizontalPosition === 48 && cov.widthScale === 18 && cov.textWidth === 24 && cov.verticalPosition === 10, `its box on the cover too: ${JSON.stringify(cov)}`);
+      assert(onPhoto.horizontalPosition === 50 && onPhoto.widthScale === 30 && onPhoto.textWidth === 60, `a carousel photo's box stays: ${JSON.stringify(onPhoto)}`);
+      assert(one.gridLook && one.gridLook.f === 0.6 && one.gridLook.was.main.horizontalPosition === 50 && one.gridLook.was.main.widthScale === 30 && one.gridLook.was.main.textWidth === 55
+        && one.gridLook.was.extras.length === 1 && one.gridLook.was.extras[0].at === 0 && one.gridLook.was.extras[0].horizontalPosition === 80, `what it had is kept: ${JSON.stringify(one.gridLook)}`);
+      const six = byId.get(6);
+      assert(six.horizontalPosition === 13.5 && six.widthScale === 13.5 && six.textWidth === 23, `16:9 squeezes to 0.45, a justified column with it: ${JSON.stringify(six)}`);
+      const seven = byId.get(7);
+      assert(seven.horizontalPosition === 30 && seven.widthScale === 18 && seven.textWidth === 70, `an older box keeps its column: ${JSON.stringify(seven)}`);
+      for (const id of [2, 3, 4, 5, 8]) {
+        const it = now.get(id);
+        assert(it.horizontalPosition === 50 && it.widthScale === 30 && !it.gridLook, `cover ${id} is as it was: ${JSON.stringify(it)}`);
+      }
+      const again = await post("/api/items/grid-look");
+      assert(again.done === true && again.saved.length === 0, `once only: ${JSON.stringify(again)}`);
+      const one2 = (await all()).get(1);
+      assert(one2.horizontalPosition === 30 && one2.widthScale === 18, "and never squeezed twice");
+    });
+  });
+  await check("v1.40 part86 a carousel's cover, kept as the grid drew it: the grid drew a tall cover's text on the whole photo, its post on the 3:4 frame, so the text keeps its place on the frame (Arjang Dec 2, 11:47 AM)", async () => {
+    const photo = (w, h) => {
+      const b = Buffer.alloc(33);
+      Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(b, 0);
+      b.writeUInt32BE(13, 8); b.write("IHDR", 12, "ascii"); b.writeUInt32BE(w, 16); b.writeUInt32BE(h, 20); b[24] = 8; b[25] = 2;
+      return `data:image/png;base64,${b.toString("base64")}`;
+    };
+    const tall = photo(1080, 1920), slides = [{ imageUrl: photo(1080, 1350) }];
+    const box = { status: "queue", quote: "the quiet hours are where the work gets done", layoutV: 2, textAlign: "left", fontSize: 90, lineCount: 3,
+      horizontalPosition: 40, verticalPosition: 20, widthScale: 30, textWidth: 60, extraTexts: [], slides };
+    await withCopy(4318, (dir) => writeFileSync(join(dir, "db.json"), JSON.stringify({ voiceSamples: [], nextId: 8, items: [
+      { id: 1, imageUrl: tall, ...box, extraTexts: [
+        { quote: "on the cover", layoutV: 2, horizontalPosition: 50, verticalPosition: 80, widthScale: 30, textWidth: 40 },
+        { quote: "on photo 1", slide: 0, layoutV: 2, horizontalPosition: 50, verticalPosition: 30, widthScale: 30, textWidth: 60 },
+      ] },
+      { id: 2, imageUrl: tall, ...box, coverFocus: { x: 0.5, y: 0 } }, // the frame at the photo's top
+      { id: 3, imageUrl: tall, ...box, slides: [] }, // no carousel: the grid drew it as it draws
+      { id: 4, imageUrl: photo(1080, 1440), ...box }, // 3:4 is the frame already
+      { id: 5, imageUrl: tall, ...box, slides: [{ ...slides[0], deletedAt: Date.now() }] }, // its photos are gone
+      { id: 6, imageUrl: photo(1440, 1080), ...box }, // wide: squeezed, as a cover without photos
+      { id: 7, imageUrl: tall, ...box, changedAt: Date.now() },
+    ] })), async ({ get, post }) => {
+      const r = await post("/api/items/grid-look");
+      const byId = new Map(r.saved.map((x) => [x.id, x]));
+      assert([...byId.keys()].sort().join() === "1,2,6", `the untouched tall carousel covers and the wide one: ${JSON.stringify(r)}`);
+      const q = new Map((await get("/api/items?status=queue")).items.map((x) => [x.id, x]));
+      const one = q.get(1);
+      // 9:16 at 1080 wide: the 3:4 frame is 1440 tall, 240 down. 20% of 1920 is 384, 144 into the frame: 10%.
+      assert(one.verticalPosition === 10 && one.horizontalPosition === 40 && one.widthScale === 30 && one.textWidth === 60 && one.fontSize === 90,
+        `the frame's 10% is the photo's 20%, nothing else moves: ${JSON.stringify(one)}`);
+      assert(one.extraTexts[0].verticalPosition === 90 && one.extraTexts[1].verticalPosition === 30, `its cover box moves with it, a photo's box doesn't: ${JSON.stringify(one.extraTexts)}`);
+      assert(one.gridLook && one.gridLook.frame === 0.75 && one.gridLook.was.main.verticalPosition === 20 && one.gridLook.was.extras[0].verticalPosition === 80,
+        `what it had is kept: ${JSON.stringify(one.gridLook)}`);
+      assert(q.get(2).verticalPosition === 26.7, `a frame at the top: 384 of 1440 is 26.7%: ${q.get(2).verticalPosition}`);
+      assert(q.get(6).horizontalPosition === 24 && q.get(6).verticalPosition === 20, `a wide carousel cover is squeezed, not moved down: ${JSON.stringify(q.get(6))}`);
+      for (const id of [3, 4, 5, 7]) assert(q.get(id).verticalPosition === 20 && !q.get(id).gridLook, `cover ${id} is as it was: ${JSON.stringify(q.get(id))}`);
+    });
+  });
   await check("v1.40 part65 collage: a layer's photo comes from her upload or a queue cover, and the layers are kept with the edit (Arjang Nov 29 item 29)", async () => {
     const it = await newItem("collage65.png"), other = await newItem("collage65b.png");
     const f = new FormData(); f.append("photo", new Blob([PNG_1PX], { type: "image/png" }), "mine.png");

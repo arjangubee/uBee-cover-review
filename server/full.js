@@ -14,6 +14,7 @@ import { basisOf, offlineRationale, rationaleProblems, rationalePrompt, sameBasi
 import { overlayOf, quoteShown } from "../client/src/quoteOverlay.js";
 import { aspectLabel, cleanSymphonyPick, whyProblem } from "../client/src/reviewMath.js";
 import { photoSizeOf } from "./photoSize.js";
+import { keepGridLook } from "./gridLook.js";
 import { FONTS, HEX, PALETTE, fontOk, rememberCustomColor } from "./brand.js";
 import { fetchPhoto } from "./safety.js";
 
@@ -1065,6 +1066,24 @@ export function registerFull(app, upload) {
     }
     if (saved.length) store.saveDb();
     res.json({ saved });
+  });
+  // The grid's look, kept (part 86, Arjang Dec 2, 11:47 AM; gridLook.js): once per account, each untouched queued cover
+  // on a photo wider than the 4:5 tile, or a carousel's cover on a photo taller than its 3:4 frame, takes the text the
+  // grid drew for it. The page asks on every load; after the first time it's done. Answers the covers it changed with
+  // their new fields, so the page shows them without a reload.
+  app.post("/api/items/grid-look", (_req, res) => {
+    if (store.settings.gridLookAt) return res.json({ saved: [], done: true });
+    const at = Date.now(), saved = [];
+    for (const item of store.db.items) {
+      if (item.status !== "queue" || item.changedAt || item.gridLook) continue;
+      const size = photoSizeOf(item.imageUrl);
+      if (!size || !keepGridLook(item, size.w / size.h, at)) continue;
+      saved.push(Object.fromEntries(["id", "horizontalPosition", "verticalPosition", "widthScale", "textWidth", "extraTexts", "gridLook"].map((k) => [k, item[k]])));
+    }
+    store.settings.gridLookAt = at;
+    if (saved.length) store.saveDb();
+    store.saveSettings();
+    res.json({ saved, done: true });
   });
   app.get("/api/placements/wanted", (_req, res) => {
     res.json({ ids: store.db.items.filter(wantsPlacement).sort((a, b) => a.id - b.id).map((i) => i.id) });

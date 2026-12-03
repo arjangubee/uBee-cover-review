@@ -13,7 +13,7 @@ import { offlineQuote, quotePrompt } from "./quoteFill.js";
 import { basisOf, offlineRationale, rationaleProblems, rationalePrompt, sameBasis } from "./rationale.js";
 import { overlayOf, quoteShown } from "../client/src/quoteOverlay.js";
 import { aspectLabel, cleanSymphonyPick, whyProblem } from "../client/src/reviewMath.js";
-import { photoSizeOf } from "./photoSize.js";
+import { photoSizeKnown, photoSizeOf } from "./photoSize.js";
 import { keepGridLook } from "./gridLook.js";
 import { FONTS, HEX, PALETTE, fontOk, rememberCustomColor } from "./brand.js";
 import { fetchPhoto } from "./safety.js";
@@ -44,6 +44,17 @@ const isNum = (v) => v != null && v !== "" && Number.isFinite(Number(v));
 // A photo's shape ("3:4", "9:16" and the rest), or null when its size can't be read here (part 89: Pick's filter and
 // Generate's pool).
 const shapeOf = (url) => { const size = photoSizeOf(url); return size ? aspectLabel(size.w, size.h) : null; };
+// Pick for me reads this many photos' shapes itself; past that it asks the page for them (part 95, call 91). The page's
+// first batch of shapes is the same size.
+const GEN_OWN_READS = 48;
+// The shapes the page says it read (part 95): { id: "3:4" | null }. A label that isn't a shape is left out, so it's read here.
+const toldShapes = (body) => {
+  const told = new Map();
+  if (body && typeof body === "object" && !Array.isArray(body)) {
+    for (const [k, v] of Object.entries(body)) if (Number.isInteger(Number(k)) && (v === null || /^\d{1,2}:\d{1,2}$/.test(v))) told.set(Number(k), v);
+  }
+  return told;
+};
 // Ranges for the number fields a text box carries. Old fields keep their old (open) handling.
 // v1.5: Lines has no real cap (99 is a sanity bound); widthScale and heightScale stretch the text, 30 is neutral.
 // 1.40.0 part 57: layoutV 2 is a box at its exact size (editorialLayout.js); fontSize has no upper limit (Arjang Nov 29
@@ -811,9 +822,18 @@ export function registerFull(app, upload) {
     const inIt = new Set((item.slides || []).filter((s) => !s.deletedAt).map((s) => s.fromItemId).filter((v) => v != null));
     // Only photos in the cover's own shape (part 89, Arjang Dec 2, 1:44 PM). A cover whose shape can't be read here draws
     // from them all.
-    const shape = shapeOf(item.imageUrl);
-    const cands = store.db.items.filter((i) => i.id !== item.id && ["queue", "approved"].includes(i.status) && i.imageUrl && !inIt.has(i.id)
-      && (!shape || shapeOf(i.imageUrl) === shape));
+    // Part 95 (call 91): the shapes the page read with /api/photos/aspects come along as shapes { id: "3:4" }, and they
+    // decide. With more than GEN_OWN_READS photos this server hasn't read, it changes nothing and answers needShapes, so the
+    // page reads them a few at a time and asks again: where a size read is the whole photo, 900 in one call never ends.
+    const told = toldShapes(req.body?.shapes);
+    const shapeHere = (i) => (told.has(i.id) ? told.get(i.id) : shapeOf(i.imageUrl));
+    const shape = shapeHere(item);
+    let cands = store.db.items.filter((i) => i.id !== item.id && ["queue", "approved"].includes(i.status) && i.imageUrl && !inIt.has(i.id));
+    if (shape) {
+      const unread = cands.filter((i) => !told.has(i.id) && !photoSizeKnown(i.imageUrl));
+      if (unread.length > GEN_OWN_READS) return res.status(409).json({ error: "Some of your photos' shapes haven't been read yet.", needShapes: unread.map((i) => i.id) });
+      cands = cands.filter((i) => shapeHere(i) === shape);
+    }
     if (!cands.length) return res.status(409).json({ error: `There are no other ${shape ? `${shape} ` : ""}photos in the queue or approved to pick from.` });
     const text = typeof req.body?.text === "string" ? req.body.text.slice(0, 2000) : overlayTextOf(item);
     // Best first. A photo that doesn't load is passed over for the next one, so one bad photo never stops the rest.

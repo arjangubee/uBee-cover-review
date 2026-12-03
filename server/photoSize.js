@@ -85,6 +85,8 @@ function fileFor(url) {
 }
 
 const known = new Map(); // photo address -> its size, or null when it can't be read here; kept in memory only
+// Whether this photo's size was read here already (part 95): Pick for me reads only so many itself.
+export const photoSizeKnown = (url) => known.has(`${currentSpace()}|${String(url || "")}`);
 export function photoSizeOf(url) {
   url = String(url || "");
   const key = `${currentSpace()}|${url}`; // an account's uploads are its own

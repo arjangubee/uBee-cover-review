@@ -2865,6 +2865,10 @@ try {
     await postJson(`/api/items/${sea.id}/description`, { text: "waves on the ocean at golden hour" });
     await postJson(`/api/items/${sun.id}/description`, { text: "a golden sunset" });
     await postJson(`/api/items/${desk.id}/description`, { text: "a laptop on a desk" });
+    // Since part 95 Pick for me reads at most 48 shapes itself and asks the page for the rest: the page reads them first.
+    const ids = [];
+    for (const s of ["queue", "approved"]) ids.push(...(await (await fetch(`${base}/api/items?status=${s}`)).json()).items.map((i) => i.id));
+    await postJson("/api/photos/aspects", { ids });
     const r = await postJson(`/api/items/${main.id}/slides/generate`, { count: 2, text: "Golden hour on the ocean" });
     assert(r.added === 2 && r.matched === 2, `two, both matched: ${JSON.stringify({ added: r.added, matched: r.matched })}`);
     assert(r.item.slides[0].fromItemId === sea.id && r.item.slides[1].fromItemId === sun.id, `best match first: ${r.item.slides.map((x) => x.fromItemId)}`);
@@ -4445,6 +4449,44 @@ try {
       const phone = (await (await fetch(`${at}/api/items/upload`, { method: "POST", body: f })).json()).created[0];
       const shapes = await c.post("/api/photos/aspects", { ids: [phone.id, cover.id] });
       assert(shapes.aspects[phone.id] === "9:16" && shapes.aspects[cover.id] === "3:4", `past a 40 KB EXIF block: ${JSON.stringify(shapes.aspects)}`);
+    });
+  });
+  await check("v1.40 part95 Pick for me asks the page for the shapes it hasn't read, and goes by the shapes it's told (call 91)", async () => {
+    await withCopy(4323, () => {}, async (c) => {
+      const at = "http://localhost:4323";
+      const upMany = async (list) => {
+        const f = new FormData();
+        for (const [name, w, h] of list) f.append("photos", new Blob([pngSized(w, h)], { type: "image/png" }), name);
+        return (await (await fetch(`${at}/api/items/upload`, { method: "POST", body: f })).json()).created;
+      };
+      const gen = async (id, body) => {
+        const res = await fetch(`${at}/api/items/${id}/slides/generate`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        return { status: res.status, body: await res.json() };
+      };
+      const same = (a, b) => Array.isArray(a) && a.length === b.length && [...a].sort((x, y) => x - y).join() === [...b].sort((x, y) => x - y).join();
+      const [cover] = await upMany([["p95-cover.png", 1536, 2048]]);
+      // 50 photos this server hasn't read yet: 49 wide ones and one in the cover's 3:4.
+      const wide = await upMany(Array.from({ length: 49 }, (_, i) => [`p95-wide-${i}.png`, 2048, 1536]));
+      const [fits] = await upMany([["p95-fits.png", 768, 1024]]);
+      const ids = [...wide, fits].map((i) => i.id);
+      // More than 48 to read: it changes nothing and names the ones it would have to read, so the page reads them a few at a time.
+      const cold = await gen(cover.id, { count: 1, text: "" });
+      assert(cold.status === 409 && same(cold.body.needShapes, ids) && /shapes/.test(cold.body.error || ""), `cold, it asks for the 50 shapes: ${cold.status} ${JSON.stringify(cold.body).slice(0, 300)}`);
+      // The shapes the page read go with the next ask, and they decide: a wide photo told 3:4 joins, so nothing was read for it.
+      const told = Object.fromEntries(ids.map((id) => [id, "4:3"]));
+      told[fits.id] = "3:4";
+      told[wide[0].id] = "3:4";
+      const r = await gen(cover.id, { count: 2, text: "", shapes: told });
+      const from = (r.body.item?.slides || []).map((s) => s.fromItemId);
+      assert(r.status === 200 && r.body.added === 2 && same(from, [fits.id, wide[0].id]), `the told shapes pick, and the 409 added nothing: ${r.status} ${JSON.stringify({ added: r.body.added, from })}`);
+      // A label that isn't a shape is read instead.
+      const [fits2] = await upMany([["p95-fits-2.png", 1536, 2048]]);
+      const r2 = await gen(cover.id, { count: 1, text: "", shapes: { ...told, [fits2.id]: "banana" } });
+      assert(r2.status === 200 && r2.body.item.slides.at(-1).fromItemId === fits2.id, `"banana" is read, and it's 3:4: ${r2.status} ${JSON.stringify(r2.body).slice(0, 200)}`);
+      // Shapes this server has read itself count too: after the page's reads, nothing is asked for.
+      await c.post("/api/photos/aspects", { ids: [...ids, fits2.id] });
+      const warm = await gen(cover.id, { count: 1, text: "" });
+      assert(warm.status === 409 && !warm.body.needShapes && /no other 3:4 photos/.test(warm.body.error), `warm, it only says there are none left: ${warm.status} ${JSON.stringify(warm.body).slice(0, 200)}`);
     });
   });
   await check("v1.40 part65 collage: a layer's photo comes from her upload or a queue cover, and the layers are kept with the edit (Arjang Nov 29 item 29)", async () => {

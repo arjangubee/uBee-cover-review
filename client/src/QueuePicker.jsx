@@ -22,6 +22,7 @@ export function AddSlideMenu({ room, onGenerate, onMake = null, onQueue, onFile,
   const [count, setCount] = useState(Math.max(1, Math.min(3, room)));
   const [generating, setGenerating] = useState(false);
   const [note, setNote] = useState("");
+  const [reading, setReading] = useState(null); // { done, total } while Pick for me reads the photos' shapes (part 95)
   const [solidOpen, setSolidOpen] = useState(false);
   useEffect(() => { first.current?.focus(); }, []);
   useEffect(() => {
@@ -33,8 +34,8 @@ export function AddSlideMenu({ room, onGenerate, onMake = null, onQueue, onFile,
     if (full || generating) return;
     setGenerating(true);
     setNote("");
-    const why = await onGenerate(count);
-    if (why) { setNote(why); setGenerating(false); }
+    const why = await onGenerate(count, setReading);
+    if (why) { setReading(null); setNote(why); setGenerating(false); }
   };
   return (
     <div className="sheetBackdrop" onClick={(e) => { if (e.target === e.currentTarget && !generating) onClose(); }}>
@@ -63,6 +64,7 @@ export function AddSlideMenu({ room, onGenerate, onMake = null, onQueue, onFile,
             <button type="button" className="countBtn" aria-label="One more" disabled={full || generating || count >= room} onClick={() => setCount((n) => n + 1)}><Icon name="plus" size={18} /></button>
           </div>
         </div>
+        {reading && <p className="hint addSlideNote" role="status">Reading your photos' shapes, {reading.done} of {reading.total}.</p>}
         {note && <p className="problem addSlideNote" role="alert">{note}</p>}
         <button type="button" className="addSlideOption" disabled={full || generating} onClick={onQueue}>
           <Icon name="grid" size={22} /> Pick
@@ -448,6 +450,23 @@ export function useAspects(items, first = []) {
     })();
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
   return { aspects, loading: pending > 0, failed };
+}
+// Pick for me's reads (part 95, call 91): when the server asks for these covers' shapes, they're read in the same batches,
+// each call tried twice. onRead(done) after each call. Answers { id: shape }.
+export async function readShapes(ids, onRead = () => {}) {
+  const shapes = {};
+  const batches = [ids.slice(0, FIRST_BATCH)];
+  for (let i = FIRST_BATCH; i < ids.length; i += BATCH) batches.push(ids.slice(i, i + BATCH));
+  let done = 0;
+  for (const batch of batches) {
+    for (let tries = 0; ; tries++) {
+      try { Object.assign(shapes, (await post("/api/photos/aspects", { ids: batch }))?.aspects || {}); break; }
+      catch (e) { if (tries) throw e; await new Promise((r) => setTimeout(r, 700)); }
+    }
+    done += batch.length;
+    onRead(done);
+  }
+  return shapes;
 }
 export const byShape = (items, aspects, shapes) => (shapes.length ? items.filter((it) => shapes.includes(aspects[it.id])) : items);
 // The chips (part 89): every shape that has photos, the ones she picked, and the cover's own, so picking All never takes

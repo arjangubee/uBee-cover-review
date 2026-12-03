@@ -126,6 +126,18 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Pick for me: the shapes it needs, a few at a time (part 95, call 91)
+
+Why: part 89's Pick for me (the old Generate) reads the shape of every queue and approved photo before it answers. Where a
+size read means reading the whole photo, that's about 900 whole-photo reads in one call on the live space, long enough
+for the platform to give up ("The app could not confirm the result", Rose #2499 and #2589).
+
+| Piece | What a port needs |
+| --- | --- |
+| Generate | `POST /api/items/:id/slides/generate` takes `shapes`, `{ id: "3:4" \| null }`: the shapes the page read with `POST /api/photos/aspects`. A told shape decides, with no read. A label that isn't one or two digits, a colon and one or two digits is left out, so it's read. The cover's own shape is read as before unless it's told. When the cover has a shape and more than 48 candidates (`GEN_OWN_READS`, the page's first batch) are neither told nor already read on this server copy (`photoSizeKnown`, its memory of sizes), it changes nothing and answers 409 `{ error: "Some of your photos' shapes haven't been read yet.", needShapes: [ids] }`, in the server's order. Otherwise it's part 89's: the same pool, the same order, the same picks. A cover whose shape can't be read still draws from them all and reads no other photo. Smoke: part95. |
+| The page | `api()` errors carry the answer too, as `body`. Pick for me (`generateSlides` in App.jsx) asks; on `needShapes` it reads those covers' shapes with `readShapes` (QueuePicker.jsx: 48, then 120 per call, each call tried twice, the way `useAspects` reads), shows "Reading your photos' shapes, 48 of 60." under the Pick for me row (`role="status"`), then asks again with every shape it read, up to 3 times. A shapes call that fails twice shows its reason in the sheet. |
+| In a space | No call reads more than 48 (Pick for me) or 120 (a shapes call) photos, and the shapes go with the last ask, so it doesn't matter which server copy answers it. `photoSizeKnown` is the space's own memory of sizes (per account and blob key, Rose #2499). Keeping sizes past a restart, in a table by blob key, would make the first Pick for me after a port quick too; this part doesn't need it. The 409's `needShapes` has to get through the space's check on an action's answer, and the error the page sees has to keep it as `body`, or Pick for me can't read on. No new action, stored field or migration. |
+
 ### Generate and Regenerate with Higgsfield Soul 2, and her characters (part 93, Arjang Dec 2, 2:44 PM)
 
 | Piece | What a port needs |

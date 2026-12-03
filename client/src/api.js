@@ -1,6 +1,7 @@
 // Talking to the app's own server. Errors carry the server's plain-words reason.
 // 1.15.0: every call goes with the page's copy of the session, and a call that comes back signed out takes the page back
 // to the sign-in screen.
+// 1.40.0 part 95: an error carries the whole answer too (body), so an answer can say what it needs, like needShapes.
 import { authHeaders, signedOut } from "./session.js";
 
 export async function api(path, options = {}) {
@@ -8,7 +9,7 @@ export async function api(path, options = {}) {
   if (!res.ok) {
     const body = await res.json().catch(() => ({}));
     if (res.status === 401 && body.signedIn === false) signedOut();
-    throw new Error(body.error || res.statusText);
+    throw Object.assign(new Error(body.error || res.statusText), { body });
   }
   return res.json();
 }

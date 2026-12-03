@@ -21,7 +21,7 @@ import QuickSort from "./QuickSort.jsx";
 import DrawView from "./DrawView.jsx";
 import GenerateView from "./GenerateView.jsx";
 import RemixSheet from "./RemixSheet.jsx";
-import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu } from "./QueuePicker.jsx";
+import QueuePicker, { AddSlideMenu, CAROUSEL_MAX, CoverMinusMenu, DownloadMenu, readShapes } from "./QueuePicker.jsx";
 import ReorderTheater from "./ReorderTheater.jsx";
 import FolderSheet from "./FolderSheet.jsx";
 import ShuffleTheater from "./ShuffleTheater.jsx";
@@ -1431,11 +1431,22 @@ export default function App({ onScreen, onView } = {}) {
   };
   // Generate (1.40.0 part 19, room #1582): the photos that best match the text on the cover, as many as she set. The
   // server matches the words; the page sends the text as it shows it, quote included only while it's on.
-  const generateSlides = async (count) => {
+  // Part 95 (call 91): a server that hasn't read enough of the photos' shapes names them (needShapes). The page reads them
+  // a few at a time, says how far it is (onReading), and asks again with them, up to 3 times.
+  const generateSlides = async (count, onReading = () => {}) => {
     const src = current;
     try {
       const text = textBoxes(withLook(src, look), quoteOn).map((b) => b.quote).join(" ");
-      const r = await post(`/api/items/${src.id}/slides/generate`, { count, text });
+      const shapes = {};
+      let r = null;
+      for (let round = 0; !r; round++) {
+        try { r = await post(`/api/items/${src.id}/slides/generate`, { count, text, shapes }); } catch (e) {
+          const need = e.body?.needShapes;
+          if (!Array.isArray(need) || !need.length || round >= 3) throw e;
+          onReading({ done: 0, total: need.length });
+          Object.assign(shapes, await readShapes(need, (done) => onReading({ done, total: need.length })));
+        }
+      }
       joinedCarousel(r.item, r.added);
       setAddMenu(false);
       backToPlus();

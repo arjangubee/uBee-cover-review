@@ -119,7 +119,7 @@ app.get("/api/setup/status", (_req, res) => {
     },
     voiceProfile: store.settings.voiceProfile,
     setupComplete: store.settings.setupComplete,
-    counts: { ...Object.fromEntries(["queue", "approved", "rejected"].map((st) => [st, store.db.items.filter((i) => i.status === st).length])),
+    counts: { ...Object.fromEntries(["queue", "approved", "cover", "rejected"].map((st) => [st, store.db.items.filter((i) => i.status === st).length])),
       skipped: skippedItems().length, ...Object.fromEntries(foldersOf().map((f) => [`folder:${f.id}`, folderItems(f).length])) },
     folders: foldersOf(),
     import: getImportStatus(),
@@ -363,7 +363,9 @@ app.post("/api/items/:id/decide", (req, res) => {
   const item = store.getItem(req.params.id);
   if (!item) return res.status(404).json({ error: "item not found" });
   const { decision, rating, note } = req.body || {};
-  if (!["approved", "rejected", "queue"].includes(decision)) return res.status(400).json({ error: "decision must be approved, rejected or queue" });
+  // "cover" (1.40.0 part 97, Arjang Dec 4): Quick Sort's swipe up puts a photo in Cover, a list of its own beside Queue
+  // and Approved. A Cover photo is kept for a cover of its own: carousels draw from the queue and Approved only.
+  if (!["approved", "cover", "rejected", "queue"].includes(decision)) return res.status(400).json({ error: "decision must be approved, cover, rejected or queue" });
   // Checked before anything changes (1.40.0): a rating that isn't a number used to save as nothing, without a word.
   if (rating != null && !Number.isFinite(Number(rating))) return res.status(400).json({ error: "rating must be a number from 1 to 10" });
   if (item.status === "queue" && decision !== "queue") item.decidedSwipe = countSwipe(); // a swipe out of the queue (part 45)

@@ -126,6 +126,14 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Quick Sort's swipe up: Cover, a list of its own (part 97, Arjang Dec 4)
+
+| Piece | What a port needs |
+| --- | --- |
+| Server | `POST /api/items/:id/decide` takes `decision: "cover"` too: status `cover`, `decidedAt` now, out of the queue like the others, and `"queue"` brings it back. `GET /api/items?status=cover` lists them and `/api/setup/status` counts `cover`. Nothing else reads the new status: carousels (Pick, Pick for me, Swipe to pick, slide and collage sources) still draw from the queue and Approved only, so a Cover photo is kept for a cover of its own, and the deck and Pollen don't see it. Smoke: part97. |
+| The page | The library's tabs read Queue, Approved, Cover, Skipped, Rejected (`LibraryView.jsx`), Cover with its count and an empty line. Quick Sort (`QuickSort.jsx`): a drag that sets off mostly upward is the Cover swipe (`axisFor` in `swipe.js`), sent past a quarter of the card's height or with an upward flick (`releaseFor(-dy, -vy, height)`), and it flies straight up (`flyUpFor`). A white star shows mid-card as it goes; a star button sits between Trash and the heart, and the up arrow does the same. Undo puts it back in the queue ("Back in the queue, not in Cover."). Search and Drafts call the list Cover. A cover opened from the Cover list approves or trashes like any other. Render: part97. |
+| In a space | The status has a new value, `cover`: a status column with a check or an enum needs it added, and the decide action's input and the items list's filter have to take it. No other field or action. |
+
 ### Justify as often as left, right and center, at the frame's width (part 96, Arjang Dec 4)
 
 | Piece | What a port needs |

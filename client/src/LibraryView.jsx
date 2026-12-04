@@ -10,7 +10,8 @@ import TileCover from "./TileCover.jsx";
 
 // Four lists (1.40.0 part 50, Damiana via Rose #1989): Queue, Approved, Skipped (the covers waiting out a skip) and
 // Rejected (the Burn pile, part 48). Her own folders follow, then + to make one.
-const TABS = [["queue", "Queue"], ["approved", "Approved"], ["skipped", "Skipped"], ["rejected", "Rejected"]];
+// Cover (part 97, Arjang Dec 4): the photos Quick Sort's swipe up keeps for covers of their own, beside Approved.
+const TABS = [["queue", "Queue"], ["approved", "Approved"], ["cover", "Cover"], ["skipped", "Skipped"], ["rejected", "Rejected"]];
 const ORDERS = [["random", "Random", "A new random order"], ["recent", "Recent", "The queue's own order"]];
 
 // Quick Sort (1.40.0 part 79, Arjang Nov 30): beside Queue, it opens the fast sorter over the queue's photos.
@@ -78,9 +79,10 @@ export default function LibraryView({ list, setList, items, counts, pollenOn, on
       {loadError /* 1.27.1: a call that didn't load says so and stays until it does, never an empty list */}
       {!items.length && !listFailed && (
         <div className="emptyState">
-          <p>{list === "queue" ? "Nothing to review right now." : list === "approved" ? "No approved covers yet." : list === "skipped" ? "Nothing skipped right now."
-            : list === "rejected" ? "Nothing rejected yet." : "No covers match this folder's keywords yet."}</p>
+          <p>{list === "queue" ? "Nothing to review right now." : list === "approved" ? "No approved covers yet." : list === "cover" ? "Nothing in Cover yet."
+            : list === "skipped" ? "Nothing skipped right now." : list === "rejected" ? "Nothing rejected yet." : "No covers match this folder's keywords yet."}</p>
           {list === "queue" && <p className="hint">Add photos here, or ask your Muse to bring in your Drive photos. No connectors needed.</p>}
+          {list === "cover" && <p className="hint">Swipe a photo up in Quick Sort to keep it here for a cover of its own.</p>}
         </div>
       )}
       {items.length > 0 && (list === "approved" ? (

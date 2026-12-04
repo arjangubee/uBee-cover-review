@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { api, post } from "./api.js";
 import Icon from "./icons.jsx";
 import { clampPan, pinchTo } from "./quickSortMath.js";
-import { flyFor, progressFor, releaseFor, stampFor, tiltFor, velocityOf } from "./swipe.js";
+import { axisFor, flyFor, flyUpFor, progressFor, releaseFor, stampFor, tiltFor, velocityOf } from "./swipe.js";
 
 // Quick Sort (1.40.0 part 79, Arjang Nov 30, room #2343): a section beside Queue, Approved and the rest, for flying
 // through the queue's photos. The photos show with no quote on them. Two fingers pinch to zoom at once, no button.
@@ -12,6 +12,11 @@ import { flyFor, progressFor, releaseFor, stampFor, tiltFor, velocityOf } from "
 // Part 88 (Arjang Dec 2, 1:44 PM): full screen. Each photo spans the screen from edge to edge at its own shape, on black,
 // and the controls float over it, quiet until pressed. Burn is Trash, with the swipe row's bin. Going back right after a
 // swipe waits for that decision, so the queue it goes back to never still shows the photo.
+// Part 97 (Arjang Dec 4): swipe up puts the photo in Cover, a list beside Queue and Approved. A drag that's mostly
+// upward is the Cover swipe (axisFor) and goes by the card's height; the star button and the up arrow do the same.
+const DECISIONS = { 1: "approved", "-1": "rejected", up: "cover" };
+const DOING = { approved: "approve", rejected: "trash", cover: "move" };
+const UNDONE = { approved: "Back in the queue, not approved.", rejected: "Back in the queue, not trashed.", cover: "Back in the queue, not in Cover." };
 
 export default function QuickSort({ onClose }) {
   const [deck, setDeck] = useState(null); // the queue's covers, in its own order
@@ -49,7 +54,7 @@ export default function QuickSort({ onClose }) {
   const paint = (dir, p) => {
     const el = card.current;
     if (!el) return;
-    for (const [side, cls] of [[1, ".qsStamp.like"], [-1, ".qsStamp.trash"]]) {
+    for (const [side, cls] of [[1, ".qsStamp.like"], [-1, ".qsStamp.trash"], ["up", ".qsStamp.cover"]]) {
       const s = el.querySelector(cls);
       if (!s) continue;
       const st = dir === side ? stampFor(p) : { opacity: 0, scale: 0.8 };
@@ -58,17 +63,19 @@ export default function QuickSort({ onClose }) {
     }
   };
 
+  // dir: 1 approves, -1 trashes, "up" puts it in Cover (part 97).
   const decide = useCallback(async (dir, flight = null) => {
     const item = deck?.[0];
     if (!item || flying.current) return;
     flying.current = true;
-    const decision = dir > 0 ? "approved" : "rejected";
+    const decision = DECISIONS[dir];
     changed.current += 1; // counted now, so going back mid-flight still refreshes the queue (part 88)
     let settle;
     const sent = new Promise((r) => { settle = r; });
     inFlight.current.add(sent);
     const el = card.current, box = el?.getBoundingClientRect();
-    const f = flyFor({ dir, w: box?.width || 360, h: box?.height || 480, ...(flight || {}) });
+    const size = { w: box?.width || 360, h: box?.height || 480 };
+    const f = dir === "up" ? flyUpFor({ ...size, ...(flight || {}) }) : flyFor({ dir, ...size, ...(flight || {}) });
     setCard(f.x, f.y, f.tilt, f.ms, "cubic-bezier(0.2, 0.7, 0.3, 1)");
     paint(dir, 1.2);
     await new Promise((r) => setTimeout(r, f.ms));
@@ -82,7 +89,7 @@ export default function QuickSort({ onClose }) {
       setDone((list) => [...list, { item, decision }]);
     } catch (e) {
       setDeck((d) => (d ? [item, ...d] : d)); // it didn't happen: the photo comes back on top
-      setNote(`Couldn't ${dir > 0 ? "approve" : "trash"} that photo: ${e.message}`);
+      setNote(`Couldn't ${DOING[decision]} that photo${decision === "cover" ? " to Cover" : ""}: ${e.message}`);
     } finally {
       inFlight.current.delete(sent);
       settle();
@@ -97,7 +104,7 @@ export default function QuickSort({ onClose }) {
       changed.current += 1;
       setDone((list) => list.slice(0, -1));
       setDeck((d) => [last.item, ...(d || []).filter((x) => x.id !== last.item.id)]);
-      setNote(last.decision === "approved" ? "Back in the queue, not approved." : "Back in the queue, not trashed.");
+      setNote(UNDONE[last.decision]);
     } catch (e) { setNote(`Couldn't undo that: ${e.message}`); }
   };
 
@@ -106,6 +113,7 @@ export default function QuickSort({ onClose }) {
       if (e.key === "Escape") close();
       else if (e.key === "ArrowRight") decide(1);
       else if (e.key === "ArrowLeft") decide(-1);
+      else if (e.key === "ArrowUp") { e.preventDefault(); decide("up"); }
     };
     window.addEventListener("keydown", key);
     return () => window.removeEventListener("keydown", key);
@@ -128,8 +136,8 @@ export default function QuickSort({ onClose }) {
       return;
     }
     const r = card.current.getBoundingClientRect();
-    g.current = { id: e.pointerId, x0: e.clientX, y0: e.clientY, w: r.width, low: e.clientY - r.top > r.height / 2, on: false, dx: 0,
-      pan: zoom.scale > 1 ? { ...zoom } : null, samples: [{ t: e.timeStamp, x: e.clientX, y: e.clientY }] };
+    g.current = { id: e.pointerId, x0: e.clientX, y0: e.clientY, w: r.width, h: r.height, low: e.clientY - r.top > r.height / 2, on: false, dx: 0, dy: 0,
+      axis: "x", pan: zoom.scale > 1 ? { ...zoom } : null, samples: [{ t: e.timeStamp, x: e.clientX, y: e.clientY }] };
   };
   const move = (e) => {
     if (!pointers.current.has(e.pointerId)) return;
@@ -145,10 +153,17 @@ export default function QuickSort({ onClose }) {
     const dx = e.clientX - s.x0, dy = e.clientY - s.y0;
     if (s.pan) { setZoom(clampPan({ scale: s.pan.scale, tx: s.pan.tx + dx, ty: s.pan.ty + dy }, r.width, r.height)); return; } // zoomed: one finger moves the photo
     if (!s.on && Math.hypot(dx, dy) < 10) return;
+    if (!s.on) s.axis = axisFor(dx, dy); // the way it set off decides: mostly up is the Cover swipe (part 97)
     s.on = true;
     s.dx = dx;
+    s.dy = dy;
     s.samples.push({ t: e.timeStamp, x: e.clientX, y: e.clientY });
     if (s.samples.length > 10) s.samples.shift();
+    if (s.axis === "up") {
+      setCard(dx * 0.2, Math.min(0, dy), 0);
+      paint("up", progressFor(Math.min(0, dy), s.h));
+      return;
+    }
     setCard(dx, dy * 0.2, tiltFor(dx, s.w, s.low));
     paint(Math.sign(dx), progressFor(dx, s.w));
   };
@@ -170,8 +185,9 @@ export default function QuickSort({ onClose }) {
     if (!s || s.id !== e.pointerId || s.pan || !s.on) return;
     const last = s.samples[s.samples.length - 1];
     const v = e.timeStamp - last.t > 80 ? { x: 0, y: 0 } : velocityOf(s.samples);
-    const dir = releaseFor(s.dx, v.x, s.w);
-    if (dir) decide(dir, { dx: s.dx, vx: v.x, tilt: tiltFor(s.dx, s.w, s.low) });
+    const dir = s.axis === "up" ? (releaseFor(-s.dy, -v.y, s.h) === 1 ? "up" : 0) : releaseFor(s.dx, v.x, s.w);
+    if (dir === "up") decide("up", { dy: Math.min(0, s.dy), vy: v.y });
+    else if (dir) decide(dir, { dx: s.dx, vx: v.x, tilt: tiltFor(s.dx, s.w, s.low) });
     else { setCard(0, 0, 0, 320, "cubic-bezier(0.22, 1, 0.36, 1)"); paint(0, 0); }
   };
   const cancel = (e) => {
@@ -196,6 +212,7 @@ export default function QuickSort({ onClose }) {
               style={{ transform: `translate(${zoom.tx}px, ${zoom.ty}px) scale(${zoom.scale})` }} />
             <span className="qsStamp like" aria-hidden="true"><Icon name="heart" size={56} /></span>
             <span className="qsStamp trash" aria-hidden="true"><Icon name="trash" size={52} /></span>
+            <span className="qsStamp cover" aria-hidden="true"><Icon name="star" size={54} /></span>
           </div>
         )}
       </div>
@@ -206,10 +223,11 @@ export default function QuickSort({ onClose }) {
         <span className="qsCount" aria-live="polite">{deck ? `${left} left` : ""}</span>
       </header>
       <div className="qsFoot">
-        <p className="hint qsNote" role="status" aria-live="polite">{note || (top ? "Swipe right to approve, left to trash. Pinch to zoom." : "")}</p>
+        <p className="hint qsNote" role="status" aria-live="polite">{note || (top ? "Swipe right to approve, left to trash, up for Cover. Pinch to zoom." : "")}</p>
         <div className="qsRow" role="toolbar" aria-label="Sort this photo">
           <button type="button" className="qsBtn undo" onClick={undo} disabled={!done.length} aria-label="Undo the last one"><Icon name="undo" size={22} /></button>
           <button type="button" className="qsBtn trash" onClick={() => decide(-1)} disabled={!top} aria-label="Trash this photo"><Icon name="trash" size={26} /></button>
+          <button type="button" className="qsBtn cover" onClick={() => decide("up")} disabled={!top} aria-label="Put this photo in Cover"><Icon name="star" size={28} /></button>
           <button type="button" className="qsBtn like" onClick={() => decide(1)} disabled={!top} aria-label="Approve this photo"><Icon name="heart" size={30} /></button>
         </div>
       </div>

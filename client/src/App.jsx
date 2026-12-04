@@ -2398,7 +2398,7 @@ export default function App({ onScreen, onView } = {}) {
             <div className="emptyCover">{loadErrorBar}</div>
             ) : (
             <div className="emptyCover">
-              <p className="emptyTitle">{list === "queue" ? "Your queue is clear." : list === "approved" ? "No approved covers yet." : "Nothing passed yet."}</p>
+              <p className="emptyTitle">{list === "queue" ? "Your queue is clear." : list === "approved" ? "No approved covers yet." : list === "cover" ? "Nothing in Cover yet." : "Nothing passed yet."}</p>
               <p className="hint">Add photos, or ask your Muse to bring in your Drive photos. No connectors needed.</p>
               {list === "queue" && passedCount > 0 && ( /* 1.40.0: with the queue clear, Rewind is still one tap away */
                 <button type="button" className="secondaryBtn" onClick={rewind}><Icon name="undo" size={20} /> Bring back the last cover you rejected</button>

@@ -3,7 +3,7 @@
 // biking, sunset finds sunsets). Every word searched must be there. A number finds the cover with that number, with or
 // without zeros in front (003 finds 3), and a title with that number in it.
 
-const STATUS_ORDER = { queue: 0, approved: 1, rejected: 2 };
+const STATUS_ORDER = { queue: 0, approved: 1, cover: 1, rejected: 2 }; // Cover (part 97) ranks with Approved
 const stem = (w) => w.replace(/(ing|ed|es|s)$/, "").replace(/e$/, "");
 const wordsOf = (text) => String(text ?? "").toLowerCase().match(/[a-z0-9']+/g) || [];
 

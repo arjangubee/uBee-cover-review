@@ -7,7 +7,7 @@ import Icon from "./icons.jsx";
 // Pollen yet. Two folders, Post Drafts and Reel Drafts, each a window with a collage of the drafts inside. A folder
 // opens to its drafts, newest change first; a draft opens on the review screen, in Post or Reel.
 const FOLDERS = [["posts", "Post Drafts", "post"], ["reels", "Reel Drafts", "reel"]];
-const LIST_NAMES = { queue: "In queue", approved: "Approved" };
+const LIST_NAMES = { queue: "In queue", approved: "Approved", cover: "Cover" };
 
 function Collage({ drafts }) {
   const four = drafts.slice(0, 4);

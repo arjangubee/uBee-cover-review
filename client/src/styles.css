@@ -1270,6 +1270,7 @@ input[type="range"].glassRange::-moz-range-thumb { width: 26px; height: 26px; bo
   pointer-events: none; background: rgba(0, 0, 0, 0.45); }
 .qsStamp.like { left: 24px; color: var(--heart); }
 .qsStamp.trash { right: 24px; color: #fff; }
+.qsStamp.cover { top: calc(50% - 46px); left: calc(50% - 46px); color: #fff; } /* part 97: mid-card, in sight as the card goes up */
 .qsEmpty { position: relative; display: grid; gap: 6px; justify-items: center; text-align: center; padding: 24px; }
 /* The controls over the photo: a soft shade behind them for legibility, and quiet (0.7) until a finger is on them. */
 .qsHead { position: absolute; top: 0; left: 0; right: 0; z-index: 2; display: flex; align-items: center; justify-content: space-between;

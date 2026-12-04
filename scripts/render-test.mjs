@@ -27,7 +27,7 @@ import { LAYOUT_V, MARGIN_X, MARGIN_Y, REEL_SAFE, coverFrameAspect, editorialLay
 import { composePasses, driveLinkFor, pickScore, rankedPicks, symphonyPick, whyProblem } from "../client/src/reviewMath.js";
 import { searchCovers } from "../client/src/searchCovers.js";
 import { DEFAULT_EDIT, FULL, applyFilter, cleanEdit, dragCrop, dragLayer, fitRatio, isPlain, layerHeight, mirrorEdit, newLayer, rotateEdit, turnCrop, turned } from "../client/src/photoEdit.js";
-import { SWIPE, WHEEL, flyFor, progressFor, releaseFor, stampFor, tiltFor, velocityOf, wheelStep } from "../client/src/swipe.js";
+import { SWIPE, WHEEL, axisFor, flyFor, flyUpFor, progressFor, releaseFor, stampFor, tiltFor, velocityOf, wheelStep } from "../client/src/swipe.js";
 
 let failed = 0;
 function check(name, fn) {
@@ -1227,6 +1227,16 @@ check("v1.40 part79 Quick Sort's pinch: the point between the fingers stays put,
   assert(pinchTo(start, { x: -1, y: 10 }, { x: 1, y: 10 }).scale === 1 && pinchTo(start, { x: -900, y: 10 }, { x: 900, y: 10 }).scale === ZOOM_MAX, "from 1 to ZOOM_MAX");
   assert(JSON.stringify(clampPan({ scale: 2, tx: 500, ty: -500 }, 300, 400)) === JSON.stringify({ scale: 2, tx: 150, ty: -200 }), "it moves at most half its extra size");
   assert(JSON.stringify(clampPan({ scale: 1, tx: 40, ty: 40 }, 300, 400)) === JSON.stringify({ scale: 1, tx: 0, ty: 0 }), "at its own size it sits still");
+});
+
+check("v1.40 part97 Quick Sort's swipe up: a drag mostly upward is the Cover swipe, sent past a quarter of the card's height or with a flick (Arjang Dec 4)", () => {
+  assert(axisFor(4, -30) === "up" && axisFor(-12, -40) === "up", "mostly up is the Cover swipe");
+  assert(axisFor(30, -20) === "x" && axisFor(-30, 10) === "x" && axisFor(2, 30) === "x" && axisFor(0, 0) === "x", "sideways or down stays approve and trash");
+  // Up goes by the card's height as sideways goes by its width: -dy against releaseFor.
+  assert(releaseFor(130, 0, 500) === 1 && releaseFor(60, 0, 500) === 0 && releaseFor(40, 0.9, 500) === 1 && releaseFor(-130, 0, 500) === -1, "a quarter of the height, or a flick");
+  const f = flyUpFor({ dy: -150, vy: -2, w: 393, h: 760 });
+  assert(f.y <= -760 && f.x === 0 && f.tilt === 0 && f.ms >= 170 && f.ms <= 340, `it leaves past the top, straight: ${JSON.stringify(f)}`);
+  assert(flyUpFor({ dy: 0, vy: 0, w: 393, h: 760 }).ms === 340, "a tap on the button throws it at a quick throw's pace, within 340 ms");
 });
 
 check("v1.40 part78 layouts vary in size, column, alignment and justification (Arjang Nov 30; its letter spreading is gone since part 80)", () => {

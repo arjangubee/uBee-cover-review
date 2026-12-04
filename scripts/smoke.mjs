@@ -4489,6 +4489,28 @@ try {
       assert(warm.status === 409 && !warm.body.needShapes && /no other 3:4 photos/.test(warm.body.error), `warm, it only says there are none left: ${warm.status} ${JSON.stringify(warm.body).slice(0, 200)}`);
     });
   });
+  await check("v1.40 part97 Quick Sort's swipe up sends a photo to Cover, a list of its own beside Queue and Approved (Arjang Dec 4)", async () => {
+    await withCopy(4324, () => {}, async (c) => {
+      const at = "http://localhost:4324";
+      const f = new FormData();
+      for (const n of ["p97-a.png", "p97-b.png", "p97-c.png"]) f.append("photos", new Blob([pngSized(768, 1024)], { type: "image/png" }), n);
+      const [a, b, x] = (await (await fetch(`${at}/api/items/upload`, { method: "POST", body: f })).json()).created;
+      const r = await c.post(`/api/items/${a.id}/decide`, { decision: "cover" });
+      assert(r.item?.status === "cover" && r.item.decidedAt > 0, `it's a Cover now: ${JSON.stringify(r).slice(0, 200)}`);
+      const ids = async (status) => (await c.get(`/api/items?status=${status}`)).items.map((i) => i.id);
+      assert(!(await ids("queue")).includes(a.id) && JSON.stringify(await ids("cover")) === JSON.stringify([a.id]), "it leaves the queue for the Cover list");
+      const counts = (await c.get("/api/setup/status")).counts;
+      assert(counts.cover === 1 && counts.queue >= 2, `the tab's count: ${JSON.stringify(counts)}`);
+      // A Cover photo is kept for a cover of its own: it isn't drawn into another carousel.
+      const g = await c.post(`/api/items/${x.id}/slides/generate`, { count: 2, text: "" });
+      assert(g.added === 1 && g.item.slides.map((s) => s.fromItemId).join() === String(b.id), `Pick for me leaves it out: ${JSON.stringify({ added: g.added, from: g.item?.slides?.map((s) => s.fromItemId) })}`);
+      // Undo sends it back to the queue, and a decision it doesn't know says what it takes.
+      const back = await c.post(`/api/items/${a.id}/decide`, { decision: "queue" });
+      assert(back.item?.status === "queue" && !(await ids("cover")).length, "Undo puts it back in the queue");
+      const bad = await fetch(`${at}/api/items/${a.id}/decide`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision: "covers" }) });
+      assert(bad.status === 400 && /cover/.test((await bad.json()).error), "an unknown decision names cover among the ones it takes");
+    });
+  });
   await check("v1.40 part65 collage: a layer's photo comes from her upload or a queue cover, and the layers are kept with the edit (Arjang Nov 29 item 29)", async () => {
     const it = await newItem("collage65.png"), other = await newItem("collage65b.png");
     const f = new FormData(); f.append("photo", new Blob([PNG_1PX], { type: "image/png" }), "mine.png");

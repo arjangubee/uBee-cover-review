@@ -73,6 +73,22 @@ export function velocityOf(samples) {
 }
 
 /**
+ * Quick Sort's swipe up (1.40.0 part 97, Arjang Dec 4): which way a drag goes once it passes the slop. "up" when it's
+ * mostly upward, the Cover swipe; "x" otherwise (right approves, left trashes, and down stays with them). Up is sent
+ * like sideways, by the card's height: releaseFor(-dy, -vy, height) === 1.
+ */
+export function axisFor(dx, dy) {
+  return dy < 0 && Math.abs(dy) > Math.abs(dx) ? "up" : "x";
+}
+
+/** Where a card sent up goes and how fast: straight past the top, at the flick's own speed, in 170 to 340 ms. */
+export function flyUpFor({ dy = 0, vy = 0, h }) {
+  const y = -(h + 40);
+  const ms = Math.round(Math.min(340, Math.max(170, Math.abs(y - dy) / Math.max(Math.abs(vy), 1.6))));
+  return { x: 0, y, tilt: 0, ms };
+}
+
+/**
  * Where a sent card goes and how fast: past the edge with room for its tilt, turning a little further the way it was
  * turning, at the flick's own speed (never slower than a quick throw), in 170 to 340 ms.
  */

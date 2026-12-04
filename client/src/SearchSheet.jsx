@@ -3,7 +3,7 @@ import { api, post } from "./api.js";
 import { imageUrlFor } from "./CoverCanvas.jsx";
 import Icon from "./icons.jsx";
 
-const LIST_NAMES = { queue: "In queue", approved: "Approved", rejected: "Rejected" };
+const LIST_NAMES = { queue: "In queue", approved: "Approved", cover: "Cover", rejected: "Rejected" };
 const TAG_GROUPS = [["emotions", "Feelings"], ["things", "Things"], ["actions", "Actions"], ["quotes", "From quotes"], ["songs", "Artists"]];
 
 // Search covers (1.33.0, Arjang Nov 26): a word from the photo's description and the rest (wisteria, bike, sunset), or

@@ -45,7 +45,7 @@ const ARCHETYPES = [
   { id: "hero", weight: 0.14, width: [0.72, 0.95], wpl: [2, 5], cover: [0.28, 0.5] },
   { id: "tower", weight: 0.08, width: [0.3, 0.48], wpl: [1.5, 2.6], cover: [0.14, 0.32], minWords: 6 },
   { id: "stack", weight: 0.1, width: [0.5, 0.8], wpl: [1.3, 3.6], cover: [0.16, 0.4], minWords: 3 },
-  { id: "justify", weight: 0.1, align: "justify", width: [0.5, 0.8], wpl: [1.8, 4], cover: [0.16, 0.38], minWords: 4 },
+  { id: "block", weight: 0.1, width: [0.5, 0.8], wpl: [1.8, 4], cover: [0.16, 0.38], minWords: 4 }, // part 96: was "justify"
   { id: "caption", weight: 0.12, width: [0.6, 0.9], wpl: [3, 7], cover: [0.04, 0.12], small: true },
   { id: "note", weight: 0.14, width: [0.3, 0.55], wpl: [1.5, 4], cover: [0.03, 0.1], small: true },
   { id: "corner", weight: 0.1, width: [0.26, 0.44], wpl: [1.2, 3], cover: [0.05, 0.14], minWords: 3, small: true },
@@ -57,10 +57,15 @@ const ROWS = [
   { id: "top", weight: 0.28, at: 0 }, { id: "upper", weight: 0.12, at: 1 / 3 }, { id: "middle", weight: 0.16, at: 1 / 2 },
   { id: "lower", weight: 0.12, at: 2 / 3 }, { id: "bottom", weight: 0.32, at: 1 },
 ];
-const SIDES = [{ id: "left", weight: 0.4 }, { id: "center", weight: 0.42 }, { id: "right", weight: 0.18 }];
-/** The archetype ids and how often each is drawn, the rows and the sides, for the tests. */
+// Part 96 (Arjang Dec 4): the alignment is its own draw, and justified comes up as often as left, right and center (it
+// was one shape in ten). The side follows it: flush to the left or right margin, or on the center axis. A justified
+// block spans the photo from margin to margin, so its edges are the frame's; it narrows only to fit the height.
+// Justifying needs words to spread, so under JUSTIFY_MIN_WORDS words the draw is left, right or center.
+const ALIGNMENTS = [{ id: "left", weight: 1 }, { id: "center", weight: 1 }, { id: "right", weight: 1 }, { id: "justify", weight: 1 }];
+const JUSTIFY_MIN_WORDS = 4;
+/** The archetype ids and how often each is drawn, the rows and the alignments, for the tests. */
 export const ARCHETYPE_WEIGHTS = Object.fromEntries(ARCHETYPES.map((a) => [a.id, a.weight]));
-export const PLACEMENTS = { rows: ROWS.map((r) => r.id), sides: SIDES.map((x) => x.id) };
+export const PLACEMENTS = { rows: ROWS.map((r) => r.id), sides: ALIGNMENTS.map((x) => x.id) };
 const pick = (list, r) => {
   const total = list.reduce((t, x) => t + x.weight, 0);
   let at = r * total;
@@ -120,14 +125,19 @@ export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { 
   const iw = I.right - I.left, ih = I.bottom - I.top, area = (P.right - P.left) * (P.bottom - P.top);
   const fits = ARCHETYPES.filter((a) => !a.minWords || words.length >= a.minWords);
   const type = pick(fits, rand());
-  const width = iw * between(rand(), type.width);
+  const widthDraw = rand();
   const target = between(rand(), type.cover);
   // Text height (the vertical stretch, 30 is none) is drawn from 30 to 40 (1.40.0 part 59, Arjang Nov 29 item 15), and the
   // block's height counts it, so a taller stretch still keeps inside the margins.
   const drawn = Math.round(30 + rand() * 10); // drawn even when kept, so a seeded layout's other draws stay the same
   const heightScale = Number(keep) > 0 ? Number(keep) : drawn, sy = heightScale / 30;
   const row = pick(type.small ? ROWS.map((r) => (r.at > 0 && r.at < 1 ? { ...r, weight: r.weight * 0.5 } : r)) : ROWS, rand());
-  const side = pick(SIDES, rand());
+  // The alignment (part 96), drawn even when kept. A kept alignment (the Alignment lock) picks the side it reads from.
+  const drawnAlign = pick(words.length >= JUSTIFY_MIN_WORDS ? ALIGNMENTS : ALIGNMENTS.slice(0, 3), rand()).id;
+  const textAlign = keptAlign || drawnAlign;
+  const justified = textAlign === "justify";
+  const sideId = ["left", "right"].includes(textAlign) ? textAlign : "center";
+  const width = justified ? iw : iw * between(widthDraw, type.width); // justified: the frame's width, margin to margin
   const ref = 100, m = measureAt(ref);
   const text = words.join(" ");
   const keptAt = at && Number.isFinite(Number(at.h)) && Number.isFinite(Number(at.v)) ? { x: (Number(at.h) / 100) * W, y: (Number(at.v) / 100) * H } : null;
@@ -158,7 +168,10 @@ export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { 
       const blockW = (widest * px) / ref;
       const wpl = words.length / rows.length;
       const cover = (blockW * blockH) / area;
-      const inRange = wpl >= type.wpl[0] - 1e-9 && wpl <= type.wpl[1] + 1e-9;
+      // A justified line spreads its slack over its gaps, so it holds three words or more (part 96): two words leave one
+      // wide hole.
+      const [wLo, wHi] = justified ? [3, Math.max(7, type.wpl[1])] : type.wpl;
+      const inRange = wpl >= wLo - 1e-9 && wpl <= wHi + 1e-9;
       // Off the target coverage, outside the words per line, a column narrowed to fit the height, text too small to read,
       // or (a kept place) past the margins around that place.
       const over = keptAt ? Math.max(0, I.left - (keptAt.x - blockW / 2), keptAt.x + blockW / 2 - I.right, I.top - (keptAt.y - blockH / 2), keptAt.y + blockH / 2 - I.bottom) : 0;
@@ -172,9 +185,7 @@ export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { 
   const fontSize = round1(best.px / 0.55);
   const k = (fontSize * 0.55) / best.px;
   const bw = best.blockW * k, bh = best.blockH * k;
-  // The side: flush to the left or right margin, or on the center axis. A kept alignment picks the side it reads from.
-  const sideId = ["left", "right", "center"].includes(keptAlign) ? keptAlign : side.id;
-  const textAlign = keptAlign || type.align || sideId;
+  // The side (sideId, drawn with the alignment): flush to the left or right margin, or on the center axis.
   let h, v;
   if (keptAt) { h = round1(Number(at.h)); v = round1(Number(at.v)); } else {
     const cx = sideId === "left" ? I.left + bw / 2 : sideId === "right" ? I.right - bw / 2 : (I.left + I.right) / 2;
@@ -188,7 +199,8 @@ export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { 
     lineCount: best.n,
     horizontalPosition: h,
     verticalPosition: v,
-    textWidth: Math.min(100, Math.max(20, Math.round((bw / W) * 100))),
+    // A justified block draws exactly this wide, so it rounds down to a tenth and stays inside the margins (part 96).
+    textWidth: Math.min(100, Math.max(20, justified ? Math.floor((bw / W) * 1000 + 1e-6) / 10 : Math.round((bw / W) * 100))),
     textHeight: Math.round(LEADING * 100),
     heightScale,
     widthScale: 30,

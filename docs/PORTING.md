@@ -126,6 +126,14 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### Justify as often as left, right and center, at the frame's width (part 96, Arjang Dec 4)
+
+| Piece | What a port needs |
+| --- | --- |
+| The layout (`client/src/editorialLayout.js`) | The alignment is its own draw: left, center, right and justify, a quarter each, with justify only from 4 words (`ALIGNMENTS`, `JUSTIFY_MIN_WORDS`). The old justify shape (one cover in ten) is a plain `block` shape now. The side follows the alignment: left and right sit flush to their margin, center and justify on the axis. A justified block's column is the whole inner width (margin to margin; on a 9:16 photo, the Reels safe zone), so its edges are the frame's, and it narrows only to fit the height. Its `textWidth` rounds down to a whole percent, so it never draws past a margin. Locks: a kept alignment still wins (a kept justify spreads the same way), a kept place or width still sets the column (part 87), and a kept size keeps its own width. The random draws keep their order, with the alignment where the side was. |
+| Where it shows | Every Randomize (its four paths call `editorialLayout` with `Math.random`) and the layout pass for covers that haven't been laid out yet (seeded by id). Covers already laid out keep theirs: `LAYOUT_PASS` stays 3, so the queue's look (part 86's grid look too) doesn't change under her. |
+| Tests | Render: part96 (the odds over 1,200 layouts, three-word quotes never justified, justified blocks margin to margin and inside the margins). No server change, field or action. |
+
 ### Pick for me: the shapes it needs, a few at a time (part 95, call 91)
 
 Why: part 89's Pick for me (the old Generate) reads the shape of every queue and approved photo before it answers. Where a

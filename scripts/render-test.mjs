@@ -1173,6 +1173,53 @@ check("v1.40 part87 a kept place keeps its width: with Placement locked, Randomi
   }
 });
 
+check("v1.40 part96 Randomize and a cover's own layout justify as often as left, right and center (Arjang Dec 4)", () => {
+  const m = (px) => (t) => t.length * px * 0.5;
+  const quotes = ["Anything you lose by being real is fake", "the quiet hours are where the work gets done and nobody claps", "be soft with yourself today"];
+  const n = { left: 0, center: 0, right: 0, justify: 0 };
+  let total = 0;
+  for (const a of [3 / 4, 4 / 5, 1, 9 / 16]) {
+    for (const q of quotes) {
+      for (let seed = 1; seed <= 100; seed++) { n[editorialLayout(q, a, m, seededRand(seed * 17 + q.length)).textAlign] += 1; total += 1; }
+    }
+  }
+  for (const [k, v] of Object.entries(n)) assert(v / total > 0.2 && v / total < 0.3, `${k} about a quarter of the time: ${JSON.stringify(n)} of ${total}`);
+  // Justifying needs words to spread: under 4 words it's left, right or center, a third each.
+  const short = { left: 0, center: 0, right: 0, justify: 0 };
+  for (let seed = 1; seed <= 300; seed++) short[editorialLayout("be soft today", 4 / 5, m, seededRand(seed)).textAlign] += 1;
+  assert(short.justify === 0 && ["left", "center", "right"].every((k) => short[k] > 70), `three words: ${JSON.stringify(short)}`);
+});
+
+check("v1.40 part96 a justified block spans the frame from margin to margin, narrowing only to fit (Arjang Dec 4)", () => {
+  const m = (px) => (t) => t.length * px * 0.5;
+  const quotes = ["Anything you lose by being real is fake", "the quiet hours are where the work gets done and nobody claps", "be soft with yourself today"];
+  let full = 0, total = 0, roomy = 0;
+  for (const a of [3 / 4, 4 / 5, 1, 9 / 16]) {
+    for (const q of quotes) {
+      for (let seed = 1; seed <= 120; seed++) {
+        const f = editorialLayout(q, a, m, seededRand(seed * 31 + q.length));
+        if (f.textAlign !== "justify") continue;
+        // Lines of three words or more, so each line's stretch spreads over two gaps or more, not one wide hole.
+        if (q.split(" ").length / f.lineCount >= 3 - 1e-9) roomy += 1;
+        const W = PREVIEW_WIDTH, H = W / a;
+        const { inner } = textArea(W, H);
+        const b = coverLayout({ quote: q, ...f }, W, H, m).bounds;
+        const e = 0.6;
+        assert(b.left >= inner.left - e && b.right <= inner.right + e && b.top >= inner.top - e && b.bottom <= inner.bottom + e, `inside the margins: ${JSON.stringify(b)} vs ${JSON.stringify(inner)}`);
+        total += 1;
+        if (b.left - inner.left < W * 0.002 && inner.right - b.right < W * 0.002) full += 1; // within the tenth of a percent textWidth keeps to
+      }
+    }
+  }
+  assert(total > 100 && full / total > 0.9, `justified blocks span margin to margin: ${full} of ${total}`);
+  assert(roomy / total > 0.9, `justified lines hold three words or more: ${roomy} of ${total}`);
+  // A kept alignment of justify spreads the same way.
+  const kept = editorialLayout("be soft with yourself today", 4 / 5, m, seededRand(5), { align: "justify" });
+  const kb = coverLayout({ quote: "be soft with yourself today", ...kept }, PREVIEW_WIDTH, PREVIEW_WIDTH * 1.25, m).bounds;
+  const ki = textArea(PREVIEW_WIDTH, PREVIEW_WIDTH * 1.25).inner;
+  assert(kept.textAlign === "justify" && kb.left - ki.left < 3 && ki.right - kb.right < 3, `a kept justify spans it too: ${JSON.stringify(kb)} vs ${JSON.stringify(ki)}`);
+});
+
 check("v1.40 part79 Quick Sort's pinch: the point between the fingers stays put, and a zoomed photo can't slide off (Arjang Nov 30)", () => {
   const start = { a: { x: -30, y: 10 }, b: { x: 30, y: 10 }, scale: 1, tx: 0, ty: 0 };
   const z = pinchTo(start, { x: -60, y: 10 }, { x: 60, y: 10 });

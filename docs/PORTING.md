@@ -126,6 +126,14 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### On photos so tall that the grid's tile cuts into their margins, a cover's text keeps inside it too (part 100, call 103)
+
+| Piece | What a port needs |
+| --- | --- |
+| The layout (`client/src/editorialLayout.js`) | With `tile: true`, a frame narrower than 4:5 whose top and bottom the tile cuts by more than the 5% margin (`(1 - aspect / TILE) / 2 > MARGIN_Y`: 2:3, 9:16, anything under about 0.72) gets the tile's band down: the middle `aspect / TILE` of its height at full width, which is what the Queue grid's tile shows (`TileCover`). The block keeps inside both the band's margins (5% of the band's height) and the photo's own area, so a 9:16 keeps the Reels safe zone: from 18.4% down (the tile's 14.8% plus its margin) to the safe zone's 72.9%. Its rows (top, thirds, middle, bottom) and how much it covers are the band's. The inner area is now the photo's own and the band's, intersected, which gives part 98's band unchanged across. A 3:4 or 4:5 frame is cut less than its margin, so nothing changes there. Locks as in part 98: a kept place and width (Placement) win, on the whole photo. |
+| Where it shows | Where part 98's does: `tile: true` already goes to every layout of the cover's own text. No change in `App.jsx`. Covers already laid out keep their text where it is. |
+| Tests | Render: part100 (inside the tile's height at 2:3, 0.6 and 9:16, with the Reels safe zone; no change at 3:4 and 0.78; locks), and part98's no-change check now covers 4:5 and 3:4. Browser kit `cr-checks/part100/check100.py`: first layouts on 9:16, 2:3 and 3:4, 12 Randomize taps and the editor's Randomize on a 9:16 cover. No server change, field or action. |
+
 ### The voice endpoint gets a second try, and a retest (part 99, call 102)
 
 | Piece | What a port needs |

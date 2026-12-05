@@ -1262,8 +1262,8 @@ check("v1.40 part98 on a photo wider than the grid's 4:5 tile, a cover's text ke
   }
   assert(just > 40 && full / just > 0.9, `a justified block spans the tile from margin to margin: ${full} of ${just}`);
   assert(outside > total * 0.3, `without the tile, text uses the whole photo: ${outside} of ${total}`);
-  // A photo 4:5 or narrower already fits the tile across, so nothing changes on it.
-  for (const a of [4 / 5, 3 / 4, 2 / 3, 9 / 16]) {
+  // A photo 4:5 or narrower already fits the tile across, so nothing changes on it here (a taller one: part 100).
+  for (const a of [4 / 5, 3 / 4]) {
     for (let seed = 1; seed <= 20; seed++) {
       const q = quotes[seed % quotes.length];
       assert(JSON.stringify(editorialLayout(q, a, m, seededRand(seed), { tile: true })) === JSON.stringify(editorialLayout(q, a, m, seededRand(seed))), `no change at ${a.toFixed(2)}`);
@@ -1283,6 +1283,47 @@ check("v1.40 part98 on a photo wider than the grid's 4:5 tile, a cover's text ke
   const kj = editorialLayout(quotes[2], 1, m, seededRand(5), { align: "justify", tile: true });
   const kb = coverLayout({ quote: quotes[2], ...kj }, PREVIEW_WIDTH, PREVIEW_WIDTH, m).bounds;
   assert(kj.textAlign === "justify" && Math.abs(kb.left - band1.left) < 3 && Math.abs(band1.right - kb.right) < 3, `a kept justify spans the tile: ${JSON.stringify(kb)} vs ${JSON.stringify(band1)}`);
+});
+
+check("v1.40 part100 on a photo so tall that the grid's 4:5 tile cuts into its margins, a cover's text keeps inside the tile's height (call 103)", () => {
+  const m = (px) => (t) => t.length * px * 0.5;
+  const quotes = ["Anything you lose by being real is fake", "the quiet hours are where the work gets done and nobody claps", "be soft with yourself today", "slow mornings"];
+  // The tile shows a tall photo's middle at full width, a / (4:5) of its height (TileCover).
+  const shown = (a) => { const H = PREVIEW_WIDTH / a, h = H * (a / (4 / 5)), top = (H - h) / 2; return { top, bottom: top + h, h }; };
+  let total = 0, cut = 0;
+  for (const a of [2 / 3, 0.6, 9 / 16]) {
+    const W = PREVIEW_WIDTH, H = W / a, t = shown(a), { inner } = textArea(W, H);
+    const band = { top: t.top + MARGIN_Y * t.h, bottom: t.bottom - MARGIN_Y * t.h }; // the tile's own margins
+    for (const q of quotes) {
+      for (let seed = 1; seed <= 60; seed++) {
+        const f = editorialLayout(q, a, m, seededRand(seed * 17 + q.length), { tile: true });
+        const b = coverLayout({ quote: q, ...f }, W, H, m).bounds;
+        const e = 0.6;
+        // Inside the tile's height, and still inside the photo's own margins (on 9:16, the Reels safe zone).
+        assert(b.top >= Math.max(band.top, inner.top) - e && b.bottom <= Math.min(band.bottom, inner.bottom) + e && b.left >= inner.left - e && b.right <= inner.right + e,
+          `inside the tile at ${a.toFixed(2)}: ${JSON.stringify(b)} vs ${JSON.stringify(band)} and ${JSON.stringify(inner)}`);
+        total += 1;
+        const free = coverLayout({ quote: q, ...editorialLayout(q, a, m, seededRand(seed * 17 + q.length)) }, W, H, m).bounds;
+        if (free.top < t.top || free.bottom > t.bottom) cut += 1;
+      }
+    }
+  }
+  assert(cut > total * 0.15, `without the tile, text against the top or bottom margin is cut: ${cut} of ${total}`);
+  // A photo the tile cuts less than its margins (3:4 loses 3.1% a side) keeps its layout, and its text is inside the tile.
+  for (const a of [3 / 4, 0.78]) {
+    const W = PREVIEW_WIDTH, H = W / a, t = shown(a);
+    for (let seed = 1; seed <= 30; seed++) {
+      const q = quotes[seed % quotes.length];
+      const f = editorialLayout(q, a, m, seededRand(seed), { tile: true });
+      assert(JSON.stringify(f) === JSON.stringify(editorialLayout(q, a, m, seededRand(seed))), `no change at ${a.toFixed(2)}`);
+      const b = coverLayout({ quote: q, ...f }, W, H, m).bounds;
+      assert(b.top >= t.top && b.bottom <= t.bottom, `inside the tile at ${a.toFixed(2)}: ${JSON.stringify(b)} vs ${JSON.stringify(t)}`);
+    }
+  }
+  // Locks win here too: a kept place and width is laid out on the whole photo.
+  const keeps = { at: { h: 50, v: 10 }, width: 60 };
+  assert(JSON.stringify(editorialLayout(quotes[0], 9 / 16, m, seededRand(3), { ...keeps, tile: true })) === JSON.stringify(editorialLayout(quotes[0], 9 / 16, m, seededRand(3), keeps)),
+    "a kept place and width stay her own");
 });
 
 check("v1.40 part97 Quick Sort's swipe up: a drag mostly upward is the Cover swipe, sent past a quarter of the card's height or with a flick (Arjang Dec 4)", () => {

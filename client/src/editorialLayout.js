@@ -18,7 +18,9 @@
 // - On a 9:16 photo, which turns into a Reel, the block keeps to the Reels safe zone so nothing on top of a Reel covers
 //   it. The safe zone is a guide for this layout and for snapping only. She can still drag text anywhere.
 // - On a photo wider than the Queue grid's 4:5 tile (part 98, call 101), a cover's own text keeps inside the tile, which
-//   shows the photo's middle at full height (TileCover). Like the safe zone, it guides this layout only.
+//   shows the photo's middle at full height (TileCover). On one so tall that the tile cuts into its margins (part 100,
+//   call 103), the tile shows its middle at full width, and the text keeps inside that too. Like the safe zone, it guides
+//   this layout only.
 import { PREVIEW_WIDTH, TALLEST, balanceLines, estimatedLineCount } from "./renderCover.js";
 
 /** The layout version these rules write. A box with layoutV 2 draws at its exact size, without the old fit and hold. */
@@ -122,15 +124,24 @@ export function textArea(w, h, photo = null) {
  * Every random number is drawn whatever is kept, so the other draws of a seeded layout stay the same.
  * tile: the text is the cover's own, which the Queue grid shows in its 4:5 tile (part 98, call 101). On a photo wider
  * than the tile, the block is laid out on the tile's band of the photo: inside its margins, a justified block spans it,
- * and how much it covers is of the band. A kept place and width (the Placement lock) win, on the whole photo as before.
+ * and how much it covers is of the band. On a photo so tall that the tile cuts into its margins (part 100, call 103),
+ * the same down: inside the band's margins and the photo's own (the Reels safe zone on 9:16), on the band's rows. A kept
+ * place and width (the Placement lock) win, on the whole photo as before.
  */
 export function editorialLayout(quote, aspect, measureAt, rand = Math.random, { photo = null, heightScale: keep = null, size = null, at = null, align: keptAlign = null, width: keptWidth = null, tile = false } = {}) {
   const words = String(quote ?? "").split(/\s+/).filter(Boolean);
   if (!words.length) return null;
   const a = aspect || 0.8, W = PREVIEW_WIDTH, H = W / a;
   const placed = Boolean(at) || Number(keptWidth) > 0;
-  const band = tile && !photo && !placed && a > TILE ? { x: (1 - TILE / a) / 2, y: 0, w: TILE / a, h: 1 } : null;
-  const { photo: P, inner: I } = textArea(W, H, photo || band);
+  // The tile shows the middle across of a photo wider than it (part 98), and the middle down of one so tall that the tile
+  // cuts into its margins (part 100, call 103: 2:3 and 9:16; a 3:4 loses less than its margin). The block keeps inside
+  // both the tile's band and the photo's own area (on 9:16 the Reels safe zone), and its rows are the band's.
+  const band = !tile || photo || placed ? null : a > TILE ? { x: (1 - TILE / a) / 2, y: 0, w: TILE / a, h: 1 }
+    : (1 - a / TILE) / 2 > MARGIN_Y ? { x: 0, y: (1 - a / TILE) / 2, w: 1, h: a / TILE } : null;
+  const whole = textArea(W, H, photo), inBand = band ? textArea(W, H, band) : null;
+  const P = inBand ? inBand.photo : whole.photo;
+  const I = inBand ? { left: Math.max(whole.inner.left, inBand.inner.left), right: Math.min(whole.inner.right, inBand.inner.right),
+    top: Math.max(whole.inner.top, inBand.inner.top), bottom: Math.min(whole.inner.bottom, inBand.inner.bottom) } : whole.inner;
   const iw = I.right - I.left, ih = I.bottom - I.top, area = (P.right - P.left) * (P.bottom - P.top);
   const fits = ARCHETYPES.filter((a) => !a.minWords || words.length >= a.minWords);
   const type = pick(fits, rand());

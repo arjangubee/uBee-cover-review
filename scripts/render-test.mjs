@@ -1229,6 +1229,62 @@ check("v1.40 part79 Quick Sort's pinch: the point between the fingers stays put,
   assert(JSON.stringify(clampPan({ scale: 1, tx: 40, ty: 40 }, 300, 400)) === JSON.stringify({ scale: 1, tx: 0, ty: 0 }), "at its own size it sits still");
 });
 
+check("v1.40 part98 on a photo wider than the grid's 4:5 tile, a cover's text keeps inside the tile, and a justified block spans it (call 101)", () => {
+  const m = (px) => (t) => t.length * px * 0.5;
+  const quotes = ["Anything you lose by being real is fake", "the quiet hours are where the work gets done and nobody claps", "be soft with yourself today", "slow mornings"];
+  // The tile shows the photo's middle 4:5 band at full height (TileCover). Text keeps the editorial margins inside it.
+  const bandOf = (a) => {
+    const W = PREVIEW_WIDTH, w = W * ((4 / 5) / a), left = (W - w) / 2;
+    return { left: left + MARGIN_X * w, right: left + w - MARGIN_X * w };
+  };
+  let total = 0, just = 0, full = 0, outside = 0;
+  for (const a of [1, 4 / 3, 3 / 2, 16 / 9, 1.91]) {
+    const W = PREVIEW_WIDTH, H = W / a, band = bandOf(a), { inner } = textArea(W, H);
+    for (const q of quotes) {
+      for (let seed = 1; seed <= 60; seed++) {
+        const f = editorialLayout(q, a, m, seededRand(seed * 13 + q.length), { tile: true });
+        const b = coverLayout({ quote: q, ...f }, W, H, m).bounds;
+        const e = 0.6;
+        assert(b.left >= band.left - e && b.right <= band.right + e && b.top >= inner.top - e && b.bottom <= inner.bottom + e,
+          `inside the tile at ${a.toFixed(2)}: ${JSON.stringify(b)} vs ${JSON.stringify(band)}`);
+        total += 1;
+        if (f.textAlign === "justify") {
+          just += 1;
+          if (b.left - band.left < W * 0.002 && band.right - b.right < W * 0.002) full += 1; // within textWidth's tenth of a percent
+        }
+        // Without the tile (a carousel photo, or a Reel's own text) the same draws keep the whole photo's margins.
+        const free = editorialLayout(q, a, m, seededRand(seed * 13 + q.length));
+        assert(free.textAlign === f.textAlign && free.heightScale === f.heightScale, "the same draws either way");
+        const fb = coverLayout({ quote: q, ...free }, W, H, m).bounds;
+        if (fb.left < band.left - 1 || fb.right > band.right + 1) outside += 1;
+      }
+    }
+  }
+  assert(just > 40 && full / just > 0.9, `a justified block spans the tile from margin to margin: ${full} of ${just}`);
+  assert(outside > total * 0.3, `without the tile, text uses the whole photo: ${outside} of ${total}`);
+  // A photo 4:5 or narrower already fits the tile across, so nothing changes on it.
+  for (const a of [4 / 5, 3 / 4, 2 / 3, 9 / 16]) {
+    for (let seed = 1; seed <= 20; seed++) {
+      const q = quotes[seed % quotes.length];
+      assert(JSON.stringify(editorialLayout(q, a, m, seededRand(seed), { tile: true })) === JSON.stringify(editorialLayout(q, a, m, seededRand(seed))), `no change at ${a.toFixed(2)}`);
+    }
+  }
+  // Locks win: a kept place and width (the Placement lock) is laid out on the whole photo, as before.
+  const keeps = { at: { h: 20, v: 70 }, width: 30 };
+  assert(JSON.stringify(editorialLayout(quotes[0], 1, m, seededRand(3), { ...keeps, tile: true })) === JSON.stringify(editorialLayout(quotes[0], 1, m, seededRand(3), keeps)),
+    "a kept place and width stay her own");
+  // A kept size small enough for the tile lands inside it; a kept alignment of justify spans it.
+  const band1 = bandOf(1);
+  for (let seed = 1; seed <= 20; seed++) {
+    const s = editorialLayout(quotes[0], 1, m, seededRand(seed), { size: { fontSize: 30, lineCount: 3 }, tile: true });
+    const sb = coverLayout({ quote: quotes[0], ...s }, PREVIEW_WIDTH, PREVIEW_WIDTH, m).bounds;
+    assert(sb.left >= band1.left - 0.6 && sb.right <= band1.right + 0.6, `a kept size sits inside the tile: ${JSON.stringify(sb)} vs ${JSON.stringify(band1)}`);
+  }
+  const kj = editorialLayout(quotes[2], 1, m, seededRand(5), { align: "justify", tile: true });
+  const kb = coverLayout({ quote: quotes[2], ...kj }, PREVIEW_WIDTH, PREVIEW_WIDTH, m).bounds;
+  assert(kj.textAlign === "justify" && Math.abs(kb.left - band1.left) < 3 && Math.abs(band1.right - kb.right) < 3, `a kept justify spans the tile: ${JSON.stringify(kb)} vs ${JSON.stringify(band1)}`);
+});
+
 check("v1.40 part97 Quick Sort's swipe up: a drag mostly upward is the Cover swipe, sent past a quarter of the card's height or with a flick (Arjang Dec 4)", () => {
   assert(axisFor(4, -30) === "up" && axisFor(-12, -40) === "up", "mostly up is the Cover swipe");
   assert(axisFor(30, -20) === "x" && axisFor(-30, 10) === "x" && axisFor(2, 30) === "x" && axisFor(0, 0) === "x", "sideways or down stays approve and trash");

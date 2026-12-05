@@ -294,7 +294,7 @@ export default function App({ onScreen, onView } = {}) {
         if (!fonts.has(`${w.textFont}:${w.fontWeight}`)) { fonts.add(`${w.textFont}:${w.fontWeight}`); await ensureFonts({ ...box, showQuote: true }).catch(() => {}); }
         const measure = canvasMeasureAt(box) || ((px) => (t) => t.length * px * 0.5);
         const rand = seededRand(w.id);
-        const fields = editorialLayout(w.quote, coverFrameAspect(w.aspect, w.carousel), measure, rand);
+        const fields = editorialLayout(w.quote, coverFrameAspect(w.aspect, w.carousel), measure, rand, { tile: true }); // part 98: inside the grid's tile
         if (!fields) continue;
         if (!w.textColorSet && String(w.textColor).toUpperCase() === "#000000") fields.textColor = START_COLORS[Math.floor(rand() * START_COLORS.length)];
         layouts.push({ id: w.id, fields });
@@ -1256,7 +1256,8 @@ export default function App({ onScreen, onView } = {}) {
     const chosen = drawLook(box); // part 87: the new font and weight first, so the layout is measured in them
     const measure = await measureIn(effectiveStyle(withLook({ ...src, ...chosen }, look)));
     const aspect = coverFrameAspect(img.naturalWidth / img.naturalHeight, hasCarousel(c));
-    const laid = editorialLayout(src.quote || "", aspect, measure, Math.random, keepsFor(box));
+    // Part 98 (call 101): the cover's text keeps inside the grid's 4:5 tile. A Reel's own text isn't in the grid.
+    const laid = editorialLayout(src.quote || "", aspect, measure, Math.random, { ...keepsFor(box), tile: !own });
     if (!laid) { say("This cover has no quote to randomize."); return; }
     const patch = withLocks(laid, box, locks, chosen); // part 68: her locks
     if (!colorLock) patch.textColor = randomTextColor(Math.random, await photoTone(imageUrlFor(c), box).catch(() => null));
@@ -1967,7 +1968,9 @@ export default function App({ onScreen, onView } = {}) {
       toneUrl = sl.mediaUrl;
     }
     const measure = await measureIn({ ...box, quote: String(text || "") }); // part 87: in the font it draws in, once loaded
-    return { laid: editorialLayout(String(text || ""), aspect, measure, Math.random, { ...keeps, photo }), toneUrl }; // keeps: keepsFor (part 80)
+    // Part 98: text on the cover itself keeps inside the grid's tile; a carousel photo's or a Reel's own text isn't in the grid.
+    const tile = (slideAt === null || slideAt === undefined) && draftTarget.current !== "reel";
+    return { laid: editorialLayout(String(text || ""), aspect, measure, Math.random, { ...keeps, photo, tile }), toneUrl }; // keeps: keepsFor (part 80)
   }
   const randomizeDraft = () => attempt(async () => {
     if (!draft) return;

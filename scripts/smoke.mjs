@@ -73,12 +73,17 @@ const hiveServer = http.createServer(async (req, res) => {
     hive.uploadTypes[decodeURIComponent(url.pathname.slice(8))] = req.headers["content-type"];
     return send(200, { Key: url.pathname.slice(8) });
   }
-  if (req.method === "POST" && url.pathname === "/functions/v1/damiana-voice") { // 1.40.0 part 23
+  if (req.method === "POST" && /^\/functions\/v1\/[a-z-]*voice$/.test(url.pathname)) { // 1.40.0 part 23 (part 99: any name ending in voice)
     const key = String(req.headers["x-voice-key"] || "");
     if (!hive.voiceKeyHash || createHash("sha256").update(key).digest("hex") !== hive.voiceKeyHash) return send(401, { error: "bad key" });
     hive.voiceCalls += 1;
     hive.lastVoice = JSON.parse(raw.toString() || "{}");
     if (hive.lastVoice.action === "feedback") { hive.voiceCalls -= 1; (hive.voiceFeedback ||= []).push(hive.lastVoice); return send(200, { ok: true }); }
+    // Part 99: answers to play in order (fail, empty, slow past the timeout, ok), then the usual one.
+    const step = (hive.voiceScript || []).shift();
+    if (step === "fail") return send(502, { error: "use your fallback" });
+    if (step === "empty") return send(200, { bubbles: [], text: "", ms: 5 });
+    if (step === "slow") { await wait(1500); return send(200, { bubbles: ["too late"], text: "too late", ms: 1500 }); }
     if (hive.voiceFail) return send(502, { error: "use your fallback" });
     return send(200, { bubbles: ["heyy", "what u up to"], text: "heyy what u up to", version: "damiana-voice 1", ms: 5 });
   }
@@ -4510,6 +4515,79 @@ try {
       const bad = await fetch(`${at}/api/items/${a.id}/decide`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decision: "covers" }) });
       assert(bad.status === 400 && /cover/.test((await bad.json()).error), "an unknown decision names cover among the ones it takes");
     });
+  });
+  await check("v1.40 part99 Chats: the voice endpoint gets a second try; two failures stamp a DM for her Muse, an empty answer doesn't, and voiceretest asks again (call 102)", async () => {
+    await withCopy(4325, () => {}, async (c) => {
+      const at = "http://localhost:4325";
+      const on = await c.post("/api/connectors/voice", { url: `${hiveBase}/functions/v1/test-voice` });
+      hive.voiceKeyHash = on.key_sha256;
+      const thread = [{ from: "them", kind: "text", text: "hiii", at: new Date(Date.now() - 600000).toISOString() },
+        { from: "them", kind: "text", text: "you around tonight?", at: new Date(Date.now() - 300000).toISOString() }];
+      let n = 0;
+      const chat = async () => { n += 1; return (await c.post("/api/dm/importitem", { kind: "dm", sender: `fan.r${n}`, incoming_text: "you around tonight?", thread_id: `r99-${n}`, thread_messages: thread })).id; };
+      const row = (id) => JSON.parse(readFileSync(join(c.dir, "db.json"), "utf8")).dmItems.find((r) => r.id === id);
+      const muse = async (id) => (await c.post("/api/dm/draftswanted")).items.some((i) => i.id === id);
+      const stats = async () => (await c.post("/api/dm/getsync")).voice;
+      // Plays the endpoint's answers, then waits until it drafted the DM or her Muse has it. Answers how often it was asked.
+      const settle = async (id, script, start) => {
+        hive.voiceScript = [...script];
+        const calls = hive.voiceCalls;
+        await start();
+        for (let i = 0; i < 80; i++) { await wait(100); if (!row(id).draftWanted || await muse(id)) break; }
+        await wait(150);
+        return hive.voiceCalls - calls;
+      };
+      const ask = (id, script) => settle(id, script, () => c.post("/api/dm/generatedraft", { id, mode: "dm" }));
+      // A failure, a timeout or an empty answer gets one more try, and the second answer is her draft.
+      for (const first of ["fail", "slow", "empty"]) {
+        const id = await chat();
+        const asked = await ask(id, [first, "ok"]);
+        const r = row(id);
+        assert(asked === 2 && !r.draftWanted && r.draftEngine && r.draftText === "heyy\nwhat u up to", `after ${first}, the retry drafts it: ${JSON.stringify({ asked, w: r.draftWanted, e: r.draftEngine })}`);
+      }
+      assert((await stats()).fell_back === 0, "a retry that drafts it isn't a fallback");
+      // Two failures: her Muse has it, stamped, and the next fills leave it with her.
+      const two = await chat();
+      assert(await ask(two, ["fail", "fail"]) === 2 && await muse(two), "two failures hand it to her Muse");
+      let w = row(two).draftWanted;
+      assert(w.voiceFailedAt > 0 && !w.voiceEmptyAt, `stamped: ${JSON.stringify(w)}`);
+      const st = await stats();
+      assert(st.fell_back === 1 && /502|fallback/.test(st.last_error), `counted once: ${JSON.stringify(st)}`);
+      const before = hive.voiceCalls;
+      await c.post("/api/dm/listitems", { filter: "all" });
+      await wait(400);
+      assert(hive.voiceCalls === before, "a DM handed to her Muse isn't asked again");
+      // voiceretest clears the stamp, and the endpoint drafts it.
+      assert(await settle(two, ["ok"], async () => {
+        const t = await c.post("/api/dm/voiceretest", { id: two });
+        assert(t.asked === true, `the retest asks: ${JSON.stringify(t)}`);
+      }) === 1, "asked once more");
+      assert(!row(two).draftWanted && Boolean(row(two).draftEngine), "the retest drafts it");
+      // An empty answer twice, or a failure then an empty one: the endpoint answered, so her Muse takes it without the stamp.
+      for (const script of [["empty", "empty"], ["fail", "empty"]]) {
+        const id = await chat();
+        assert(await ask(id, script) === 2 && await muse(id), `${script} hands it to her Muse`);
+        w = row(id).draftWanted;
+        assert(!w.voiceFailedAt && w.voiceEmptyAt > 0, `not stamped after ${script}: ${JSON.stringify(w)}`);
+        assert(await settle(id, ["ok"], () => c.post("/api/dm/voiceretest", { id })) === 1 && !row(id).draftWanted, `a retest drafts it after ${script}`);
+      }
+      // What a retest won't do: a DM with no draft wanted, a comment, or with no endpoint connected.
+      const refused = async (body, why) => {
+        const res = await fetch(`${at}/api/dm/voiceretest`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        assert(res.status === 409, `${why}: ${res.status}`);
+      };
+      await refused({ id: two }, "nothing is waiting");
+      const cm = await c.post("/api/dm/importitem", { kind: "comment", source: "live", comment_id: "c-99", sender: "fan.c", incoming_text: "so cute", media_id: "m-99",
+        media_permalink: "https://www.instagram.com/p/v99/", media_preview_url: "https://example.com/v.jpg", needs_reply: true });
+      await c.post("/api/dm/generatedraft", { id: cm.id, mode: "listening" });
+      await refused({ id: cm.id }, "a comment stays with her Muse");
+      const last = await chat();
+      await ask(last, ["fail", "fail"]);
+      await fetch(`${at}/api/connectors/voice`, { method: "DELETE" });
+      await refused({ id: last }, "no endpoint connected");
+    }, { COVER_REVIEW_VOICE_ORIGINS: hiveBase, COVER_REVIEW_VOICE_TIMEOUT_MS: "400" });
+    hive.voiceKeyHash = null;
+    hive.voiceScript = [];
   });
   await check("v1.40 part65 collage: a layer's photo comes from her upload or a queue cover, and the layers are kept with the edit (Arjang Nov 29 item 29)", async () => {
     const it = await newItem("collage65.png"), other = await newItem("collage65b.png");

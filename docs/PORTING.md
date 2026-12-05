@@ -126,6 +126,15 @@ to normal. Under the photo, a row of quiet pills: Download photo (the photo alon
 photo's own file, or the cover's photo; through the share sheet on a phone, as part 27), and Reset zoom while zoomed.
 The magnifier stays open and zoomed after a download. The photo leaves 64 px at the bottom for the row.
 
+### The voice endpoint gets a second try, and a retest (part 99, call 102)
+
+| Piece | What a port needs |
+| --- | --- |
+| The fill (`server/voice.js`) | A DM the endpoint brings no draft for gets one more try right away (`TRIES` 2): a failure (an error status, a network error, or no answer in `TIMEOUT_MS`) or an empty answer (`askEndpoint` throws it marked `empty`). Before the second try its `voiceAt` is renewed, so it stays held from her Muse while that runs. A draft from either try is saved as before. With none after both, her Muse takes it: two failures stamp the want's `voiceFailedAt`, and when either answer was empty (the endpoint answered with no safe draft, Echo #2731) it gets `voiceEmptyAt` instead, which isn't a failure. `wantsVoice` and `heldForVoice` treat both as handed over (`handedOver`). `fellBack` counts once per DM handed over, `lastError` is the latest try's. |
+| The retest | `retestVoice(r)` clears `voiceFailedAt`, `voiceEmptyAt` and `voiceAt` on a want that was handed over, so the next fill sends it to the endpoint for the same draft she asked for, and answers whether the endpoint drafts it now. The DM action `voiceretest { id }` answers `{ asked }` and runs the fill. It answers 409 for a comment, with no endpoint connected, or when nothing is waiting for a draft (it never makes a new ask). A want in flight is left as it is. |
+| In a space | The want gets one new field, `voiceEmptyAt`, beside `voiceFailedAt`. The fill's retry, the two marks and the retest action map one to one; a published retest action is what clears a row's stamp (Rose #2718). The endpoint's body is unchanged: no `select` yet (#2729). |
+| Tests | Smoke: part99 (a failure, a timeout and an empty answer each retried into a draft; two failures stamped and left with her Muse on the next fills; an empty answer twice, and a failure then an empty one, handed over unstamped; the retest drafting each; its three refusals). Part 23's fallback check passes as it was: its endpoint fails every time, so her Muse takes the DM after the second try. |
+
 ### On photos wider than 4:5, a cover's text keeps inside the grid's tile (part 98, call 101)
 
 | Piece | What a port needs |

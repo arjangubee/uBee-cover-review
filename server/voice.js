@@ -10,12 +10,17 @@
 // review like any other. Any failure, or 25
 // seconds with no answer, leaves the DM waiting, and her Muse drafts it as before. Comments and deterrence stay with her
 // Muse (Rune #1649: the engine is tuned on DMs).
+// Part 99 (call 102, Echo #2717 and #2731): a failure, a timeout or an empty answer gets one more try right away, and only
+// then does her Muse take the DM. Two failures stamp it (voiceFailedAt); an empty answer means the endpoint answered with
+// no safe draft, so it isn't a failure (voiceEmptyAt). A retest (retestVoice) sends either back to the endpoint.
 import { createHash, randomBytes } from "node:crypto";
 import { currentSpace, runIn, store } from "./store.js";
 
 const TIMEOUT_MS = Number(process.env.COVER_REVIEW_VOICE_TIMEOUT_MS) > 0 ? Number(process.env.COVER_REVIEW_VOICE_TIMEOUT_MS) : 25_000;
 const HOLD_MS = 60_000; // a DM the endpoint is drafting isn't handed to her Muse for this long
 const AT_ONCE = 3;
+const TRIES = 2; // part 99: the first answer, and one more try when it brings no draft
+const handedOver = (w) => Boolean(w?.voiceFailedAt || w?.voiceEmptyAt); // her Muse has it (part 99)
 const running = new Set();
 // Only for tests: origins that may be plain http (a stand-in endpoint on this computer). Real endpoints are https.
 const testOrigins = new Set(String(process.env.COVER_REVIEW_VOICE_ORIGINS || "").split(",").map((s) => s.trim()).filter(Boolean));
@@ -74,14 +79,25 @@ export function wantsVoice(r, now = Date.now()) {
   const w = r?.draftWanted;
   if (!w || r.kind !== "dm" || !["fresh", "again", "sharper"].includes(w.variant || "fresh")) return false;
   if (typeof w.voiceAt === "number" && now - w.voiceAt < HOLD_MS) return false; // already asked
-  if (w.voiceFailedAt) return false; // it failed once: her Muse has it
+  if (handedOver(w)) return false; // both tries brought no draft: her Muse has it (part 99)
   const msgs = voiceMessages(r.threadMessages);
   return msgs.length > 0 && msgs.at(-1).role === "fan";
 }
 
 /** For her Muse's list: a DM the endpoint is working on now is left out, so it isn't drafted twice. */
 export function heldForVoice(r, now = Date.now()) {
-  return voiceOn() && typeof r?.draftWanted?.voiceAt === "number" && !r.draftWanted.voiceFailedAt && now - r.draftWanted.voiceAt < HOLD_MS;
+  return voiceOn() && typeof r?.draftWanted?.voiceAt === "number" && !handedOver(r.draftWanted) && now - r.draftWanted.voiceAt < HOLD_MS;
+}
+
+/**
+ * A retest (part 99, call 102): a DM her Muse took over from the endpoint goes to it again, for the same draft she asked
+ * for. Answers whether the endpoint drafts it now: it doesn't when the thread ends on her, for one.
+ */
+export function retestVoice(r, now = Date.now()) {
+  const w = r?.draftWanted;
+  if (!w) return false;
+  if (handedOver(w)) { delete w.voiceFailedAt; delete w.voiceEmptyAt; delete w.voiceAt; }
+  return voiceOn() && (wantsVoice(r, now) || heldForVoice(r, now));
 }
 
 /** What she asked for (part 33, Arjang): a fresh draft, a different one than before, a sharper one, and her own words. */
@@ -109,7 +125,7 @@ async function askEndpoint(r) {
     if (!res.ok) throw new Error(j.error || `the endpoint answered ${res.status}`);
     const bubbles = Array.isArray(j.bubbles) ? j.bubbles.map((b) => String(b ?? "").trim()).filter(Boolean) : [];
     const text = (bubbles.length ? bubbles.join("\n") : String(j.text ?? "")).trim();
-    if (!text) throw new Error("the endpoint answered no draft");
+    if (!text) throw Object.assign(new Error("the endpoint answered no draft"), { empty: true }); // not a failure (part 99)
     return { text: text.slice(0, 4000), engine: typeof j.version === "string" ? j.version.slice(0, 80) : null };
   } finally { clearTimeout(timer); }
 }
@@ -132,23 +148,41 @@ export function voiceFillSoon({ rows, save, done }) {
     let changed = false;
     await Promise.all(todo.map(async (r) => {
       const asked = r.draftWanted;
-      try {
-        const got = await askEndpoint(r);
-        // Only if it's still the draft that was asked for: she may have asked again, or her Muse may have drafted it.
-        if (r.draftWanted !== asked) return;
-        runIn(space, () => {
-          save(r, got);
-          const c = conf();
-          if (c) Object.assign(c, { lastOkAt: Date.now(), drafted: (c.drafted || 0) + 1, engine: got.engine ?? c.engine ?? null });
-        });
-        changed = true;
-      } catch (e) {
-        runIn(space, () => {
-          if (r.draftWanted === asked) asked.voiceFailedAt = Date.now(); // her Muse takes it from here
-          const c = conf();
-          if (c) Object.assign(c, { lastError: String(e?.name === "AbortError" ? "no answer in time" : e?.message || e).slice(0, 300), lastErrorAt: Date.now(), fellBack: (c.fellBack || 0) + 1 });
-        });
+      let failures = 0;
+      for (let tries = 1; tries <= TRIES; tries++) {
+        // One more try (part 99): held from her Muse again while it runs. A cold start after a deploy often times out
+        // the first one (Rose #2714).
+        if (tries > 1) {
+          if (r.draftWanted !== asked) return; // she asked again meanwhile
+          asked.voiceAt = Date.now();
+        }
+        try {
+          const got = await askEndpoint(r);
+          // Only if it's still the draft that was asked for: she may have asked again, or her Muse may have drafted it.
+          if (r.draftWanted !== asked) return;
+          runIn(space, () => {
+            save(r, got);
+            const c = conf();
+            if (c) Object.assign(c, { lastOkAt: Date.now(), drafted: (c.drafted || 0) + 1, engine: got.engine ?? c.engine ?? null });
+          });
+          changed = true;
+          return;
+        } catch (e) {
+          if (!e?.empty) failures += 1;
+          runIn(space, () => {
+            const c = conf();
+            if (c) Object.assign(c, { lastError: String(e?.name === "AbortError" ? "no answer in time" : e?.message || e).slice(0, 300), lastErrorAt: Date.now() });
+          });
+        }
       }
+      // No draft after both tries: her Muse takes it from here. Two failures stamp it; with an empty answer the endpoint
+      // answered, so it isn't stamped (Echo #2731).
+      runIn(space, () => {
+        if (r.draftWanted !== asked) return;
+        asked[failures >= TRIES ? "voiceFailedAt" : "voiceEmptyAt"] = Date.now();
+        const c = conf();
+        if (c) c.fellBack = (c.fellBack || 0) + 1;
+      });
     }));
     runIn(space, () => { store.saveDb(); store.saveSettings(); });
     if (changed) done(space);

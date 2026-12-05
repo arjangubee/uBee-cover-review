@@ -25,7 +25,7 @@
 import { createHash, randomUUID } from "node:crypto";
 import { currentSpace, knownSpaces, runIn, store } from "./store.js";
 import { arrivalsStatus, catchUpSoon, resetArrivals } from "./arrivals.js";
-import { connectVoice, disconnectVoice, heldForVoice, voiceFeedback, voiceFillSoon, voiceOn, voiceStatus } from "./voice.js";
+import { connectVoice, disconnectVoice, heldForVoice, retestVoice, voiceFeedback, voiceFillSoon, voiceOn, voiceStatus } from "./voice.js";
 import { STORY_PLACEHOLDER, capEndings, isNonMessageText, storyCapture, voiceVersion } from "./dmRules.js";
 
 const KINDS = ["dm", "comment"];
@@ -1010,6 +1010,15 @@ const actions = {
       return { id: r.id, kind: r.kind, mode, variant, direction, asked_at: iso(at), ...draftPrompt(r, mode, variant, direction) };
     }) };
   },
+  /** A retest (1.40.0 part 99, call 102): a DM her Muse took over after the voice endpoint failed twice or answered empty
+   * goes to the endpoint again, for the same draft she asked for. Answers asked: true when the endpoint drafts it now. */
+  voiceretest(a) {
+    const r = find(itemId(a.id));
+    if (r.kind !== "dm") throw new DmError("Only a DM goes to the voice endpoint. Comments stay with her Muse.", 409);
+    if (!voiceOn()) throw new DmError("The voice endpoint isn't connected.", 409);
+    if (!r.draftWanted) throw new DmError("This chat isn't waiting for a draft, so there's nothing to retest. Ask for one first.", 409);
+    return { asked: retestVoice(r) };
+  },
   // A draft prompt for a thread that isn't in her inbox (1.40.0 part 30, Rose #1708, Rune #1713): the same prompt and
   // live voice a draft gets, for a blind test, and nothing is written. messages: [{ role: "fan" | "her", text }], oldest
   // first, ending on the fan. This server has no model, so it answers the prompt; a space with one maps draftpreview to
@@ -1302,7 +1311,7 @@ export function registerDm(app) {
       const ahead = (!READS.has(name) || name === "listitems") ? topUpAll() : 0;
       if (ahead && (READS.has(name) || SETTINGS.has(name))) store.saveDb();
       // A DM waiting for a draft goes to the voice endpoint when one is connected (1.40.0 part 23), never waited for.
-      if (voiceOn() && (ahead || ["listitems", "openthread", "generatedraft", "importitem", "updatethread", "requestsync", "freshendrafts"].includes(name))) {
+      if (voiceOn() && (ahead || ["listitems", "openthread", "generatedraft", "importitem", "updatethread", "requestsync", "freshendrafts", "voiceretest"].includes(name))) {
         if (!READS.has(name)) store.saveDb();
         fillVoice();
       }
